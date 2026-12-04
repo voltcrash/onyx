@@ -118,6 +118,54 @@ describe("Trash lifecycle guards", () => {
       }),
     ).rejects.toThrow("Save the note");
   });
+
+  it("batches emptyTrash into a single filesystem replace and database delete", async () => {
+    const trashed = [
+      {
+        id: "a",
+        path: "notes/a.md",
+        title: "A",
+        tags: [],
+        revision: 1,
+        size: 1,
+        createdAt: "",
+        updatedAt: "",
+        deletedAt: "2026-01-01",
+      },
+      {
+        id: "b",
+        path: "notes/b.md",
+        title: "B",
+        tags: [],
+        revision: 1,
+        size: 1,
+        createdAt: "",
+        updatedAt: "",
+        deletedAt: "2026-01-02",
+      },
+    ];
+    const deleteNotes = vi.fn().mockResolvedValue(undefined);
+    const replace = vi.fn(async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+      commit("g1"),
+    );
+    const database = {
+      getNotes: async () => trashed,
+      getNote: async (id: string) => trashed.find((note) => note.id === id),
+      getAttachments: async () => [],
+      getNoteContents: async () => [],
+      getNoteMarkdown: async () => "x",
+      deleteNotes,
+    };
+    const vault = Reflect.construct(Vault, [
+      database,
+      { listFiles: async () => [], replace, readText: async () => "x" },
+      { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+    ]) as Vault;
+    await expect(vault.emptyTrash()).resolves.toBe(2);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(deleteNotes).toHaveBeenCalledTimes(1);
+    expect(deleteNotes.mock.calls[0][0]).toEqual(["b", "a"]);
+  });
 });
 
 describe("Atomic folder mutations", () => {

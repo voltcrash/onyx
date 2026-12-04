@@ -2211,11 +2211,11 @@ export function createPageController() {
       await runSearch(searchQuery);
       return;
     }
-    const { markdown: contents, ...note } = saved;
+    const { markdown: _contents, ...note } = saved;
     const others = results.filter((result) => result.note.id !== note.id);
     results = note.deletedAt
       ? others
-      : [listedSearchResult(note, contents), ...others].sort((left, right) =>
+      : [listedSearchResult(note), ...others].sort((left, right) =>
           left.note.updatedAt < right.note.updatedAt
             ? 1
             : left.note.updatedAt > right.note.updatedAt

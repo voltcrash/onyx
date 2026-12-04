@@ -253,16 +253,6 @@ export class VaultDatabase {
     return attachments;
   }
 
-  async updateAttachments(attachments: AttachmentMetadata[]): Promise<void> {
-    if (attachments.length === 0) return;
-    await this.#write(["attachments", "settings", "backupQueue"], async (transaction) => {
-      const store = transaction.objectStore("attachments");
-      for (const attachment of attachments) store.put(attachment);
-      await queueMetadata(transaction);
-      await advanceVaultVersion(transaction);
-    });
-  }
-
   putAttachment(attachment: AttachmentMetadata, operation: BackupOperation): Promise<void> {
     return this.#write(["attachments", "backupQueue", "settings"], async (transaction) => {
       transaction.objectStore("attachments").put(attachment);
@@ -479,12 +469,15 @@ export class VaultDatabase {
     });
   }
 
-  deleteNote(
-    noteId: string,
+  deleteNotes(
+    noteIds: string[],
     attachmentIds: string[],
     operations: BackupOperation[],
     generation?: string,
   ): Promise<void> {
+    if (noteIds.length === 0 && attachmentIds.length === 0 && operations.length === 0) {
+      return Promise.resolve();
+    }
     return this.#write(
       [
         "notes",
@@ -498,18 +491,23 @@ export class VaultDatabase {
       ],
       async (transaction) => {
         const snapshots = transaction.objectStore("noteSnapshots");
-        for (const key of await requestResult<IDBValidKey[]>(
-          snapshots.index("noteId").getAllKeys(noteId),
-        ))
-          snapshots.delete(key);
-        transaction.objectStore("notes").delete(noteId);
-        transaction.objectStore("noteContents").delete(noteId);
-        transaction.objectStore("searchDocuments").delete(noteId);
+        const notes = transaction.objectStore("notes");
+        const noteContents = transaction.objectStore("noteContents");
+        const documents = transaction.objectStore("searchDocuments");
         const postings = transaction.objectStore("searchPostings");
-        for (const key of await requestResult<IDBValidKey[]>(
-          postings.index("noteId").getAllKeys(noteId),
-        ))
-          postings.delete(key);
+        for (const noteId of noteIds) {
+          for (const key of await requestResult<IDBValidKey[]>(
+            snapshots.index("noteId").getAllKeys(noteId),
+          ))
+            snapshots.delete(key);
+          notes.delete(noteId);
+          noteContents.delete(noteId);
+          documents.delete(noteId);
+          for (const key of await requestResult<IDBValidKey[]>(
+            postings.index("noteId").getAllKeys(noteId),
+          ))
+            postings.delete(key);
+        }
         const attachments = transaction.objectStore("attachments");
         for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
         await queueOperations(transaction, operations);
