@@ -327,7 +327,7 @@ export function createPageController() {
       return settingsSection;
     },
     set settingsSection(value) {
-      settingsSection = value;
+      setSettingsSection(value);
     },
     get settingsOpen() {
       return settingsOpen;
@@ -1034,15 +1034,19 @@ export function createPageController() {
     }, DEFERRED_STARTUP_DELAY_MS);
   }
 
+  function setSettingsSection(value: SettingsSection): void {
+    settingsSection = value;
+    if (value === "github" && isOnline && githubRestoreTimer !== undefined) {
+      void githubController.restoreGitHub();
+    }
+  }
+
   async function openSettings(target: SettingsSection = "editor"): Promise<void> {
     if (!settingsOpen && document.activeElement instanceof HTMLElement) {
       settingsOpener = document.activeElement;
     }
     const request = ++settingsRequest;
-    settingsSection = target;
-    if (target === "github" && isOnline && githubRestoreTimer !== undefined) {
-      void githubController.restoreGitHub();
-    }
+    setSettingsSection(target);
     await loadDialogStyles();
     if (!disposed && request === settingsRequest) settingsOpen = true;
   }
@@ -1205,7 +1209,9 @@ export function createPageController() {
         .purgeExpiredTrash()
         .then(async (purged) => {
           if (purged.length === 0 || opened !== vault || disposed) return;
-          observedVaultVersion = await opened.getVersion().catch(() => observedVaultVersion);
+          const count = await opened.countPendingBackupOperations().catch(() => undefined);
+          if (opened !== vault || disposed) return;
+          if (count !== undefined) pendingBackupCount = count;
           await refreshFileTree();
         })
         .catch(() => undefined);
@@ -2540,10 +2546,7 @@ export function createPageController() {
       return settingsSection;
     },
     set settingsSection(value: SettingsSection) {
-      settingsSection = value;
-      if (value === "github" && isOnline && githubRestoreTimer !== undefined) {
-        void githubController.restoreGitHub();
-      }
+      setSettingsSection(value);
     },
     get pendingBackupCount() {
       return pendingBackupCount;

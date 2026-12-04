@@ -26,10 +26,12 @@ import {
   type MarkdownDialect,
 } from "./markdown-extensions.js";
 
+import { codeLanguageLabel, escapeHtml } from "./markdown-lite.js";
 import { remarkLiteralSyntax } from "./markdown-source.js";
 
 export type { MarkdownDialect };
 
+export { codeLanguageLabel } from "./markdown-lite.js";
 export { resolveLocalAttachmentUrl, titleFromMarkdown } from "./markdown-utils.js";
 
 export type MarkdownTreeNode = {
@@ -50,9 +52,6 @@ export interface MarkdownRenderOptions {
   /** "github" disables Onyx-only extensions; default "onyx" keeps them. */
   dialect?: MarkdownDialect;
 }
-
-import { codeLanguageLabel, escapeHtml } from "./markdown-lite.js";
-export { codeLanguageLabel } from "./markdown-lite.js";
 
 // Sanitizing strips generated ids of their prefix-free form, so anchors are re-pointed after.
 const ID_PREFIX = "user-content-";
