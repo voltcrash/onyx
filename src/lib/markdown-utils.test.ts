@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { renderMarkdown } from "./markdown.js";
 import {
   attachmentMarkdown,
   continueListOnEnter,
@@ -11,7 +12,9 @@ import {
   pasteUrlOverSelection,
   resolveLocalAttachmentUrl,
   rewriteLocalLinks,
+  titleFromMarkdown,
   toggleCheckboxes,
+  toggleInlineSyntax,
   wrapSelectionWith,
 } from "./markdown-utils.js";
 
@@ -505,4 +508,54 @@ it("does not rewrite links inside inline code or a fence with a false closer", (
       path.replace("attachments/", "media/"),
     ),
   ).toBe(source.replace("![real](attachments/a.png)", "![real](media/a.png)"));
+});
+
+it("escapes pasted link labels and unsafe destination delimiters", () => {
+  for (const label of ["a]b", "[a]", String.raw`a\b`, "*literal*", "<literal>"]) {
+    const output = renderMarkdown(pasteUrlOverSelection(label, "https://example.com/a)b<c")!);
+    expect(output.match(/<a /g)).toHaveLength(1);
+    expect(output).toContain('href="https://example.com/a%29b%3Cc"');
+    expect(output).not.toMatch(/<em>|<strong>/);
+  }
+});
+
+describe("toggleInlineSyntax", () => {
+  it("toggles bold and italic independently while preserving selection", () => {
+    let edit = { value: "Line three soft", start: 5, end: 10 };
+    for (const marker of ["**", "_", "_", "**"])
+      edit = toggleInlineSyntax(edit.value, edit.start, edit.end, marker);
+    expect(edit).toEqual({ value: "Line three soft", start: 5, end: 10 });
+  });
+
+  it("removes outer formatting while retaining inner formatting", () => {
+    let edit = { value: "three", start: 0, end: 5 };
+    for (const marker of ["**", "_", "**"])
+      edit = toggleInlineSyntax(edit.value, edit.start, edit.end, marker);
+    expect(edit).toEqual({ value: "_three_", start: 1, end: 6 });
+  });
+});
+
+describe("titleFromMarkdown", () => {
+  it.each([
+    ["[Docs](https://example.com/long) intro", "Docs intro"],
+    ["[[Other|Alias]] start", "Alias start"],
+    ["![img](a.png)", "img"],
+    ["> [!NOTE] hi", "hi"],
+    ["<h1>Html</h1>", "Html"],
+    [String.raw`\*literal\* &#35;tag`, "*literal* #tag"],
+    [String.raw`\[[Other|Alias]]`, "[[Other|Alias]]"],
+  ])("extracts visible title text from %s", (source, title) => {
+    expect(titleFromMarkdown(source)).toBe(title);
+  });
+
+  it("preserves literal callout-looking title text", () => {
+    expect(titleFromMarkdown("> \\[!NOTE] literal")).toBe("[!NOTE] literal");
+    expect(titleFromMarkdown("[!NOTE] literal")).toBe("[!NOTE] literal");
+  });
+
+  it("uses the same closed front matter boundaries as tag extraction", () => {
+    expect(titleFromMarkdown("---\ntags: secret\n...\n# Visible")).toBe("Visible");
+    expect(titleFromMarkdown("+++\ntitle = 'Hidden'\n+++\n# Visible")).toBe("Visible");
+    expect(titleFromMarkdown("---\nunclosed")).toBe("---");
+  });
 });
