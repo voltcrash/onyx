@@ -3,6 +3,7 @@
   import type { SidebarSort } from "#lib/browser-storage.ts";
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { Archive, BriefcaseBusiness, CalendarDays, Camera, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FilePlus2, FileText, Folder, FolderPlus, HardDrive, Heart, House, Image, Lightbulb, LoaderCircle, Lock, LockOpen, LogOut, Music2, Palette, Paperclip, PanelLeft, PanelRight, Pencil, Pin, Plane, Plus, Rocket, Search, Settings, Sparkles, Star, Tag, Trash2, Type, Undo2, X, type LucideIcon } from '@lucide/svelte';
+	import { basename, fileStem, joinPath, noteFilePath, parentPath, pathParts } from '#lib/paths.ts';
 	import { formatShortcut, type KeyboardShortcuts, type PrimaryModifier } from '#lib/keyboard-shortcuts.ts';
 	import { folderIconOptions, isFolderIcon, type FolderIcon } from '#lib/folder-icons.ts';
 	import type { GithubUser } from '#lib/github.ts';
@@ -185,24 +186,10 @@
 	let draggedEntry = $state<DraggedEntry>();
 	let dropTargetPath = $state<string>();
 
-	function pathParts(path: string): string[] {
-		return path.split('/').filter(Boolean);
-	}
-
-	function parentPath(path: string): string {
-		return pathParts(path).slice(0, -1).join('/');
-	}
-
-	function basename(path: string): string {
-		return pathParts(path).at(-1) ?? '';
-	}
-
-	function joinPath(parent: string, name: string): string {
-		return [...pathParts(parent), name].join('/');
-	}
+	const deletedDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 	function notePath(result: VaultSearchResult): string {
-		return result.note.sourcePath?.trim() || `${result.note.title || 'Untitled'}.md`;
+		return noteFilePath(result.note);
 	}
 
 	function noteFolder(result: VaultSearchResult): string {
@@ -210,18 +197,17 @@
 	}
 
 	function noteLabel(result: VaultSearchResult): string {
-		return result.note.title || basename(notePath(result)).replace(/\.(?:md|markdown)$/i, '') || 'Untitled';
+		return result.note.title || fileStem(notePath(result));
 	}
 
 	function trashedNoteLabel(note: NoteMetadata): string {
-		const path = note.sourcePath?.trim() || `${note.title || 'Untitled'}.md`;
-		return note.title || basename(path).replace(/\.(?:md|markdown)$/i, '') || 'Untitled';
+		return note.title || fileStem(noteFilePath(note));
 	}
 
 	function trashedNoteDeletedLabel(note: NoteMetadata): string {
 		if (!note.deletedAt) return 'In trash';
 		try {
-			return `Deleted ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(note.deletedAt))}`;
+			return `Deleted ${deletedDateFormatter.format(new Date(note.deletedAt))}`;
 		} catch {
 			return 'In trash';
 		}
