@@ -653,3 +653,48 @@ it("rejects moving a note when a rebased attachment collides with an existing at
   );
   expect(replace).not.toHaveBeenCalled();
 });
+
+it("creates only one initial note when two callers race on an empty vault", async () => {
+  const notes: Array<{
+    id: string;
+    title: string;
+    path: string;
+    tags: string[];
+    revision: number;
+    size: number;
+    createdAt: string;
+    updatedAt: string;
+  }> = [];
+  let queue = Promise.resolve();
+  const coordination = {
+    runExclusive: <T>(task: () => Promise<T>) => {
+      const next = queue.then(task);
+      queue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    },
+    publish: vi.fn(),
+  };
+  const database = {
+    getNotes: async () => [...notes],
+    getAttachments: async () => [],
+    getFileFolders: async () => [],
+    getNote: async (id: string) => notes.find((note) => note.id === id),
+    putNote: async (metadata: (typeof notes)[number]) => {
+      notes.push(metadata);
+    },
+  };
+  const filesystem = { writeText: vi.fn().mockResolvedValue(undefined) };
+  const vault = Reflect.construct(Vault, [database, filesystem, coordination]) as Vault;
+  const create = vi.fn(() => ({ title: "Welcome", markdown: "# Welcome" }));
+  const [first, second] = await Promise.all([
+    vault.ensureInitialNote(create),
+    vault.ensureInitialNote(create),
+  ]);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(first.notes).toHaveLength(1);
+  expect(second.notes).toHaveLength(1);
+  expect(first.notes[0]!.id).toBe(second.notes[0]!.id);
+});

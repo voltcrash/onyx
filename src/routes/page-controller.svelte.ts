@@ -1263,21 +1263,17 @@ export function createPageController() {
       vault = opened;
       unsubscribeVault?.();
       unsubscribeVault = vault.subscribe(queueRemoteVaultSync);
-      let tree = await vault.listFileTree();
-      folders = tree.folders;
-      const createFirstNote = tree.notes.length === 0;
-      if (createFirstNote) {
+      const tree = await vault.ensureInitialNote(async () => {
         const legacyDraft =
           activeVault && isDefaultVault(activeVault) ? await readLegacyDraft() : "";
         const contents =
           legacyDraft || createInitialMarkdown(preferencesController.primaryModifier);
-        await vault.saveNote({
+        return {
           title: titleFromMarkdown(contents),
           markdown: contents,
-        });
-      }
-      const purged = await vault.purgeExpiredTrash().catch(() => []);
-      if (createFirstNote || purged.length > 0) tree = await vault.listFileTree();
+        };
+      });
+      folders = tree.folders;
       await loadNote(tree.notes[0]!.id);
       vaultAttachments = tree.attachments;
       trashedNotes = tree.trashedNotes;
@@ -1290,6 +1286,14 @@ export function createPageController() {
       ]);
       observedVaultVersion = await vault.getVersion();
       vaultPhase = "ready";
+      void vault
+        .purgeExpiredTrash()
+        .then(async (purged) => {
+          if (purged.length === 0 || opened !== vault || disposed) return;
+          observedVaultVersion = await opened.getVersion().catch(() => observedVaultVersion);
+          await refreshFileTree();
+        })
+        .catch(() => undefined);
       appendNativeDirectoryNotice();
       if (detectBrowserStorageSupport().persistentStorage) void ensurePersistentStorage();
     } catch (error) {

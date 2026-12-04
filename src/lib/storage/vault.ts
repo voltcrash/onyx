@@ -353,7 +353,7 @@ export class Vault {
     });
   }
 
-  async saveNote(input: SaveNoteInput): Promise<Note> {
+  async saveNote(input: SaveNoteInput, options: VaultOperationOptions = {}): Promise<Note> {
     const id = input.id ?? crypto.randomUUID();
     return this.#withLock(async () => {
       const existing = await this.#database.getNote(id);
@@ -427,7 +427,7 @@ export class Vault {
       else this.#pendingNoteFiles.add(id);
       this.#publish({ kind: "note", noteId: id });
       return { ...metadata, markdown };
-    });
+    }, options.context);
   }
 
   async getNote(id: string): Promise<Note | undefined> {
@@ -514,19 +514,30 @@ export class Vault {
   }
 
   /** Reads the notes, trash, folders, and attachments under one lock and one metadata read. */
+  async #readFileTree(): Promise<VaultFileTree> {
+    const [notes, attachments, folders] = await Promise.all([
+      this.#database.getNotes(),
+      this.#database.getAttachments(),
+      this.#database.getFileFolders(),
+    ]);
+    return {
+      notes: activeNotes(notes),
+      trashedNotes: trashedNotes(notes),
+      folders,
+      attachments: untrashedAttachments(notes, attachments),
+    };
+  }
+
   listFileTree(): Promise<VaultFileTree> {
-    return this.#withLock(async () => {
-      const [notes, attachments, folders] = await Promise.all([
-        this.#database.getNotes(),
-        this.#database.getAttachments(),
-        this.#database.getFileFolders(),
-      ]);
-      return {
-        notes: activeNotes(notes),
-        trashedNotes: trashedNotes(notes),
-        folders,
-        attachments: untrashedAttachments(notes, attachments),
-      };
+    return this.#withLock(() => this.#readFileTree());
+  }
+
+  ensureInitialNote(create: () => Promise<SaveNoteInput> | SaveNoteInput): Promise<VaultFileTree> {
+    return this.#withLock(async (context) => {
+      const tree = await this.#readFileTree();
+      if (tree.notes.length > 0) return tree;
+      await this.saveNote(await create(), { context });
+      return this.#readFileTree();
     });
   }
 
