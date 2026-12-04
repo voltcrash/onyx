@@ -852,3 +852,111 @@ it("deletes obsolete remote manifest blobs on replacement backup without touchin
   });
   expect(postedTree.some((entry) => entry.path === "README.md")).toBe(false);
 });
+
+it("aborts a replacement backup without advancing the branch when the old manifest cannot be read", async () => {
+  auth.accessToken = "token";
+  const remoteSha = "a".repeat(40);
+  const writes: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "https://onyx.example",
+      );
+      const method = init?.method ?? "GET";
+      if (method !== "GET") writes.push(`${method} ${url.pathname}`);
+      if (url.pathname === "/user") {
+        return Response.json({ id: 1, login: "onyx", name: "Onyx", avatar_url: "" });
+      }
+      if (url.pathname === "/repos/onyx/vault") {
+        return Response.json({
+          name: "vault",
+          default_branch: "main",
+          private: true,
+          owner: { login: "onyx" },
+          permissions: { push: true },
+        });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/ref/heads/main") {
+        return Response.json({ object: { sha: remoteSha } });
+      }
+      if (url.pathname === `/repos/onyx/vault/git/commits/${remoteSha}`) {
+        return Response.json({ sha: remoteSha, tree: { sha: "base-tree" } });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/trees/base-tree") {
+        return Response.json({
+          sha: "base-tree",
+          truncated: false,
+          tree: [
+            { path: "vault/.onyx.json", mode: "100644", type: "blob", sha: "manifest-sha" },
+            { path: "vault/notes/old.md", mode: "100644", type: "blob", sha: "old-sha" },
+          ],
+        });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/blobs/manifest-sha") {
+        return new Response("Not Found", { status: 404 });
+      }
+      throw new Error(`Unexpected ${method} ${url.pathname}`);
+    }),
+  );
+  await restoreGithubSession();
+  const backupState = {
+    branch: "main",
+    directory: "vault",
+    githubAccountId: 1,
+    githubAccountLogin: "onyx",
+    lastCommitSha: "b".repeat(40),
+    owner: "onyx",
+    repository: "vault",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  };
+  const vault = {
+    runBackupExclusive: <T>(task: () => Promise<T>) => task(),
+    captureGithubBackup: vi.fn().mockResolvedValue({
+      configuration: backupState,
+      manifest: { version: 1, notes: [], attachments: [] },
+      snapshot: { changes: [], operationIds: [] },
+    }),
+    recordPendingGithubCommit: vi.fn().mockResolvedValue(undefined),
+    completeGithubBackup: vi.fn(async (nextState) => nextState),
+  } as unknown as Vault;
+  await expect(
+    backupVaultToGithub(vault, backupState, {
+      replaceNewerBackup: true,
+      reviewedHead: remoteSha,
+    }),
+  ).rejects.toThrow(/previous GitHub backup manifest/);
+  expect(writes).toEqual([]);
+  expect(vault.recordPendingGithubCommit).not.toHaveBeenCalled();
+  expect(vault.completeGithubBackup).not.toHaveBeenCalled();
+});
+
+it("fails when GitHub pagination links cycle", async () => {
+  auth.accessToken = "token";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "https://onyx.example",
+      );
+      if (url.pathname === "/user") {
+        return Response.json({ id: 1, login: "onyx", name: "Onyx", avatar_url: "" });
+      }
+      if (url.pathname === "/user/installations") {
+        return Response.json(
+          { installations: [{ id: 1 }] },
+          {
+            headers: {
+              link: '<https://api.github.com/user/installations?per_page=100&page=1>; rel="next"',
+            },
+          },
+        );
+      }
+      throw new Error(`Unexpected ${url.pathname}`);
+    }),
+  );
+  await restoreGithubSession();
+  await expect(listGithubRepositories()).rejects.toThrow(/repeated pagination link/);
+});

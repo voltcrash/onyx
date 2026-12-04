@@ -354,6 +354,25 @@ async function backupVaultToGithubUnlocked(
       compareBackupNotes(...(await readVersions(true))),
     );
   }
+  const remoteManifestSha = remoteBlobs.get(manifestPath);
+  let previousManifest: VaultBackupManifest | undefined;
+  if (
+    remoteManifestSha &&
+    parentSha &&
+    parentSha !== backupState.lastCommitSha &&
+    parentSha !== backupState.pendingCommitSha
+  ) {
+    try {
+      previousManifest = await parseBackupManifest(
+        await downloadGithubBlob(repositoryPath, remoteManifestSha),
+      );
+    } catch (error) {
+      throw new Error(
+        "Could not read the previous GitHub backup manifest before replacing it. Try backing up again.",
+        { cause: error },
+      );
+    }
+  }
   const pendingTree = (
     await mapWithConcurrency(snapshot.changes, GITHUB_FILE_CONCURRENCY, async (change) => {
       const path = prefix ? `${prefix}/${change.path}` : change.path;
@@ -370,38 +389,27 @@ async function backupVaultToGithubUnlocked(
       return { path, mode: "100644" as const, type: "blob" as const, sha: blob.sha };
     })
   ).filter((entry) => entry !== undefined);
-  const remoteManifestSha = remoteBlobs.get(manifestPath);
-  if (
-    remoteManifestSha &&
-    parentSha &&
-    parentSha !== backupState.lastCommitSha &&
-    parentSha !== backupState.pendingCommitSha
-  ) {
-    const previousManifest = await downloadGithubBlob(repositoryPath, remoteManifestSha)
-      .then(parseBackupManifest)
-      .catch(() => undefined);
-    if (previousManifest) {
-      const currentOwnedPaths = new Set([
-        ...backupManifest.notes.map((note) => (prefix ? `${prefix}/${note.path}` : note.path)),
-        ...backupManifest.attachments.map((attachment) =>
-          prefix ? `${prefix}/${attachment.path}` : attachment.path,
-        ),
-      ]);
-      const pendingPaths = new Set(pendingTree.map((entry) => entry.path));
-      for (const path of [
-        ...previousManifest.notes.map((note) => note.path),
-        ...previousManifest.attachments.map((attachment) => attachment.path),
-      ]) {
-        if (!isVaultFile(path)) continue;
-        const fullPath = prefix ? `${prefix}/${path}` : path;
-        if (
-          !currentOwnedPaths.has(fullPath) &&
-          !pendingPaths.has(fullPath) &&
-          remoteBlobs.has(fullPath)
-        ) {
-          pendingTree.push({ path: fullPath, mode: "100644", type: "blob", sha: null });
-          pendingPaths.add(fullPath);
-        }
+  if (previousManifest) {
+    const currentOwnedPaths = new Set([
+      ...backupManifest.notes.map((note) => (prefix ? `${prefix}/${note.path}` : note.path)),
+      ...backupManifest.attachments.map((attachment) =>
+        prefix ? `${prefix}/${attachment.path}` : attachment.path,
+      ),
+    ]);
+    const pendingPaths = new Set(pendingTree.map((entry) => entry.path));
+    for (const path of [
+      ...previousManifest.notes.map((note) => note.path),
+      ...previousManifest.attachments.map((attachment) => attachment.path),
+    ]) {
+      if (!isVaultFile(path)) continue;
+      const fullPath = prefix ? `${prefix}/${path}` : path;
+      if (
+        !currentOwnedPaths.has(fullPath) &&
+        !pendingPaths.has(fullPath) &&
+        remoteBlobs.has(fullPath)
+      ) {
+        pendingTree.push({ path: fullPath, mode: "100644", type: "blob", sha: null });
+        pendingPaths.add(fullPath);
       }
     }
   }
@@ -792,7 +800,10 @@ async function collectGithubPages<T>(
   let page = 1;
   let nextPath = withGithubQuery(path, parameters);
   const visited = new Set<string>();
-  while (!visited.has(nextPath) && visited.size < MAX_GITHUB_PAGES) {
+  while (visited.size < MAX_GITHUB_PAGES) {
+    if (visited.has(nextPath)) {
+      throw new Error("GitHub returned a repeated pagination link. Try again shortly.");
+    }
     visited.add(nextPath);
     const result = await requestGithub<T[] | Record<string, T[]>>(nextPath);
     const entries = envelope
@@ -811,7 +822,7 @@ async function collectGithubPages<T>(
     parameters.set("page", String(page));
     nextPath = withGithubQuery(path, parameters);
   }
-  return items;
+  throw new Error("GitHub returned too many pages of results.");
 }
 
 function withGithubQuery(path: `/${string}`, parameters: URLSearchParams): `/${string}` {
