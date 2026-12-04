@@ -81,7 +81,6 @@ export interface PaletteCommand {
   run: () => void;
 }
 
-/** The page state the palette's labels and disabled flags depend on. */
 export interface PaletteState {
   activeNoteId: string;
   attachmentFolder: string;
@@ -142,74 +141,106 @@ export interface PaletteActions {
   exportNoteAs: (id: string, format: NoteFormat) => Promise<void>;
 }
 
-const noteFormatPaletteNames: Record<NoteFormat, string> = {
-  markdown: "Markdown",
-  html: "HTML",
-  "html-images": "HTML with local images",
-  text: "plain text",
-  "rich-text": "rich text",
-  pdf: "PDF",
+const noteFormatMeta: Record<
+  NoteFormat,
+  { name: string; keywords: string; exportLabel: string; exportId: string; icon: LucideIcon }
+> = {
+  markdown: {
+    name: "Markdown",
+    keywords: "markdown md source",
+    exportLabel: "Download this note as Markdown",
+    exportId: "download-markdown",
+    icon: FileText,
+  },
+  html: {
+    name: "HTML",
+    keywords: "html web page source",
+    exportLabel: "Download this note as HTML",
+    exportId: "download-html",
+    icon: Code2,
+  },
+  "html-images": {
+    name: "HTML with local images",
+    keywords: "html web page include local images offline",
+    exportLabel: "Download this note as HTML · Include local images",
+    exportId: "download-html-images",
+    icon: Code2,
+  },
+  text: {
+    name: "plain text",
+    keywords: "plain text txt",
+    exportLabel: "Download this note as plain text",
+    exportId: "download-text",
+    icon: Type,
+  },
+  "rich-text": {
+    name: "rich text",
+    keywords: "rtf rich text formatted word document email paste",
+    exportLabel: "Download this note as rich text",
+    exportId: "download-rtf",
+    icon: Pilcrow,
+  },
+  pdf: {
+    name: "PDF",
+    keywords: "pdf paper print",
+    exportLabel: "Save this note as a PDF",
+    exportId: "save-pdf",
+    icon: Printer,
+  },
 };
 
-const noteFormatPaletteKeywords: Record<NoteFormat, string> = {
-  markdown: "markdown md source",
-  html: "html web page source",
-  "html-images": "html web page include local images offline",
-  text: "plain text txt",
-  "rich-text": "rtf rich text formatted word document email paste",
-  pdf: "pdf paper print",
-};
-
-const noteFormatExportLabels: Record<NoteFormat, string> = {
-  markdown: "Download this note as Markdown",
-  html: "Download this note as HTML",
-  "html-images": "Download this note as HTML · Include local images",
-  text: "Download this note as plain text",
-  "rich-text": "Download this note as rich text",
-  pdf: "Save this note as a PDF",
-};
-
-const noteFormatExportIds: Record<NoteFormat, string> = {
-  markdown: "download-markdown",
-  html: "download-html",
-  "html-images": "download-html-images",
-  text: "download-text",
-  "rich-text": "download-rtf",
-  pdf: "save-pdf",
-};
-
-const noteFormatExportIcons: Record<NoteFormat, LucideIcon> = {
-  markdown: FileText,
-  html: Code2,
-  "html-images": Code2,
-  text: Type,
-  "rich-text": Pilcrow,
-  pdf: Printer,
-};
+const themeCommands: Array<{
+  id: string;
+  preference: ThemePreference;
+  label: string;
+  icon: LucideIcon;
+  keywords: string;
+}> = [
+  {
+    id: "theme-light",
+    preference: "light",
+    label: "Use light mode",
+    icon: Sun,
+    keywords: "bright day colour color theme",
+  },
+  {
+    id: "theme-dark",
+    preference: "dark",
+    label: "Use dark mode",
+    icon: Moon,
+    keywords: "night colour color theme",
+  },
+  {
+    id: "theme-system",
+    preference: "system",
+    label: "Use system mode",
+    icon: Monitor,
+    keywords: "automatic os operating system colour color theme",
+  },
+];
 
 function noteTransferCommands(state: PaletteState, actions: PaletteActions): PaletteCommand[] {
   return noteFormats.flatMap((format) => {
-    const name = noteFormatPaletteNames[format.id];
-    const keywords = noteFormatPaletteKeywords[format.id];
+    const meta = noteFormatMeta[format.id];
     const items: PaletteCommand[] = [];
     if (format.copyable) {
       const copyFormat = format.id;
       items.push({
         id: `copy-${copyFormat}`,
         group: "Transfer",
-        label: `Copy this note as ${name}`,
+        label: `Copy this note as ${meta.name}`,
         icon: Copy,
-        keywords: `clipboard ${keywords}`,
+        keywords: `clipboard ${meta.keywords}`,
         disabled: !state.hasContent,
         run: () => void actions.copyNoteAs(state.activeNoteId, copyFormat),
       });
     }
     items.push({
-      id: noteFormatExportIds[format.id],
+      id: meta.exportId,
       group: "Transfer",
-      label: noteFormatExportLabels[format.id],
-      icon: noteFormatExportIcons[format.id],
-      keywords: `export ${keywords} save`,
+      label: meta.exportLabel,
+      icon: meta.icon,
+      keywords: `export ${meta.keywords} save`,
       disabled: !state.hasContent,
       run: () => void actions.exportNoteAs(state.activeNoteId, format.id),
     });
@@ -217,8 +248,116 @@ function noteTransferCommands(state: PaletteState, actions: PaletteActions): Pal
   });
 }
 
-/** Every command-palette action other than opening a note. */
+function formattingCommands(actions: PaletteActions): PaletteCommand[] {
+  const inline = (
+    id: string,
+    label: string,
+    icon: LucideIcon,
+    keywords: string,
+    before: string,
+    after: string,
+    placeholder: string,
+    shortcut?: ShortcutAction,
+  ): PaletteCommand => ({
+    id,
+    group: "Formatting",
+    label,
+    ...(shortcut ? { shortcut: actions.shortcutLabel(shortcut) } : {}),
+    icon,
+    keywords,
+    run: () => actions.insertSyntax(before, after, placeholder),
+  });
+  const prefix = (
+    id: string,
+    label: string,
+    icon: LucideIcon,
+    keywords: string,
+    value: string,
+  ): PaletteCommand => ({
+    id,
+    group: "Formatting",
+    label,
+    icon,
+    keywords,
+    run: () => actions.prefixLine(value),
+  });
+  return [
+    inline("bold", "Bold", Bold, "strong emphasis format", "**", "**", "bold text", "bold"),
+    inline("italic", "Italic", Italic, "emphasis slant format", "_", "_", "italic text", "italic"),
+    inline(
+      "strikethrough",
+      "Strikethrough",
+      Strikethrough,
+      "strike delete format",
+      "~~",
+      "~~",
+      "struck text",
+    ),
+    inline(
+      "highlight",
+      "Highlight",
+      Highlighter,
+      "mark emphasize format",
+      "==",
+      "==",
+      "highlighted text",
+    ),
+    prefix("heading", "Heading", Heading2, "title header format", "## "),
+    prefix("bulleted-list", "Bulleted list", List, "unordered list format", "- "),
+    prefix("numbered-list", "Numbered list", ListOrdered, "ordered list format", "1. "),
+    prefix("task-list", "Task list", ListChecks, "checklist todo checkbox format", "- [ ] "),
+    {
+      id: "toggle-checkbox",
+      group: "Formatting",
+      label: "Toggle checkbox",
+      shortcut: actions.shortcutLabel("toggleCheckbox"),
+      icon: ListChecks,
+      keywords: "checklist todo checkbox check uncheck toggle",
+      run: () => actions.toggleCheckboxAtCaret(),
+    },
+    prefix("quote", "Quote", Quote, "blockquote format", "> "),
+    prefix(
+      "callout",
+      "Callout",
+      MessageSquareWarning,
+      "note admonition alert format",
+      "> [!NOTE]\n> ",
+    ),
+    inline("inline-code", "Inline code", Code2, "code format", "`", "`", "code"),
+    inline(
+      "code-block",
+      "Code block",
+      Braces,
+      "fenced code format",
+      "```\n",
+      "\n```",
+      "code block",
+    ),
+    inline("link", "Link", Link, "url hyperlink format", "[", "](https://)", "link text"),
+    prefix("divider", "Divider", Minus, "horizontal rule separator format", "---\n"),
+    inline("math", "Math", Sigma, "equation latex formula format", "$$\n", "\n$$", "equation"),
+  ];
+}
+
 export function paletteCommands(state: PaletteState, actions: PaletteActions): PaletteCommand[] {
+  const settingsCommand = (
+    id: string,
+    section: SettingsSection,
+    label: string,
+    icon: LucideIcon,
+    keywords: string,
+    extra?: { aliases?: string[]; shortcut?: ShortcutAction },
+  ): PaletteCommand => ({
+    id,
+    group: "Settings",
+    label,
+    ...(extra?.shortcut ? { shortcut: actions.shortcutLabel(extra.shortcut) } : {}),
+    icon,
+    keywords,
+    ...(extra?.aliases ? { aliases: extra.aliases } : {}),
+    run: () => actions.openSettings(section),
+  });
+
   return [
     {
       id: "new-note",
@@ -325,137 +464,7 @@ export function paletteCommands(state: PaletteState, actions: PaletteActions): P
       keywords: "find replace current note text",
       run: () => actions.openFind(),
     },
-    {
-      id: "bold",
-      group: "Formatting",
-      label: "Bold",
-      shortcut: actions.shortcutLabel("bold"),
-      icon: Bold,
-      keywords: "strong emphasis format",
-      run: () => actions.insertSyntax("**", "**", "bold text"),
-    },
-    {
-      id: "italic",
-      group: "Formatting",
-      label: "Italic",
-      shortcut: actions.shortcutLabel("italic"),
-      icon: Italic,
-      keywords: "emphasis slant format",
-      run: () => actions.insertSyntax("_", "_", "italic text"),
-    },
-    {
-      id: "strikethrough",
-      group: "Formatting",
-      label: "Strikethrough",
-      icon: Strikethrough,
-      keywords: "strike delete format",
-      run: () => actions.insertSyntax("~~", "~~", "struck text"),
-    },
-    {
-      id: "highlight",
-      group: "Formatting",
-      label: "Highlight",
-      icon: Highlighter,
-      keywords: "mark emphasize format",
-      run: () => actions.insertSyntax("==", "==", "highlighted text"),
-    },
-    {
-      id: "heading",
-      group: "Formatting",
-      label: "Heading",
-      icon: Heading2,
-      keywords: "title header format",
-      run: () => actions.prefixLine("## "),
-    },
-    {
-      id: "bulleted-list",
-      group: "Formatting",
-      label: "Bulleted list",
-      icon: List,
-      keywords: "unordered list format",
-      run: () => actions.prefixLine("- "),
-    },
-    {
-      id: "numbered-list",
-      group: "Formatting",
-      label: "Numbered list",
-      icon: ListOrdered,
-      keywords: "ordered list format",
-      run: () => actions.prefixLine("1. "),
-    },
-    {
-      id: "task-list",
-      group: "Formatting",
-      label: "Task list",
-      icon: ListChecks,
-      keywords: "checklist todo checkbox format",
-      run: () => actions.prefixLine("- [ ] "),
-    },
-    {
-      id: "toggle-checkbox",
-      group: "Formatting",
-      label: "Toggle checkbox",
-      shortcut: actions.shortcutLabel("toggleCheckbox"),
-      icon: ListChecks,
-      keywords: "checklist todo checkbox check uncheck toggle",
-      run: () => actions.toggleCheckboxAtCaret(),
-    },
-    {
-      id: "quote",
-      group: "Formatting",
-      label: "Quote",
-      icon: Quote,
-      keywords: "blockquote format",
-      run: () => actions.prefixLine("> "),
-    },
-    {
-      id: "callout",
-      group: "Formatting",
-      label: "Callout",
-      icon: MessageSquareWarning,
-      keywords: "note admonition alert format",
-      run: () => actions.prefixLine("> [!NOTE]\n> "),
-    },
-    {
-      id: "inline-code",
-      group: "Formatting",
-      label: "Inline code",
-      icon: Code2,
-      keywords: "code format",
-      run: () => actions.insertSyntax("`", "`", "code"),
-    },
-    {
-      id: "code-block",
-      group: "Formatting",
-      label: "Code block",
-      icon: Braces,
-      keywords: "fenced code format",
-      run: () => actions.insertSyntax("```\n", "\n```", "code block"),
-    },
-    {
-      id: "link",
-      group: "Formatting",
-      label: "Link",
-      icon: Link,
-      keywords: "url hyperlink format",
-      run: () => actions.insertSyntax("[", "](https://)", "link text"),
-    },
-    {
-      id: "divider",
-      group: "Formatting",
-      label: "Divider",
-      icon: Minus,
-      keywords: "horizontal rule separator format",
-      run: () => actions.prefixLine("---\n"),
-    },
-    {
-      id: "math",
-      group: "Formatting",
-      label: "Math",
-      icon: Sigma,
-      keywords: "equation latex formula format",
-      run: () => actions.insertSyntax("$$\n", "\n$$", "equation"),
-    },
+    ...formattingCommands(actions),
     {
       id: "toggle-source-pane",
       group: "View",
@@ -530,33 +539,15 @@ export function paletteCommands(state: PaletteState, actions: PaletteActions): P
       disabled: state.sidebarSide === "right",
       run: () => actions.setSidebarSide("right"),
     },
-    {
-      id: "theme-light",
+    ...themeCommands.map(({ id, preference, label, icon, keywords }) => ({
+      id,
       group: "Themes",
-      label: "Use light mode",
-      icon: Sun,
-      keywords: "bright day colour color theme",
-      disabled: state.theme === "light",
-      run: () => actions.setTheme("light"),
-    },
-    {
-      id: "theme-dark",
-      group: "Themes",
-      label: "Use dark mode",
-      icon: Moon,
-      keywords: "night colour color theme",
-      disabled: state.theme === "dark",
-      run: () => actions.setTheme("dark"),
-    },
-    {
-      id: "theme-system",
-      group: "Themes",
-      label: "Use system mode",
-      icon: Monitor,
-      keywords: "automatic os operating system colour color theme",
-      disabled: state.theme === "system",
-      run: () => actions.setTheme("system"),
-    },
+      label,
+      icon,
+      keywords,
+      disabled: state.theme === preference,
+      run: () => actions.setTheme(preference),
+    })),
     {
       id: "backup",
       group: "Backup & sync",
@@ -608,15 +599,16 @@ export function paletteCommands(state: PaletteState, actions: PaletteActions): P
       keywords: "save download backup",
       run: () => void actions.exportZip(),
     },
-    {
-      id: "settings",
-      group: "Settings",
-      label: "Editor settings",
-      icon: Settings,
-      keywords: "preferences options writing fonts typeface editor",
-      aliases: ["preferences", "configuration"],
-      run: () => actions.openSettings("editor"),
-    },
+    settingsCommand(
+      "settings",
+      "editor",
+      "Editor settings",
+      Settings,
+      "preferences options writing fonts typeface editor",
+      {
+        aliases: ["preferences", "configuration"],
+      },
+    ),
     {
       id: "reset-fonts",
       group: "Settings",
@@ -626,24 +618,26 @@ export function paletteCommands(state: PaletteState, actions: PaletteActions): P
       disabled: state.fontsAreDefault,
       run: actions.resetFonts,
     },
-    {
-      id: "settings-themes",
-      group: "Settings",
-      label: "Theme settings",
-      icon: Sun,
-      keywords: "appearance color mode light dark system",
-      aliases: ["appearance", "color scheme"],
-      run: () => actions.openSettings("themes"),
-    },
-    {
-      id: "shortcuts",
-      group: "Settings",
-      label: "Keyboard shortcuts",
-      shortcut: actions.shortcutLabel("openShortcuts"),
-      icon: Keyboard,
-      keywords: "help keys reference",
-      run: () => actions.openSettings("shortcuts"),
-    },
+    settingsCommand(
+      "settings-themes",
+      "themes",
+      "Theme settings",
+      Sun,
+      "appearance color mode light dark system",
+      {
+        aliases: ["appearance", "color scheme"],
+      },
+    ),
+    settingsCommand(
+      "shortcuts",
+      "shortcuts",
+      "Keyboard shortcuts",
+      Keyboard,
+      "help keys reference",
+      {
+        shortcut: "openShortcuts",
+      },
+    ),
     {
       id: "reset-shortcuts",
       group: "Settings",
@@ -653,23 +647,20 @@ export function paletteCommands(state: PaletteState, actions: PaletteActions): P
       disabled: state.shortcutsAreDefault,
       run: actions.resetShortcuts,
     },
-    {
-      id: "settings-github",
-      group: "Settings",
-      label: "GitHub backup & sync settings",
-      icon: CloudUpload,
-      keywords:
-        "account sign in backup cross device repository branch directory remote status history commit pending changes",
-      run: () => actions.openSettings("github"),
-    },
-    {
-      id: "storage",
-      group: "Settings",
-      label: "Storage choices",
-      icon: HardDrive,
-      keywords: "space quota usage persistent folder opfs",
-      run: () => actions.openSettings("storage"),
-    },
+    settingsCommand(
+      "settings-github",
+      "github",
+      "GitHub backup & sync settings",
+      CloudUpload,
+      "account sign in backup cross device repository branch directory remote status history commit pending changes",
+    ),
+    settingsCommand(
+      "storage",
+      "storage",
+      "Storage choices",
+      HardDrive,
+      "space quota usage persistent folder opfs",
+    ),
     {
       id: "request-persistent-storage",
       group: "Settings",
@@ -678,21 +669,19 @@ export function paletteCommands(state: PaletteState, actions: PaletteActions): P
       keywords: "storage browser keep notes safe durable",
       run: () => void actions.ensurePersistentStorage(),
     },
-    {
-      id: "settings-transfer",
-      group: "Settings",
-      label: "Import & export settings",
-      icon: ArrowLeftRight,
-      keywords: "markdown zip folder transfer files",
-      run: () => actions.openSettings("transfer"),
-    },
-    {
-      id: "settings-vault",
-      group: "Settings",
-      label: "Vault settings",
-      icon: Lock,
-      keywords: "delete clear notes vault data",
-      run: () => actions.openSettings("vault"),
-    },
+    settingsCommand(
+      "settings-transfer",
+      "transfer",
+      "Import & export settings",
+      ArrowLeftRight,
+      "markdown zip folder transfer files",
+    ),
+    settingsCommand(
+      "settings-vault",
+      "vault",
+      "Vault settings",
+      Lock,
+      "delete clear notes vault data",
+    ),
   ];
 }
