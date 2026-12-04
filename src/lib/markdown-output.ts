@@ -1,19 +1,5 @@
-import {
-  renderMarkdownTree,
-  sourceLines,
-  type MarkdownTreeNode,
-  type RenderedBlock,
-  type SourceLines,
-} from "./markdown.js";
-import { PLAIN_TEXT_SEPARATOR, joinTextBlocks, type TextBlock } from "./markdown-output-types.js";
-
-export {
-  HTML_SOURCE_SEPARATOR,
-  PLAIN_TEXT_SEPARATOR,
-  joinTextBlocks,
-} from "./markdown-output-types.js";
-export type { TextBlock } from "./markdown-output-types.js";
-export { outputFileName } from "./output-utils.js";
+import { renderMarkdownTree, type MarkdownTreeNode } from "./markdown.js";
+import { escapeHtml } from "./markdown-lite.js";
 
 const INLINE_TAGS = new Set([
   "a",
@@ -141,13 +127,6 @@ function htmlTagEnd(html: string, start: number): number {
   return -1;
 }
 
-/** Formats rendered blocks one at a time; joined by `HTML_SOURCE_SEPARATOR` they read as `formatHtmlSource`. */
-export function formatHtmlBlocks(blocks: RenderedBlock[]): TextBlock[] {
-  return blocks
-    .map((block) => ({ text: formatHtmlSource(block.html), lines: block.lines }))
-    .filter((block) => block.text);
-}
-
 export interface HtmlDocumentOptions {
   title: string;
   body: string;
@@ -215,14 +194,6 @@ ${body
 `;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 const BLOCK_TAGS = new Set([
   "blockquote",
   "dd",
@@ -248,21 +219,11 @@ const BLOCK_TAGS = new Set([
   "ul",
 ]);
 
-/** Reads a note as plain text: the words, list markers, and table cells, without any markup. */
 export function markdownToPlainText(source: string): string {
-  return joinTextBlocks(plainTextBlocks(source), PLAIN_TEXT_SEPARATOR);
-}
-
-export function plainTextBlocks(source: string): TextBlock[] {
   return groupBlocks(renderMarkdownTree(source).children ?? [])
-    .map((group) => ({ text: plainGroup(group), lines: groupLines(group) }))
-    .filter((block) => block.text);
-}
-
-function groupLines(group: MarkdownTreeNode[]): SourceLines | undefined {
-  const first = group.map(sourceLines).find(Boolean);
-  const last = group.map(sourceLines).findLast(Boolean);
-  return first && last ? { start: first.start, end: last.end } : undefined;
+    .map(plainGroup)
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function isBlock(node: MarkdownTreeNode): boolean {

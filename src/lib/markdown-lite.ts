@@ -21,25 +21,47 @@ const TOKEN_END = "\uE001";
 
 const CODE_LANGUAGE_LABELS: Record<string, string> = {
   bash: "SH",
+  c: "C",
+  "c++": "C++",
+  csharp: "C#",
   css: "CSS",
+  diff: "DIFF",
+  docker: "DOCKER",
+  dockerfile: "DOCKER",
+  go: "GO",
+  gql: "GQL",
+  graphql: "GQL",
   html: "HTML",
+  java: "JAVA",
   javascript: "JS",
   js: "JS",
   json: "JSON",
+  jsx: "JSX",
+  kotlin: "KT",
   markdown: "MD",
   md: "MD",
-  python: "PY",
+  php: "PHP",
+  plaintext: "TXT",
+  "plain-text": "TXT",
   py: "PY",
+  python: "PY",
+  rb: "RB",
+  ruby: "RB",
   rust: "RS",
+  scss: "SCSS",
+  sh: "SH",
   shell: "SH",
   sql: "SQL",
   svelte: "SVELTE",
+  swift: "SWIFT",
   ts: "TS",
   typescript: "TS",
   tsx: "TSX",
   txt: "TXT",
+  xml: "XML",
   yaml: "YAML",
   yml: "YAML",
+  zsh: "SH",
 };
 
 // First-paint rendering only; the full renderer replaces this output.
@@ -308,7 +330,7 @@ function safeHref(destination: string, resolveLocalUrl?: LocalUrlResolver): stri
   return undefined;
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

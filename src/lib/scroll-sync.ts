@@ -1,5 +1,4 @@
 import type { SourceLines } from "./markdown.js";
-import type { TextBlock } from "./markdown-output.js";
 
 /** A point where a pane's content offset is known to show a given Markdown line. */
 export interface ScrollAnchor {
@@ -120,45 +119,4 @@ export function elementAnchors(
       { line: lines.end, top: rect.bottom - origin },
     ];
   });
-}
-
-/** Anchors for text blocks joined by `separator` into the text content of the scroller. */
-export function textAnchors(
-  scroller: Element,
-  blocks: TextBlock[],
-  separator: string,
-): ScrollAnchor[] {
-  const textNodes: Array<{ node: Text; start: number; end: number }> = [];
-  const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
-  let textOffset = 0;
-  while (walker.nextNode()) {
-    const node = walker.currentNode as Text;
-    if (!node.length) continue;
-    textNodes.push({ node, start: textOffset, end: textOffset + node.length });
-    textOffset += node.length;
-  }
-  if (!textNodes.length) return [];
-  const range = document.createRange();
-  const rectAt = (offset: number, last: boolean): DOMRect | undefined => {
-    const text = textNodes.find((candidate) => offset >= candidate.start && offset < candidate.end);
-    if (!text) return undefined;
-    const nodeOffset = offset - text.start;
-    range.setStart(text.node, nodeOffset);
-    range.setEnd(text.node, nodeOffset + 1);
-    const rects = range.getClientRects();
-    return last ? rects[rects.length - 1] : rects[0];
-  };
-  const origin = contentOrigin(scroller);
-  const anchors: ScrollAnchor[] = [];
-  let offset = 0;
-  for (const block of blocks) {
-    if (block.lines) {
-      const start = rectAt(offset, false);
-      const end = rectAt(offset + block.text.length - 1, true);
-      if (start) anchors.push({ line: block.lines.start, top: start.top - origin });
-      if (end) anchors.push({ line: block.lines.end, top: end.bottom - origin });
-    }
-    offset += block.text.length + separator.length;
-  }
-  return anchors;
 }
