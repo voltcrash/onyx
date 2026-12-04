@@ -861,12 +861,18 @@ export class Vault {
       }
       note.sourcePath = nextPath;
       assertMovedAttachmentPaths(tree.attachments, movedAttachmentIds);
+      const nextNotes = tree.notes.filter((candidate) => !candidate.deletedAt);
+      const activeNoteIds = new Set(nextNotes.map((candidate) => candidate.id));
       const unmovedAttachmentPaths = new Set(
         tree.attachments
-          .filter((attachment) => attachment.sourcePath && !movedAttachmentIds.has(attachment.id))
+          .filter(
+            (attachment) =>
+              attachment.sourcePath &&
+              !movedAttachmentIds.has(attachment.id) &&
+              activeNoteIds.has(attachment.noteId),
+          )
           .map((attachment) => attachment.sourcePath!.toLocaleLowerCase()),
       );
-      const nextNotes = tree.notes.filter((candidate) => !candidate.deletedAt);
       const resolvePrevious = createWikiLinkResolver(previousNotes);
       const resolveNext = createWikiLinkResolver(nextNotes);
       const nextById = new Map(nextNotes.map((candidate) => [candidate.id, candidate]));

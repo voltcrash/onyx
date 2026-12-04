@@ -867,6 +867,75 @@ it("keeps another note's link to its own attachment when moving a note that shar
   expect(savedContents.find((entry) => entry.noteId === "b")?.markdown).toBe("![B](pic.png)");
 });
 
+it("still rewrites active links to a moved attachment when only a trashed note shares its old path", async () => {
+  const metadata = { revision: 1, size: 0, tags: [], createdAt: "", updatedAt: "" };
+  const notes = [
+    { id: "a", path: "notes/a.md", title: "A", sourcePath: "from/a.md", ...metadata },
+    { id: "c", path: "notes/c.md", title: "C", sourcePath: "from/c.md", ...metadata },
+    {
+      id: "trashed",
+      path: "notes/trashed.md",
+      title: "Trashed",
+      sourcePath: "from/trashed.md",
+      deletedAt: "2026-10-01T00:00:00.000Z",
+      ...metadata,
+    },
+  ];
+  const attachments = [
+    {
+      id: "att-a",
+      noteId: "a",
+      path: "attachments/a/att-a",
+      sourcePath: "from/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+    {
+      id: "att-trashed",
+      noteId: "trashed",
+      path: "attachments/trashed/att-trashed",
+      sourcePath: "from/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+  ];
+  const markdownById = new Map([
+    ["a", "![A](pic.png)"],
+    ["c", "![C](pic.png)"],
+    ["trashed", "![Old](pic.png)"],
+  ]);
+  const replaceVault = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => notes,
+      getFileFolders: async () => [],
+      getAttachments: async () => attachments,
+      getNoteMarkdown: async (id: string) => markdownById.get(id),
+      getBackupOperations: async () => [],
+      getVaultVersion: async () => 1,
+      replaceVault,
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("moved"),
+      read: async () => new Blob(["x"]),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.moveNote("a", "to/a.md", "attachments");
+  const savedContents = replaceVault.mock.calls[0][1] as Array<{
+    noteId: string;
+    markdown: string;
+  }>;
+  expect(savedContents.find((entry) => entry.noteId === "c")?.markdown).toBe("![C](../to/pic.png)");
+});
+
 it("creates only one initial note when two callers race on an empty vault", async () => {
   const notes: Array<{
     id: string;
