@@ -174,6 +174,34 @@ describe("rewriteMovedWikiLinks", () => {
     expect(resolveWikiLink(after, "/Target", "B/Source.md")?.id).toBe("root-target");
     expect(createWikiLinkResolver(after)("/Target", "B/Source.md")?.id).toBe("root-target");
   });
+
+  it("disambiguates .md and .markdown notes with the same stem on move and preserves legacy leading-slash fallback", () => {
+    const before = [
+      { id: "markdown", title: "Plan", sourcePath: "F/Plan.markdown" },
+      { id: "md", title: "Plan", sourcePath: "Other/Plan.md" },
+    ];
+    const after = before.map((note) =>
+      note.id === "md" ? { ...note, sourcePath: "F/Plan.md" } : note,
+    );
+    const rewritten = rewriteMovedWikiLinks(
+      "See [[Other/Plan]] and [[F/Plan.markdown]]",
+      before,
+      after,
+      "Index.md",
+      "Index.md",
+    );
+    expect(rewritten).toBe("See [[F/Plan.md]] and [[F/Plan.markdown]]");
+    expect(resolveWikiLink(after, "F/Plan.md", "Index.md")?.id).toBe("md");
+    expect(createWikiLinkResolver(after)("F/Plan.md", "Index.md")?.id).toBe("md");
+    expect(resolveWikiLink(after, "/F/Plan.md", "Index.md")?.id).toBe("md");
+    expect(createWikiLinkResolver(after)("/F/Plan.md", "Index.md")?.id).toBe("md");
+    expect(resolveWikiLink(after, "F/Plan.markdown", "Index.md")?.id).toBe("markdown");
+    expect(createWikiLinkResolver(after)("F/Plan.markdown", "Index.md")?.id).toBe("markdown");
+    // Legacy leading-slash links still resolve when only a nested note matches.
+    const nestedOnly = [{ id: "nested", title: "Plan", sourcePath: "projects/Plan.md" }];
+    expect(resolveWikiLink(nestedOnly, "/Plan")?.id).toBe("nested");
+    expect(createWikiLinkResolver(nestedOnly)("/Plan")?.id).toBe("nested");
+  });
 });
 
 describe("indexed wiki link targets", () => {
