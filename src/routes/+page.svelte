@@ -50,7 +50,8 @@
 
 <div class="app [&.sidebar-resizing]:cursor-col-resize! [&.sidebar-resizing_*]:cursor-col-resize! [&.sidebar-resizing]:select-none [&.sidebar-resizing_*]:select-none [&.sidebar-dragging]:cursor-grabbing! [&.sidebar-dragging_*]:cursor-grabbing! max-[900px]:[&.sidebar-open]:after:content-[''] max-[900px]:[&.sidebar-open]:after:fixed max-[900px]:[&.sidebar-open]:after:inset-0 max-[900px]:[&.sidebar-open]:after:z-15 max-[900px]:[&.sidebar-open]:after:bg-scrim max-[900px]:[&.sidebar-open.palette-open]:after:hidden grid [grid-template-columns:var(--sidebar-width)_minmax(0,_1fr)] relative h-dvh bg-paper [&.sidebar-collapsed]:[grid-template-columns:0_minmax(0,_1fr)] [&.sidebar-right]:[grid-template-columns:minmax(0,_1fr)_var(--sidebar-width)] [&.sidebar-right.sidebar-collapsed]:[grid-template-columns:minmax(0,_1fr)_0] [@media((max-width:_900px))]:[grid-template-columns:minmax(0,_1fr)]! [@media((max-width:_900px))]:[&.sidebar-collapsed]:[grid-template-columns:minmax(0,_1fr)]! [@media((max-width:_900px)_and_(pointer:_coarse))]:h-auto! [@media((max-width:_900px)_and_(pointer:_coarse))]:[min-height:100dvh]! [@media((max-width:_900px)_and_(pointer:_coarse))]:[&.sidebar-collapsed]:h-auto! [@media((max-width:_900px)_and_(pointer:_coarse))]:[&.sidebar-collapsed]:[min-height:100dvh]!" class:sidebar-open={page.sidebarOpen} class:sidebar-collapsed={page.sidebarCollapsed} class:sidebar-right={page.sidebarSide === 'right'} class:sidebar-dragging={page.sidebarDropSide !== undefined} class:sidebar-resizing={sidebarResizing} class:palette-open={page.paletteOpen} style={`--sidebar-width: ${page.sidebarWidth}px`}>
 	<NotesSidebar
-    sidebarSort={page.sidebarSort} onSidebarSort={page.setSidebarSort}
+		sidebarSort={page.preferences.sidebarSort}
+		onSidebarSort={page.preferences.setSidebarSort}
 		vaults={page.vaults}
 		activeVaultId={page.activeVaultId}
 		activeNoteId={page.activeNoteId}
@@ -63,36 +64,37 @@
 		onOpenAttachment={(id) => void page.previewAttachment(id)}
 		onOpenAttachmentInNewTab={(id) => void page.openAttachmentInNewTab(id)}
 		searchQuery={page.searchQuery}
-		findOpen={page.findOpen}
-		findQuery={page.findQuery}
-		findReplacement={page.findReplacement}
-		findMatchCase={page.findMatchCase}
-		findWholeWord={page.findWholeWord}
-		findMatchCount={page.findMatchCount}
-		activeFindMatch={page.activeFindMatch}
+		findOpen={page.find.isOpen}
+		findQuery={page.find.query}
+		findReplacement={page.find.replacement}
+		findMatchCase={page.find.matchCase}
+		findWholeWord={page.find.wholeWord}
+		findMatchCount={page.find.matches.length}
+		activeFindMatch={page.find.activeMatch}
 		findCanEdit={page.findCanEdit}
 		notePage={page.notePage}
 		notePageCount={page.notePageCount}
 		saveState={page.saveState}
 		notesLoaded={page.notesLoaded}
-		transferState={page.transferState}
+		transferState={page.transfer.transferState}
 		storageError={page.storageError}
 		paletteOpen={page.paletteOpen}
-		searchPending={page.searchPending} searchError={page.searchError}
+		searchPending={page.searchPending}
+		searchError={page.searchError}
 		paletteItems={page.paletteItems}
 		settingsOpen={page.settingsOpen}
 		isOnline={page.isOnline}
-		githubState={page.githubState}
-		githubUser={page.githubUser}
-		githubMessage={page.githubMessage}
-		shortcuts={page.shortcuts}
-		primaryModifier={page.primaryModifier}
+		githubState={page.github.githubState}
+		githubUser={page.github.githubUser}
+		githubMessage={page.github.githubMessage}
+		shortcuts={page.preferences.shortcuts}
+		primaryModifier={page.preferences.primaryModifier}
 		wordCount={page.wordCount}
 		readingMinutes={page.readingMinutes}
 		contentWidth={page.contentWidth}
 		bind:searchInput={page.searchInput}
-		bind:findInput={page.findInput}
-		bind:findReplaceInput={page.findReplaceInput}
+		bind:findInput={page.find.input}
+		bind:findReplaceInput={page.find.replaceInput}
 		bind:noteList={page.noteList}
 		onToggleSidebar={page.toggleSidebar}
 		onSidebarDragStart={page.startSidebarDrag}
@@ -115,24 +117,24 @@
 		onDeleteFile={(id) => void page.deleteFile(id)}
 		onDeleteFolder={(path) => void page.deleteFolder(path)}
 		trashedNotes={page.trashedNotes}
-		trashOpen={page.trashOpen}
-		onToggleTrash={page.toggleTrash}
+		trashOpen={page.fileTree.trashOpen}
+		onToggleTrash={page.fileTree.toggleTrash}
 		onRestoreFile={(id) => void page.restoreFile(id)}
 		onPurgeFile={(id) => void page.purgeFile(id)}
 		onEmptyTrash={() => void page.emptyTrash()}
-		onCopyFilePath={(path) => void page.copyFilePath(path)}
-		onCopyFileAs={(id, format) => void page.copyNoteAs(id, format)}
+		onCopyFilePath={(path) => void page.fileTree.copyFilePath(path)}
+		onCopyFileAs={(id, format) => void page.transfer.copyNoteAs(id, format)}
 		onExportFileAs={(id, format) => void page.exportNoteAs(id, format)}
 		onSearch={page.queueSearch}
-		onFindQueryChange={page.setFindQuery}
-		onFindReplacementChange={page.setFindReplacement}
-		onFindMatchCaseChange={page.setFindMatchCase}
-		onFindWholeWordChange={page.setFindWholeWord}
-		onFindPrevious={page.previousFindMatch}
-		onFindNext={page.nextFindMatch}
-		onFindReplace={page.replaceFind}
-		onFindReplaceAll={page.replaceAllFind}
-		onCloseFind={page.closeFind}
+		onFindQueryChange={page.find.setQuery}
+		onFindReplacementChange={page.find.setReplacement}
+		onFindMatchCaseChange={page.find.setMatchCase}
+		onFindWholeWordChange={page.find.setWholeWord}
+		onFindPrevious={page.find.previous}
+		onFindNext={page.find.next}
+		onFindReplace={page.find.replace}
+		onFindReplaceAll={page.find.replaceAll}
+		onCloseFind={page.find.close}
 		onOpenPalette={page.openPalette}
 		onClosePalette={page.closePalette}
 		onOpenSettings={() => page.openSettings('editor')}
@@ -145,9 +147,10 @@
 	<button type="button" class="sidebar-resize absolute z-10 top-0 bottom-0 [left:calc(var(--sidebar-width)_-_10px)] w-2.5 p-0 border-0 bg-transparent cursor-col-resize [touch-action:none] [&::after]:[content:''] [&::after]:absolute [&::after]:[inset:0_auto_0_4px] [&::after]:w-0.25 [&::after]:bg-line-hover [&::after]:opacity-0 [&::after]:[transition:opacity_0.15s_ease] [&:hover::after]:opacity-65 [.sidebar-resizing_&::after]:opacity-65 [&:focus-visible::after]:bg-accent-quiet [&:focus-visible::after]:opacity-100 [.sidebar-collapsed_&]:hidden [.sidebar-right_&]:[right:calc(var(--sidebar-width)_-_10px)] [.sidebar-right_&]:left-auto [@media((max-width:_900px))]:hidden!" aria-label={`Resize notes sidebar, ${page.sidebarWidth} pixels wide`} title="Drag to resize; snaps to the default width" onpointerdown={startSidebarResize} onpointermove={trackSidebarResize} onpointerup={endSidebarResize} onpointercancel={endSidebarResize} onlostpointercapture={endSidebarResize} onkeydown={nudgeSidebarResize}></button>
 
 	<MarkdownWorkspace
-    outline={page.outline} unlinkedMentions={page.unlinkedMentions}
-    onOutline={(heading, index) => void page.navigateOutline(heading, index)}
-    onLinkMention={(mention) => void page.linkUnlinkedMention(mention)}
+		outline={page.outline}
+		unlinkedMentions={page.unlinkedMentions}
+		onOutline={(heading, index) => void page.navigateOutline(heading, index)}
+		onLinkMention={(mention) => void page.linkUnlinkedMention(mention)}
 		storageNotice={page.storageNotice}
 		storageError={page.storageError}
 		sourcePaneVisible={page.sourcePaneVisible}
@@ -159,19 +162,19 @@
 		scrollSync={page.scrollSync}
 		markdown={page.markdown}
 		markdownLineCount={page.markdownLineCount}
-		findOpen={page.findOpen}
-		findQuery={page.findQuery}
-		findMatches={page.findMatches}
-		activeFindMatch={page.activeFindMatch}
+		findOpen={page.find.isOpen}
+		findQuery={page.find.query}
+		findMatches={page.find.matches}
+		activeFindMatch={page.find.activeMatch}
 		saveState={page.saveState}
-		transferState={page.transferState}
+		transferState={page.transfer.transferState}
 		hasContent={page.hasContent}
-		shortcuts={page.shortcuts}
-		primaryModifier={page.primaryModifier}
+		shortcuts={page.preferences.shortcuts}
+		primaryModifier={page.preferences.primaryModifier}
 		saveConflict={page.saveConflict}
-      onSaveConflictCopy={() => void page.saveConflictCopy()}
-      editorBlocked={page.editorBlocked}
-        bind:editor={page.editor}
+		onSaveConflictCopy={() => void page.saveConflictCopy()}
+		editorBlocked={page.editorBlocked}
+		bind:editor={page.editor}
 		onRetryStorage={() => void (page.vault ? page.saveDraft() : page.openVault())}
 		onDismissStorageNotice={page.dismissStorageNotice}
 		onToggleSidebar={page.toggleSidebar}
@@ -179,14 +182,14 @@
 		splitRatio={page.splitRatio}
 		contentWidth={page.contentWidth}
 		onToggleSourcePane={page.toggleSourcePane}
-		resolvedTheme={page.resolvedTheme}
-		colorTheme={page.colorTheme}
+		resolvedTheme={page.preferences.resolvedTheme}
+		colorTheme={page.preferences.colorTheme}
 		onToggleRenderedPane={page.toggleRenderedPane}
 		onResize={page.setSplitRatio}
 		onResizeEnd={page.saveSplitRatio}
 		onPlacePane={page.placePane}
 		onReload={() => location.reload()}
-		onMarkdownChange={page.handleEditorChange}
+		onMarkdownChange={page.updateMarkdown}
 		onEditorPaste={page.handleEditorPaste}
 		onEditorDragOver={page.handleEditorDragOver}
 		onEditorDrop={page.handleEditorDrop}
@@ -210,97 +213,98 @@
 	{/await}
 {/if}
 
-{#if page.printing}
-	<div class="print-document paper-surface" aria-hidden="true"><article class="prose">{@html page.printHtml}</article></div>
+{#if page.transfer.printing}
+	<div class="print-document paper-surface" aria-hidden="true"><article class="prose">{@html page.transfer.printHtml}</article></div>
 {/if}
 
 <StatusNotices
-	backupMessage={page.backupMessage}
-	backupState={page.backupState}
-	backupCommitUrl={page.backupCommitUrl}
-	transferMessage={page.transferMessage}
-	onDismissBackup={page.dismissBackupMessage}
-	onDismissTransfer={page.dismissTransferMessage}
+	backupMessage={page.github.backupMessage}
+	backupState={page.github.backupState}
+	backupCommitUrl={page.github.backupCommitUrl}
+	transferMessage={page.transfer.transferMessage}
+	onDismissBackup={() => (page.github.backupMessage = '')}
+	onDismissTransfer={() => (page.transfer.transferMessage = '')}
 />
 
 {#if page.settingsOpen}
 	{#await import('#lib/components/settings-dialog.svelte') then { default: SettingsDialog }}
 		<SettingsDialog
-      creationPreferences={page.creation.preferences} onCreationPreferences={page.creation.setPreferences}
-      onConfigureEncryption={page.configureEncryption}
+			creationPreferences={page.creation.preferences}
+			onCreationPreferences={page.creation.setPreferences}
+			onConfigureEncryption={page.github.configureEncryption}
 			vault={page.vault}
 			vaultName={page.vaultName}
 			isOnline={page.isOnline}
-			githubUser={page.githubUser}
-			githubState={page.githubState}
-			githubMessage={page.githubMessage}
-			githubBackup={page.githubBackup}
+			githubUser={page.github.githubUser}
+			githubState={page.github.githubState}
+			githubMessage={page.github.githubMessage}
+			githubBackup={page.github.githubBackup}
 			pendingBackupCount={page.pendingBackupCount}
-			backupState={page.backupState}
-			backupMessage={page.backupMessage}
-			backupCommitUrl={page.backupCommitUrl}
-			transferState={page.transferState}
-			theme={page.theme}
-			resolvedTheme={page.resolvedTheme}
-			colorTheme={page.colorTheme}
-			fonts={page.fonts}
-			fontCategories={page.fontCategories}
+			backupState={page.github.backupState}
+			backupMessage={page.github.backupMessage}
+			backupCommitUrl={page.github.backupCommitUrl}
+			transferState={page.transfer.transferState}
+			theme={page.preferences.theme}
+			resolvedTheme={page.preferences.resolvedTheme}
+			colorTheme={page.preferences.colorTheme}
+			fonts={page.preferences.fonts}
+			fontCategories={page.preferences.fontCategories}
 			attachmentFolder={page.attachmentFolder}
 			attachmentsHidden={page.attachmentsHidden}
 			onAttachmentsHiddenChange={page.setAttachmentsHidden}
 			onRenameAttachmentFolder={page.renameAttachmentFolder}
-			shortcuts={page.shortcuts}
-			primaryModifier={page.primaryModifier}
-			onThemeChange={page.setTheme}
-			onColorThemeChange={page.setColorTheme}
-			onFontChange={page.setFont}
-			onFontCategoryChange={page.setFontCategory}
-			onResetFonts={page.resetFonts}
+			shortcuts={page.preferences.shortcuts}
+			primaryModifier={page.preferences.primaryModifier}
+			onThemeChange={page.preferences.setTheme}
+			onColorThemeChange={page.preferences.setColorTheme}
+			onFontChange={page.preferences.setFont}
+			onFontCategoryChange={page.preferences.setFontCategory}
+			onResetFonts={page.preferences.resetFonts}
 			scrollSync={page.scrollSync}
 			onToggleScrollSync={page.toggleScrollSync}
-			onShortcutChange={page.setShortcut}
-			onResetShortcuts={page.resetShortcuts}
+			onShortcutChange={page.preferences.setShortcut}
+			onResetShortcuts={page.preferences.resetShortcuts}
 			bind:section={page.settingsSection}
 			onClose={page.closeSettings}
-			onConnectGithub={() => void page.connectGitHub()}
-			onDisconnectGithub={() => void page.disconnectGitHub()}
+			onConnectGithub={() => void page.github.connectGitHub()}
+			onDisconnectGithub={() => void page.github.disconnectGitHub()}
 			onSelectRepository={(state) => page.selectBackupRepository(state)}
 			onForgetRepository={() => void page.forgetBackupRepository()}
-			onAutoBackupChange={(enabled) => void page.setAutoBackup(enabled)}
+			onAutoBackupChange={(enabled) => void page.github.setAutoBackup(enabled)}
 			onBackup={() => void page.beginBackup()}
 			onRestore={() => { page.settingsOpen = false; void page.openRestore(); }}
-			onImportFolder={() => page.folderInput?.click()}
-			onImportZip={() => page.zipInput?.click()}
+			onImportFolder={() => page.transfer.folderInput?.click()}
+			onImportZip={() => page.transfer.zipInput?.click()}
 			onExportFolder={() => void page.exportFolder()}
 			onExportZip={() => void page.exportZip()}
-			onPrepareVaultDeletion={page.prepareVaultDeletion}
+			onPrepareVaultDeletion={page.settleDraft}
 			onDeleteVault={page.clearVault}
 		/>
 	{/await}
 {/if}
 
-<input class="transfer-input hidden" bind:this={page.folderInput} type="file" webkitdirectory multiple onchange={(event) => void page.importFolder(event.currentTarget.files)} />
+<input class="transfer-input hidden" bind:this={page.transfer.folderInput} type="file" webkitdirectory multiple onchange={(event) => void page.importFolder(event.currentTarget.files)} />
 <input class="transfer-input hidden" bind:this={page.attachmentInput} type="file" multiple onchange={(event) => void page.attachSelectedFiles(event.currentTarget.files)} />
-<input class="transfer-input hidden" bind:this={page.zipInput} type="file" accept=".zip,application/zip" onchange={(event) => void page.importZip(event.currentTarget.files)} />
+<input class="transfer-input hidden" bind:this={page.transfer.zipInput} type="file" accept=".zip,application/zip" onchange={(event) => void page.importZip(event.currentTarget.files)} />
 
-{#if page.restoreModalOpen}
+{#if page.github.restoreModalOpen}
 	{#await import('#lib/components/restore-dialog.svelte') then { default: RestoreDialog }}
 		<RestoreDialog
 			isOnline={page.isOnline}
-      mergeUnlock={page.mergeUnlock}
-      onUnlock={() => void page.submitMergeUnlock()}
-			restoreState={page.restoreState}
-			restoreMessage={page.restoreMessage}
-			restoreCommits={page.restoreCommits}
+			mergeUnlock={page.github.mergeUnlock}
+			onUnlock={() => void page.github.submitMergeUnlock()}
+			restoreState={page.github.restoreState}
+			restoreMessage={page.github.restoreMessage}
+			restoreCommits={page.github.restoreCommits}
 			pendingBackupCount={page.pendingBackupCount}
-			bind:selectedRestoreSha={page.selectedRestoreSha}
-			bind:restoreOwner={page.restoreOwner}
-			bind:restoreRepository={page.restoreRepository}
-			bind:restoreBranch={page.restoreBranch}
-			bind:restoreDirectory={page.restoreDirectory}
-      bind:restorePassphrase={page.restorePassphrase}
-			onClose={() => (page.restoreModalOpen = false)}
-			onLoadCommits={() => void page.loadRestoreCommits()}
+			bind:selectedRestoreSha={page.github.selectedRestoreSha}
+			bind:restoreOwner={page.github.restoreOwner}
+			bind:restoreRepository={page.github.restoreRepository}
+			bind:restoreBranch={page.github.restoreBranch}
+			bind:restoreDirectory={page.github.restoreDirectory}
+			bind:restorePassphrase={page.github.restorePassphrase}
+			onClose={() => (page.github.restoreModalOpen = false)}
+			onLoadCommits={() => void page.github.loadRestoreCommits()}
 			onRestore={() => void page.restoreSelectedCommit()}
 			formatCommitDate={page.formatCommitDate}
 		/>
@@ -308,19 +312,19 @@
 {/if}
 
 <!-- Last, so it stacks above any dialog that asked for it. -->
-{#if page.confirmation}
+{#if page.confirmation.request}
 	{#await import('#lib/components/confirm-dialog.svelte') then { default: ConfirmDialog }}
-		{#key page.confirmation.id}
+		{#key page.confirmation.request.id}
 			<ConfirmDialog
-				eyebrow={page.confirmation.eyebrow}
-				title={page.confirmation.title}
-				message={page.confirmation.message}
-				confirmLabel={page.confirmation.confirmLabel}
-				danger={page.confirmation.danger}
-        backupPreview={page.confirmation.backupPreview}
-        alternatives={page.confirmation.alternatives}
-				onConfirm={page.confirmAction}
-				onCancel={page.cancelAction}
+				eyebrow={page.confirmation.request.eyebrow}
+				title={page.confirmation.request.title}
+				message={page.confirmation.request.message}
+				confirmLabel={page.confirmation.request.confirmLabel}
+				danger={page.confirmation.request.danger}
+				backupPreview={page.confirmation.request.backupPreview}
+				alternatives={page.confirmation.request.alternatives}
+				onConfirm={page.confirmation.confirm}
+				onCancel={page.confirmation.cancel}
 			/>
 		{/key}
 	{/await}

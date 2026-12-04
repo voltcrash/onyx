@@ -1,3 +1,5 @@
+import { errorMessage } from "#lib/errors.ts";
+import themeCatalog from "#lib/theme-catalog.json";
 import { createDraftController } from "./draft-controller.svelte.ts";
 import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
 import { createNoteCreationController } from "./note-creation-controller.svelte.ts";
@@ -603,7 +605,7 @@ export function createPageController() {
     openSidebar: () => {
       const previous = { collapsed: sidebarCollapsed, open: sidebarOpen };
       sidebarCollapsed = false;
-      if (window.innerWidth <= 900) sidebarOpen = true;
+      if (singlePaneMode) sidebarOpen = true;
       return () => {
         sidebarCollapsed = previous.collapsed;
         sidebarOpen = previous.open;
@@ -878,11 +880,11 @@ export function createPageController() {
       );
     });
     const onPreferenceChange = (event: StorageEvent) => {
-      if (event.key === null || event.key === "onyx-theme") {
+      if (event.key === null || event.key === themeCatalog.storageKeys.mode) {
         preferencesController.theme = readThemePreference();
         preferencesController.resolvedTheme = applyTheme(preferencesController.theme);
       }
-      if (event.key === null || event.key === "onyx-color-theme") {
+      if (event.key === null || event.key === themeCatalog.storageKeys.color) {
         preferencesController.colorTheme = readColorTheme();
         applyColorTheme(preferencesController.colorTheme);
       }
@@ -904,23 +906,11 @@ export function createPageController() {
         await workspaceCommand(openVault)();
       })
       .catch((error) => {
-        storageError =
-          error instanceof Error ? error.message : "The vault registry could not be opened.";
+        storageError = errorMessage(error, "The vault registry could not be opened.");
         draft.status = "error";
         vaultPhase = "failed";
       })
-      .then(async () => {
-        try {
-          await goto("", {
-            shallow: true,
-            replace: true,
-            reset: false,
-            state: { onyxVaultId: activeVaultId, onyxNoteId: activeNoteId },
-          });
-        } catch {
-          // History is best-effort; the app works without it.
-        }
-      })
+      .then(() => syncHistoryState(activeNoteId, true))
       .finally(scheduleServiceWorkerRegistration);
     if (isOnline) scheduleGithubRestore();
     else githubController.githubState = "disconnected";
@@ -1095,14 +1085,21 @@ export function createPageController() {
     }
   }
 
-  async function prepareVaultDeletion(): Promise<boolean> {
-    return settleDraft();
+  async function syncHistoryState(noteId: string, replace = false): Promise<void> {
+    try {
+      await goto("", {
+        shallow: true,
+        ...(replace ? { replace: true } : {}),
+        reset: false,
+        state: { onyxVaultId: activeVaultId, onyxNoteId: noteId },
+      });
+    } catch {
+      // History is best-effort; navigation still works without it.
+    }
   }
 
   function resetEditorAfterVaultClear(): void {
-    if (searchTimer) window.clearTimeout(searchTimer);
-    searchTimer = undefined;
-    searchSequence += 1;
+    resetSearch();
     noteLoadSequence += 1;
     searchQuery = "";
     searchState = { status: "idle" };
@@ -1630,27 +1627,10 @@ export function createPageController() {
       return;
     }
     const sourceId = activeNoteId;
-    try {
-      await goto("", {
-        shallow: true,
-        replace: true,
-        reset: false,
-        state: { onyxVaultId: activeVaultId, onyxNoteId: sourceId },
-      });
-    } catch {
-      // History is best-effort; navigation still works without it.
-    }
+    await syncHistoryState(sourceId, true);
     await selectNote(id);
     if (activeNoteId !== id) return;
-    try {
-      await goto("", {
-        shallow: true,
-        reset: false,
-        state: { onyxVaultId: activeVaultId, onyxNoteId: id },
-      });
-    } catch {
-      // Ignore history failures after a successful navigation.
-    }
+    await syncHistoryState(id);
     if (fragment) await scrollToNoteFragment(fragment);
   }
 
@@ -1784,10 +1764,6 @@ export function createPageController() {
   function toggleScrollSync(): void {
     scrollSync = !scrollSync;
     writeLocalStorage("onyx:scroll-sync", String(scrollSync));
-  }
-
-  function handleEditorChange(value: string): void {
-    updateMarkdown(value);
   }
 
   function isEditorTarget(target: EventTarget | null): boolean {
@@ -2383,7 +2359,7 @@ export function createPageController() {
   }
 
   function toggleSidebar(): void {
-    if (window.innerWidth <= 900) sidebarOpen = !sidebarOpen;
+    if (singlePaneMode) sidebarOpen = !sidebarOpen;
     else sidebarCollapsed = !sidebarCollapsed;
   }
 
@@ -2424,7 +2400,7 @@ export function createPageController() {
     }
     paletteSidebarState = { collapsed: sidebarCollapsed, open: sidebarOpen };
     sidebarCollapsed = false;
-    if (window.innerWidth <= 900) sidebarOpen = true;
+    if (singlePaneMode) sidebarOpen = true;
     paletteOpen = true;
     void refreshPaletteNotes();
   }
@@ -2456,9 +2432,7 @@ export function createPageController() {
   }
 
   function resetPaletteSearch(): void {
-    if (searchTimer) window.clearTimeout(searchTimer);
-    searchTimer = undefined;
-    searchSequence += 1;
+    resetSearch();
     searchQuery = "";
     searchState = { status: "idle" };
     notePage = 0;
@@ -2476,11 +2450,14 @@ export function createPageController() {
   }
 
   return {
-    get sidebarSort() {
-      return preferencesController.sidebarSort;
-    },
-    setSidebarSort: preferencesController.setSidebarSort,
     creation,
+    history,
+    find,
+    github: githubController,
+    preferences: preferencesController,
+    transfer: transferController,
+    fileTree: fileTreeController,
+    confirmation,
     get outline() {
       return outline;
     },
@@ -2489,17 +2466,6 @@ export function createPageController() {
     },
     navigateOutline,
     linkUnlinkedMention: workspaceCommand(linkUnlinkedMention),
-    configureEncryption: githubController.configureEncryption,
-    get restorePassphrase() {
-      return githubController.restorePassphrase;
-    },
-    set restorePassphrase(value: string) {
-      githubController.restorePassphrase = value;
-    },
-    history,
-    get printHtml() {
-      return transferController.printHtml;
-    },
     get saveConflict() {
       return draft.conflict;
     },
@@ -2537,30 +2503,6 @@ export function createPageController() {
     get searchPending() {
       return searchPending;
     },
-    get findOpen() {
-      return find.isOpen;
-    },
-    get findQuery() {
-      return find.query;
-    },
-    get findReplacement() {
-      return find.replacement;
-    },
-    get findMatchCase() {
-      return find.matchCase;
-    },
-    get findWholeWord() {
-      return find.wholeWord;
-    },
-    get findMatchCount() {
-      return find.matches.length;
-    },
-    get activeFindMatch() {
-      return find.activeMatch;
-    },
-    get findMatches(): FindMatch[] {
-      return find.matches;
-    },
     get findCanEdit() {
       return findCanEdit;
     },
@@ -2576,9 +2518,6 @@ export function createPageController() {
     get saveState() {
       return draft.status;
     },
-    get transferState() {
-      return transferController.transferState;
-    },
     get storageError() {
       return storageError;
     },
@@ -2587,30 +2526,6 @@ export function createPageController() {
     },
     get isOnline() {
       return isOnline;
-    },
-    get githubState() {
-      return githubController.githubState;
-    },
-    get githubUser() {
-      return githubController.githubUser;
-    },
-    get githubMessage() {
-      return githubController.githubMessage;
-    },
-    get githubBackup() {
-      return githubController.githubBackup;
-    },
-    get backupState() {
-      return githubController.backupState;
-    },
-    get backupMessage() {
-      return githubController.backupMessage;
-    },
-    set backupMessage(value: string) {
-      githubController.backupMessage = value;
-    },
-    get backupCommitUrl() {
-      return githubController.backupCommitUrl;
     },
     get settingsOpen() {
       return settingsOpen;
@@ -2628,72 +2543,6 @@ export function createPageController() {
     get pendingBackupCount() {
       return pendingBackupCount;
     },
-    get restoreModalOpen() {
-      return githubController.restoreModalOpen;
-    },
-    set restoreModalOpen(value: boolean) {
-      githubController.restoreModalOpen = value;
-    },
-    get restoreState() {
-      return githubController.restoreState;
-    },
-    get restoreMessage() {
-      return githubController.restoreMessage;
-    },
-    get restoreCommits() {
-      return githubController.restoreCommits;
-    },
-    get selectedRestoreSha() {
-      return githubController.selectedRestoreSha;
-    },
-    set selectedRestoreSha(value: string) {
-      githubController.selectedRestoreSha = value;
-    },
-    get restoreOwner() {
-      return githubController.restoreOwner;
-    },
-    set restoreOwner(value: string) {
-      githubController.restoreOwner = value;
-    },
-    get restoreRepository() {
-      return githubController.restoreRepository;
-    },
-    set restoreRepository(value: string) {
-      githubController.restoreRepository = value;
-    },
-    get restoreBranch() {
-      return githubController.restoreBranch;
-    },
-    set restoreBranch(value: string) {
-      githubController.restoreBranch = value;
-    },
-    get restoreDirectory() {
-      return githubController.restoreDirectory;
-    },
-    set restoreDirectory(value: string) {
-      githubController.restoreDirectory = value;
-    },
-    get theme() {
-      return preferencesController.theme;
-    },
-    get resolvedTheme() {
-      return preferencesController.resolvedTheme;
-    },
-    get colorTheme() {
-      return preferencesController.colorTheme;
-    },
-    get fonts() {
-      return preferencesController.fonts;
-    },
-    get fontCategories() {
-      return preferencesController.fontCategories;
-    },
-    get shortcuts() {
-      return preferencesController.shortcuts;
-    },
-    get primaryModifier() {
-      return preferencesController.primaryModifier;
-    },
     get sourcePaneVisible() {
       return sourcePaneVisible;
     },
@@ -2708,9 +2557,6 @@ export function createPageController() {
     },
     get paneOrder() {
       return paneOrder;
-    },
-    get singlePaneMode() {
-      return singlePaneMode;
     },
     get splitRatio() {
       return splitRatio;
@@ -2739,30 +2585,17 @@ export function createPageController() {
     get renderedBlockLines() {
       return renderedBlockLines;
     },
-    get printing() {
-      return transferController.printing;
-    },
     get paletteItems() {
       return paletteItems;
     },
     get paletteOpen() {
       return paletteOpen;
     },
-    set paletteOpen(value: boolean) {
-      if (value) openPalette();
-      else closePalette();
-    },
     get sidebarOpen() {
       return sidebarOpen;
     },
-    set sidebarOpen(value: boolean) {
-      sidebarOpen = value;
-    },
     get sidebarCollapsed() {
       return sidebarCollapsed;
-    },
-    set sidebarCollapsed(value: boolean) {
-      sidebarCollapsed = value;
     },
     get sidebarSide() {
       return sidebarSide;
@@ -2788,29 +2621,11 @@ export function createPageController() {
     set searchInput(value: HTMLInputElement | undefined) {
       searchInput = value;
     },
-    get findInput() {
-      return find.input;
-    },
-    set findInput(value: HTMLInputElement | undefined) {
-      find.input = value;
-    },
-    get findReplaceInput() {
-      return find.replaceInput;
-    },
-    set findReplaceInput(value: HTMLInputElement | undefined) {
-      find.replaceInput = value;
-    },
     get noteList() {
       return noteList;
     },
     set noteList(value: HTMLElement | undefined) {
       noteList = value;
-    },
-    get folderInput() {
-      return transferController.folderInput;
-    },
-    set folderInput(value: HTMLInputElement | undefined) {
-      transferController.folderInput = value;
     },
     get attachmentInput() {
       return attachmentInput;
@@ -2833,47 +2648,23 @@ export function createPageController() {
     get trashedNotes() {
       return trashedNotes;
     },
-    get trashOpen() {
-      return fileTreeController.trashOpen;
-    },
-    set trashOpen(value: boolean) {
-      if (value !== fileTreeController.trashOpen) fileTreeController.toggleTrash();
-    },
-    get zipInput() {
-      return transferController.zipInput;
-    },
-    set zipInput(value: HTMLInputElement | undefined) {
-      transferController.zipInput = value;
+    get backlinks() {
+      return backlinks;
     },
     selectVault: workspaceCommand(selectVault, "navigation"),
     createVault: workspaceCommand(createVault),
     renameVault: workspaceCommand(renameVault, "mutation", true),
     createNote: workspaceCommand(fileTreeController.createNote),
     queueSearch,
-    openFind,
-    closeFind: find.close,
-    setFindQuery: find.setQuery,
-    setFindReplacement: find.setReplacement,
-    setFindMatchCase: find.setMatchCase,
-    setFindWholeWord: find.setWholeWord,
-    previousFindMatch: find.previous,
-    nextFindMatch: find.next,
-    replaceFind: find.replace,
-    replaceAllFind: find.replaceAll,
     openPalette,
     closePalette,
     openSettings,
     closeSettings,
-    connectGitHub: githubController.connectGitHub,
-    disconnectGitHub: githubController.disconnectGitHub,
     moveNoteFocus,
     selectNote: workspaceCommand(selectNote, "navigation"),
     openNoteLink: workspaceCommand(openNoteLink, "navigation"),
     openWikiLink: workspaceCommand(openWikiLink, "navigation"),
     openTag,
-    get backlinks() {
-      return backlinks;
-    },
     openBacklink: workspaceCommand((id: string) => navigateToNote(id), "navigation"),
     createFile: workspaceCommand(fileTreeController.createNote, "mutation", true),
     createFolder: workspaceCommand(fileTreeController.createFolder, "mutation", true),
@@ -2890,10 +2681,9 @@ export function createPageController() {
     restoreFile: workspaceCommand(fileTreeController.restoreFile),
     purgeFile: workspaceCommand(fileTreeController.purgeFile),
     emptyTrash: workspaceCommand(fileTreeController.emptyTrash),
-    toggleTrash: fileTreeController.toggleTrash,
-    copyFilePath: fileTreeController.copyFilePath,
     changeNotePage,
     saveDraft,
+    settleDraft,
     openVault: workspaceCommand(openVault),
     dismissStorageNotice,
     toggleSidebar,
@@ -2908,20 +2698,15 @@ export function createPageController() {
         dock: setSidebarSide,
       });
     },
-    insertSyntax,
-    prefixLine,
     setSplitRatio,
     saveSplitRatio,
     setContentWidth,
     toggleSourcePane,
     toggleRenderedPane,
-    swapPanes,
-    togglePaneLayout,
     placePane,
-    copyNoteAs: transferController.copyNoteAs,
     exportNoteAs: workspaceCommand(transferController.exportNoteAs),
     toggleScrollSync,
-    handleEditorChange,
+    updateMarkdown,
     handleEditorPaste,
     handleEditorDragOver,
     handleEditorDrop,
@@ -2937,45 +2722,16 @@ export function createPageController() {
     previewAttachment,
     openAttachmentInNewTab,
     closeImagePreview,
-    updateMarkdown,
-    setTheme: preferencesController.setTheme,
-    setColorTheme: preferencesController.setColorTheme,
-    setFont: preferencesController.setFont,
-    setFontCategory: preferencesController.setFontCategory,
-    resetFonts: preferencesController.resetFonts,
-    setShortcut: preferencesController.setShortcut,
-    resetShortcuts: preferencesController.resetShortcuts,
     selectBackupRepository: workspaceCommand(githubController.selectBackupRepository),
     forgetBackupRepository: workspaceCommand(githubController.forgetBackupRepository),
-    setAutoBackup: githubController.setAutoBackup,
     beginBackup: workspaceCommand(githubController.beginBackup),
     openRestore: workspaceCommand(githubController.openRestore),
     importFolder: workspaceCommand(transferController.importFolder),
     importZip: workspaceCommand(transferController.importZip),
     exportFolder: workspaceCommand(transferController.exportFolder),
     exportZip: workspaceCommand(transferController.exportZip),
-    prepareVaultDeletion,
     clearVault: workspaceCommand(clearVault, "mutation", true),
-    loadRestoreCommits: githubController.loadRestoreCommits,
-    get mergeUnlock() {
-      return githubController.mergeUnlock;
-    },
-    submitMergeUnlock: githubController.submitMergeUnlock,
     restoreSelectedCommit: workspaceCommand(githubController.restoreSelectedCommit),
     formatCommitDate,
-    dismissBackupMessage() {
-      githubController.backupMessage = "";
-    },
-    get confirmation() {
-      return confirmation.request;
-    },
-    confirmAction: confirmation.confirm,
-    cancelAction: confirmation.cancel,
-    get transferMessage() {
-      return transferController.transferMessage;
-    },
-    dismissTransferMessage() {
-      transferController.transferMessage = "";
-    },
   };
 }
