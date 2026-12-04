@@ -911,6 +911,8 @@ it("aborts a replacement backup without advancing the branch when the old manife
     repository: "vault",
     updatedAt: "2026-10-01T00:00:00.000Z",
   };
+  const recordPendingGithubCommit = vi.fn().mockResolvedValue(undefined);
+  const completeGithubBackup = vi.fn(async (nextState) => nextState);
   const vault = {
     runBackupExclusive: <T>(task: () => Promise<T>) => task(),
     captureGithubBackup: vi.fn().mockResolvedValue({
@@ -918,8 +920,8 @@ it("aborts a replacement backup without advancing the branch when the old manife
       manifest: { version: 1, notes: [], attachments: [] },
       snapshot: { changes: [], operationIds: [] },
     }),
-    recordPendingGithubCommit: vi.fn().mockResolvedValue(undefined),
-    completeGithubBackup: vi.fn(async (nextState) => nextState),
+    recordPendingGithubCommit,
+    completeGithubBackup,
   } as unknown as Vault;
   await expect(
     backupVaultToGithub(vault, backupState, {
@@ -928,8 +930,8 @@ it("aborts a replacement backup without advancing the branch when the old manife
     }),
   ).rejects.toThrow(/previous GitHub backup manifest/);
   expect(writes).toEqual([]);
-  expect(vault.recordPendingGithubCommit).not.toHaveBeenCalled();
-  expect(vault.completeGithubBackup).not.toHaveBeenCalled();
+  expect(recordPendingGithubCommit).not.toHaveBeenCalled();
+  expect(completeGithubBackup).not.toHaveBeenCalled();
 });
 
 it("fails when GitHub pagination links cycle", async () => {

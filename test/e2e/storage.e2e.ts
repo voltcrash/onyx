@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import {
   blockNextVaultWrite,
   expectMarkdown,
-  installServiceWorker,
   releaseVaultWrite,
   waitForBlockedVaultWrite,
 } from "./helpers.ts";
@@ -180,7 +179,13 @@ test("keeps the editor usable and pauses GitHub features offline", async ({ cont
   );
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", /\/icons\/icon\.svg$/);
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("type", "image/svg+xml");
-  await installServiceWorker(page);
+  // Wait for Onyx's own deferred service-worker registration rather than registering manually.
+  await page.evaluate(async () => {
+    if (navigator.serviceWorker.controller) return;
+    await new Promise<void>((resolve) => {
+      navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true });
+    });
+  });
 
   await context.setOffline(true);
   await page.reload();

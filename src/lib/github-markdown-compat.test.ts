@@ -474,3 +474,12 @@ it("normalizes alternate math and honors escaped alternate dollars", () => {
   expect(renderMarkdown(String.raw`$\`\sqrt{3x-1}\`$`.replaceAll("\\`", "`"))).toBe(standard);
   expect(renderMarkdown("\\$`\\sqrt{3x-1}`\\$")).not.toContain("<math");
 });
+
+it("renders core CommonMark entities, indented code, thematic breaks, escapes, and mixed lists", () => {
+  expect(renderMarkdown("&copy; &#169;")).toContain("© ©");
+  expect(renderMarkdown("    const x = 1;")).toContain("<pre><code>const x = 1;\n</code></pre>");
+  expect(renderMarkdown("***")).toContain("<hr>");
+  expect(renderMarkdown("\\*literal\\*")).toBe("<p>*literal*</p>");
+  const lists = renderMarkdown("- a\n* b");
+  expect(lists.match(/<ul>/g)).toHaveLength(2);
+});
