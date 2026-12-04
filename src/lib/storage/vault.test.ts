@@ -796,6 +796,77 @@ it("allows renaming an unrelated note when other attachments already share a pat
   ).toBe("C-renamed.md");
 });
 
+it("keeps another note's link to its own attachment when moving a note that shared the same attachment path", async () => {
+  const metadata = { revision: 1, size: 0, tags: [], createdAt: "", updatedAt: "" };
+  const notes = [
+    { id: "a", path: "notes/a.md", title: "A", sourcePath: "from/a.md", ...metadata },
+    { id: "b", path: "notes/b.md", title: "B", sourcePath: "from/b.md", ...metadata },
+  ];
+  const attachments = [
+    {
+      id: "att-a",
+      noteId: "a",
+      path: "attachments/a/att-a",
+      sourcePath: "from/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+    {
+      id: "att-b",
+      noteId: "b",
+      path: "attachments/b/att-b",
+      sourcePath: "from/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+  ];
+  const markdownById = new Map([
+    ["a", "![A](pic.png)"],
+    ["b", "![B](pic.png)"],
+  ]);
+  const replaceVault = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => notes,
+      getFileFolders: async () => [],
+      getAttachments: async () => attachments,
+      getNoteMarkdown: async (id: string) => markdownById.get(id),
+      getBackupOperations: async () => [],
+      getVaultVersion: async () => 1,
+      replaceVault,
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("moved"),
+      read: async () => new Blob(["x"]),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.moveNote("a", "to/a.md", "attachments");
+  const savedContents = replaceVault.mock.calls[0][1] as Array<{
+    noteId: string;
+    markdown: string;
+  }>;
+  const savedAttachments = replaceVault.mock.calls[0][2] as Array<{
+    id: string;
+    sourcePath?: string;
+  }>;
+  expect(savedAttachments.find((attachment) => attachment.id === "att-a")?.sourcePath).toBe(
+    "to/pic.png",
+  );
+  expect(savedAttachments.find((attachment) => attachment.id === "att-b")?.sourcePath).toBe(
+    "from/pic.png",
+  );
+  expect(savedContents.find((entry) => entry.noteId === "a")?.markdown).toBe("![A](pic.png)");
+  expect(savedContents.find((entry) => entry.noteId === "b")?.markdown).toBe("![B](pic.png)");
+});
+
 it("creates only one initial note when two callers race on an empty vault", async () => {
   const notes: Array<{
     id: string;

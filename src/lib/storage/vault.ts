@@ -841,7 +841,7 @@ export class Vault {
         .filter((note) => !note.deletedAt)
         .map((note) => ({ ...note }));
       const previousPath = noteFilePath(note);
-      const paths = new Map<string, string>();
+      const attachmentPaths = new Map<string, string>();
       const movedAttachmentIds = new Set<string>();
       for (const attachment of tree.attachments) {
         const path = attachment.sourcePath;
@@ -853,15 +853,19 @@ export class Vault {
         ) {
           const next = movePath(path, parentPath(previousPath), parentPath(nextPath));
           if (next !== path) {
-            paths.set(path, next);
+            attachmentPaths.set(path, next);
             attachment.sourcePath = next;
             movedAttachmentIds.add(attachment.id);
           }
         }
       }
       note.sourcePath = nextPath;
-      paths.set(previousPath, nextPath);
       assertMovedAttachmentPaths(tree.attachments, movedAttachmentIds);
+      const unmovedAttachmentPaths = new Set(
+        tree.attachments
+          .filter((attachment) => attachment.sourcePath && !movedAttachmentIds.has(attachment.id))
+          .map((attachment) => attachment.sourcePath!.toLocaleLowerCase()),
+      );
       const nextNotes = tree.notes.filter((candidate) => !candidate.deletedAt);
       const resolvePrevious = createWikiLinkResolver(previousNotes);
       const resolveNext = createWikiLinkResolver(nextNotes);
@@ -882,7 +886,17 @@ export class Vault {
           ),
           oldPath,
           newPath,
-          (path) => paths.get(path) ?? path,
+          (path) => {
+            if (path === previousPath) return nextPath;
+            const movedAttachment = attachmentPaths.get(path);
+            if (
+              movedAttachment &&
+              (linkingNote.id === noteId || !unmovedAttachmentPaths.has(path.toLocaleLowerCase()))
+            ) {
+              return movedAttachment;
+            }
+            return path;
+          },
         );
       }
     });
@@ -1281,6 +1295,7 @@ export class Vault {
   }> {
     return this.#withLock(async (context) => {
       for (let attempt = 0; attempt < 3; attempt += 1) {
+        const versionBefore = await this.#database.getVaultVersion();
         const [manifest, { operations, noteContents, version }, configuration] = await Promise.all([
           this.createBackupManifest({ context }),
           this.#database.getBackupSnapshotRecords(),
@@ -1312,7 +1327,7 @@ export class Vault {
             ]),
           });
         }
-        if (version === (await this.#database.getVaultVersion())) {
+        if (versionBefore === version && version === (await this.#database.getVaultVersion())) {
           return {
             snapshot: {
               changes: [...changes.values()],
