@@ -35,7 +35,10 @@ export function splitWikiTarget(target: string): { name: string; fragment: strin
 /** A relative href for a wiki link, so it works as a link outside Onyx too. */
 export function wikiLinkHref(target: string): string {
   const { name, fragment } = splitWikiTarget(target);
-  const path = name ? `${encodePath(name)}${isMarkdownPath(name) ? "" : ".md"}` : "";
+  const relativeName = name.replace(/^\/+/, "");
+  const path = relativeName
+    ? `${encodePath(relativeName)}${isMarkdownPath(relativeName) ? "" : ".md"}`
+    : "";
   return fragment ? `${path}#${encodeURIComponent(fragment)}` : path;
 }
 
@@ -44,24 +47,28 @@ function withoutExtension(path: string): string {
 }
 
 /**
- * The note a wiki link names. A bare name matches any note with that file name, and a name with
- * folders matches the end of a note's path. Ties prefer the linking note's folder, then the
- * shortest path.
+ * The note a wiki link names. A leading slash matches an exact vault-relative path, a bare name
+ * matches any note with that file name, and a name with folders matches the end of a note's path.
+ * Ties prefer the linking note's folder, then the shortest path.
  */
 export function resolveWikiLink<T extends LinkableNote>(
   notes: T[],
   name: string,
   fromPath?: string,
 ): T | undefined {
-  const wanted = withoutExtension(name.trim().replace(/^\.?\/+/, "")).toLocaleLowerCase();
+  const trimmed = name.trim();
+  const exact = trimmed.startsWith("/");
+  const wanted = withoutExtension(trimmed.replace(/^\.?\/+/, "")).toLocaleLowerCase();
   if (!wanted) return;
   const fromFolder = parentPath(fromPath ?? "").toLocaleLowerCase();
   const candidates = notes
     .map((note) => ({ note, path: withoutExtension(noteFilePath(note)).toLocaleLowerCase() }))
     .filter(({ note, path }) =>
-      wanted.includes("/")
-        ? path === wanted || path.endsWith(`/${wanted}`)
-        : fileStem(noteFilePath(note)).toLocaleLowerCase() === wanted,
+      exact
+        ? path === wanted
+        : wanted.includes("/")
+          ? path === wanted || path.endsWith(`/${wanted}`)
+          : fileStem(noteFilePath(note)).toLocaleLowerCase() === wanted,
     );
   candidates.sort(
     (left, right) =>
@@ -79,9 +86,11 @@ export type WikiLinkResolver<T extends LinkableNote> = (
 ) => T | undefined;
 
 export function createWikiLinkResolver<T extends LinkableNote>(notes: T[]): WikiLinkResolver<T> {
+  const byExact = new Map<string, T>();
   const bySuffix = new Map<string, Array<{ note: T; path: string; folder: string }>>();
   for (const note of notes) {
     const path = withoutExtension(noteFilePath(note)).toLocaleLowerCase();
+    if (!byExact.has(path)) byExact.set(path, note);
     const candidate = { note, path, folder: parentPath(path) };
     const parts = path.split("/");
     for (let index = 0; index < parts.length; index += 1) {
@@ -92,7 +101,11 @@ export function createWikiLinkResolver<T extends LinkableNote>(notes: T[]): Wiki
     }
   }
   return (name: string, fromPath?: string): T | undefined => {
-    const wanted = withoutExtension(name.trim().replace(/^\.?\/+/, "")).toLocaleLowerCase();
+    const trimmed = name.trim();
+    const exact = trimmed.startsWith("/");
+    const wanted = withoutExtension(trimmed.replace(/^\.?\/+/, "")).toLocaleLowerCase();
+    if (!wanted) return;
+    if (exact) return byExact.get(wanted);
     const folder = parentPath(fromPath ?? "").toLocaleLowerCase();
     let best: { note: T; path: string; folder: string } | undefined;
     for (const candidate of bySuffix.get(wanted) ?? []) {
@@ -192,14 +205,16 @@ export function rewriteMovedWikiLinks<T extends LinkableNote>(
   nextPath: string,
   resolvePrevious: WikiLinkResolver<T> = createWikiLinkResolver(previousNotes),
   resolveNext: WikiLinkResolver<T> = createWikiLinkResolver(nextNotes),
+  nextById?: ReadonlyMap<string, T>,
 ): string {
-  const nextById = new Map(nextNotes.map((note) => [note.id, note]));
+  if (!markdown.includes("[[")) return markdown;
+  const targetById = nextById ?? new Map(nextNotes.map((note) => [note.id, note]));
   return mapMarkdownProse(markdown, (prose) =>
     prose.replace(WIKI_LINK, (match: string, embed: string, target: string) => {
       if (embed) return match;
       const { name } = splitWikiTarget(target);
       const previous = resolvePrevious(name, previousPath);
-      const next = previous ? nextById.get(previous.id) : undefined;
+      const next = previous ? targetById.get(previous.id) : undefined;
       if (!previous || !next) return match;
       if (
         noteFilePath(previous) === noteFilePath(next) &&
@@ -209,8 +224,13 @@ export function rewriteMovedWikiLinks<T extends LinkableNote>(
       }
       const path = noteFilePath(next);
       const stem = fileStem(path);
+      const full = withoutExtension(path);
       const replacement =
-        resolveNext(stem, nextPath)?.id === next.id ? stem : withoutExtension(path);
+        resolveNext(stem, nextPath)?.id === next.id
+          ? stem
+          : resolveNext(full, nextPath)?.id === next.id
+            ? full
+            : `/${full}`;
       return match.replace(
         target,
         replacement + target.slice(target.indexOf("#") < 0 ? target.length : target.indexOf("#")),

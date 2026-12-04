@@ -153,6 +153,27 @@ describe("rewriteMovedWikiLinks", () => {
       ),
     ).toBe("See [[a/Plan]] and [[a/Plan#Scope|scope]]");
   });
+
+  it("uses an exact vault-relative target when moving into a folder that shadows a root note", () => {
+    const before = [
+      { id: "source", title: "Source", sourcePath: "A/Source.md" },
+      { id: "root-target", title: "Target", sourcePath: "Target.md" },
+      { id: "nested-target", title: "Target", sourcePath: "B/Target.md" },
+    ];
+    const after = before.map((note) =>
+      note.id === "source" ? { ...note, sourcePath: "B/Source.md" } : note,
+    );
+    const rewritten = rewriteMovedWikiLinks(
+      "See [[Target#Section|label]]",
+      before,
+      after,
+      "A/Source.md",
+      "B/Source.md",
+    );
+    expect(rewritten).toBe("See [[/Target#Section|label]]");
+    expect(resolveWikiLink(after, "/Target", "B/Source.md")?.id).toBe("root-target");
+    expect(createWikiLinkResolver(after)("/Target", "B/Source.md")?.id).toBe("root-target");
+  });
 });
 
 describe("indexed wiki link targets", () => {
@@ -162,6 +183,8 @@ describe("indexed wiki link targets", () => {
       "Plan",
       "plan.md",
       "./projects/Plan",
+      "/projects/Plan",
+      "/Plan",
       "old/Plan",
       "Ideas",
       "Loose thought",

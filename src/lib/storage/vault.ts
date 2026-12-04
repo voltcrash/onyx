@@ -865,6 +865,7 @@ export class Vault {
       const nextNotes = tree.notes.filter((candidate) => !candidate.deletedAt);
       const resolvePrevious = createWikiLinkResolver(previousNotes);
       const resolveNext = createWikiLinkResolver(nextNotes);
+      const nextById = new Map(nextNotes.map((candidate) => [candidate.id, candidate]));
       for (const linkingNote of nextNotes) {
         const oldPath = linkingNote.id === noteId ? previousPath : noteFilePath(linkingNote);
         const newPath = noteFilePath(linkingNote);
@@ -877,6 +878,7 @@ export class Vault {
             newPath,
             resolvePrevious,
             resolveNext,
+            nextById,
           ),
           oldPath,
           newPath,
@@ -944,6 +946,7 @@ export class Vault {
       assertMovedAttachmentPaths(tree.attachments, movedAttachmentIds);
       const resolvePrevious = createWikiLinkResolver(previousNotes);
       const resolveNext = createWikiLinkResolver(nextNotes);
+      const nextById = new Map(nextNotes.map((candidate) => [candidate.id, candidate]));
       for (const note of tree.notes) {
         if (note.deletedAt) continue;
         const previousPath = noteFilePath(note);
@@ -959,6 +962,7 @@ export class Vault {
             nextPath,
             resolvePrevious,
             resolveNext,
+            nextById,
           ),
           previousPath,
           nextPath,
