@@ -923,7 +923,7 @@ export function createPageController() {
     };
     const onOnline = () => {
       isOnline = true;
-      scheduleGithubRestore();
+      void githubController.restoreGitHub();
     };
     const onOffline = () => {
       isOnline = false;
@@ -1040,6 +1040,9 @@ export function createPageController() {
     }
     const request = ++settingsRequest;
     settingsSection = target;
+    if (target === "github" && isOnline && githubRestoreTimer !== undefined) {
+      void githubController.restoreGitHub();
+    }
     await loadDialogStyles();
     if (!disposed && request === settingsRequest) settingsOpen = true;
   }
@@ -2538,6 +2541,9 @@ export function createPageController() {
     },
     set settingsSection(value: SettingsSection) {
       settingsSection = value;
+      if (value === "github" && isOnline && githubRestoreTimer !== undefined) {
+        void githubController.restoreGitHub();
+      }
     },
     get pendingBackupCount() {
       return pendingBackupCount;
