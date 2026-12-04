@@ -160,11 +160,10 @@ test("switches vaults by swiping horizontally on the sidebar", async ({ page }) 
   await expect(dots.nth(0)).toHaveAttribute("aria-selected", "true");
 
   // Vertical scrolling must not switch vaults.
-  await page.waitForTimeout(250);
   await page.mouse.wheel(0, 120);
-  await page.waitForTimeout(250);
   await expect(dots.nth(0)).toHaveAttribute("aria-selected", "true");
 
+  // Reversing direction immediately lifts the single-switch lock for the gesture.
   await page.mouse.wheel(120, 0);
   await expect(dots.nth(1)).toHaveAttribute("aria-selected", "true");
 });

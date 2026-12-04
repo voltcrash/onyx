@@ -15,18 +15,26 @@ test("lays out links, nested tasks, math and code without stray scrollbars", asy
     "text-decoration-line",
     "underline",
   );
-  const tasks = await article
-    .locator("input")
-    .evaluateAll((inputs) => inputs.map((input) => input.getBoundingClientRect().x));
-  expect(tasks[1]! - tasks[0]!).toBeGreaterThanOrEqual(16);
   const math = article.locator(".katex");
-  expect(await math.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
   await expect(math).toHaveCSS("overflow-y", "hidden");
+  await expect
+    .poll(() => math.evaluate((element) => element.scrollHeight <= element.clientHeight))
+    .toBe(true);
+  await expect
+    .poll(async () => {
+      const tasks = await article
+        .locator("input")
+        .evaluateAll((inputs) => inputs.map((input) => input.getBoundingClientRect().x));
+      return tasks.length >= 2 ? tasks[1]! - tasks[0]! : 0;
+    })
+    .toBeGreaterThanOrEqual(16);
   await expect(article.locator("pre")).toHaveCSS("color-scheme", "dark");
   await expect(article.locator("pre code")).toHaveCSS("overflow-x", "visible");
-  expect(
-    await article.locator("pre").evaluate((element) => element.scrollWidth > element.clientWidth),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      article.locator("pre").evaluate((element) => element.scrollWidth > element.clientWidth),
+    )
+    .toBe(true);
 });
 
 test("aligns the wrapped lines of a task item with its text", async ({ page }) => {
@@ -37,29 +45,38 @@ test("aligns the wrapped lines of a task item with its text", async ({ page }) =
   await editor.fill(`- [ ] ${long}\n  - [ ] ${long}\n\n- [ ] Loose\n\n- [ ] ${long}`);
 
   const items = page.locator(".rendered-pane li.task-list-item");
+  // Wait for the full renderer's nested task item, not the welcome note's four flat task items.
+  await expect(page.locator(".rendered-pane ul ul li.task-list-item")).toHaveCount(1);
   await expect(items).toHaveCount(4);
-  const layouts = await items.evaluateAll((elements) =>
-    elements.map((item) => {
-      const checkbox = item.querySelector("input")!;
-      const text = [...checkbox.parentElement!.childNodes].find(
-        (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim(),
-      )!;
-      const range = document.createRange();
-      range.setStart(text, text.textContent!.search(/\S/));
-      range.setEnd(text, text.textContent!.trimEnd().length);
-      const lines = [...range.getClientRects()].map((rect) => Math.round(rect.left));
-      return {
-        lines: lines.length,
-        lefts: new Set(lines).size,
-        gap: lines[0]! - checkbox.getBoundingClientRect().right,
-      };
-    }),
-  );
-  for (const layout of [layouts[0], layouts[1], layouts[3]]) {
-    expect(layout!.lines).toBeGreaterThan(1);
-    expect(layout!.lefts).toBe(1);
-    expect(layout!.gap).toBeGreaterThanOrEqual(6);
-  }
+  await expect(items.first()).toContainText("Wrap this task item");
+  await expect
+    .poll(async () => {
+      const layouts = await items.evaluateAll((elements) =>
+        elements.map((item) => {
+          const checkbox = item.querySelector("input");
+          const text = checkbox?.parentElement
+            ? [...checkbox.parentElement.childNodes].find(
+                (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+              )
+            : undefined;
+          if (!checkbox || !text?.textContent) return null;
+          const range = document.createRange();
+          range.setStart(text, text.textContent.search(/\S/));
+          range.setEnd(text, text.textContent.trimEnd().length);
+          const lefts = [...range.getClientRects()].map((rect) => rect.left);
+          if (lefts.length === 0) return null;
+          return {
+            lines: lefts.length,
+            spread: Math.max(...lefts) - Math.min(...lefts),
+            gap: lefts[0]! - checkbox.getBoundingClientRect().right,
+          };
+        }),
+      );
+      return [layouts[0], layouts[1], layouts[3]].every(
+        (layout) => layout !== null && layout.lines > 1 && layout.spread <= 1 && layout.gap >= 6,
+      );
+    })
+    .toBe(true);
 });
 
 test("left-aligns wrapped outline entries", async ({ page }) => {
@@ -70,11 +87,15 @@ test("left-aligns wrapped outline entries", async ({ page }) => {
   await page.locator(".note-outline summary").click();
 
   const entry = page.getByRole("navigation", { name: "Outline" }).getByRole("button").first();
-  const lefts = await entry.evaluate((button) => {
-    const range = document.createRange();
-    range.selectNodeContents(button);
-    return [...range.getClientRects()].map((rect) => Math.round(rect.left));
-  });
-  expect(lefts.length).toBeGreaterThan(1);
-  expect(new Set(lefts).size).toBe(1);
+  await expect(entry).toContainText("A long heading that wraps in the outline");
+  await expect
+    .poll(async () => {
+      const lefts = await entry.evaluate((button) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        return [...range.getClientRects()].map((rect) => rect.left);
+      });
+      return lefts.length > 1 && Math.max(...lefts) - Math.min(...lefts) <= 1;
+    })
+    .toBe(true);
 });

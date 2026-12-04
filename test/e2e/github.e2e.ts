@@ -310,9 +310,9 @@ test("restores a selected GitHub commit into the local vault", async ({ page }) 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Backup & sync", exact: true }).click();
   await page.getByRole("button", { name: "Restore a commit" }).click();
-  await expect(page.getByRole("dialog", { name: "Choose a backup commit" })).toBeHidden({
-    timeout: 200,
-  });
+  expect(await page.getByRole("dialog", { name: "Choose a backup commit" }).isVisible()).toBe(
+    false,
+  );
   await releaseVaultWrite(page);
   await expect(page.getByText("Back up Onyx vault")).toBeVisible();
   await expect(

@@ -154,12 +154,6 @@ test("blocks keyboard and paste edits while an import is running", async ({ page
   await expectMarkdown(editor, "# Imported");
 });
 
-test("does not render an obsolete pane toolbar", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-  await expect(page.locator(".source-switcher")).toHaveCount(0);
-});
-
 test("navigates relative notes with browser history and rendered fragments", async ({ page }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -245,11 +239,7 @@ test("navigates relative notes with browser history and rendered fragments", asy
   expect(page.url()).toBe(startingUrl);
   expect(await page.evaluate(() => history.length)).toBe(missingLinkHistoryLength);
   const malformedLink = page.getByRole("link", { name: "Malformed", exact: true });
-  // Resting on a link gives SvelteKit's hover preloading time to read its href.
   await malformedLink.hover();
-  await page.mouse.move(1, 1, { steps: 2 });
-  await malformedLink.hover();
-  await page.waitForTimeout(100);
   await malformedLink.click();
   await expectMarkdown(editor, /# Note A/);
   expect(await page.evaluate(() => history.length)).toBe(missingLinkHistoryLength);

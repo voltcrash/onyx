@@ -36,14 +36,14 @@ test("opens and saves notes while the preview worker is still loading", async ({
   });
   await page.goto("/");
   const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(editor).toBeEnabled({ timeout: 5000 });
+  await expect(editor).toBeEnabled();
   await editor.fill("# Ready before preview\n\nSaved while the worker waits.");
   await editor.press("ControlOrMeta+s");
   await expect(page.locator(".note-list")).toContainText("Ready before preview");
   await page.evaluate(() => Reflect.get(window, "releasePreview")());
   await expect(page.locator(".rendered-pane h1")).toHaveText("Ready before preview");
   await page.reload();
-  await expect(editor).toBeEnabled({ timeout: 5000 });
+  await expect(editor).toBeEnabled();
   await expectMarkdown(editor, "# Ready before preview\n\nSaved while the worker waits.");
 });
 
