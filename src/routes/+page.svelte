@@ -156,7 +156,6 @@
 		paneOrder={page.paneOrder}
 		renderedBlockLines={page.renderedBlockLines}
 		renderedBlocks={page.renderedBlocks}
-		displayedRenderedBlocks={page.displayedRenderedBlocks}
 		scrollSync={page.scrollSync}
 		markdown={page.markdown}
 		markdownLineCount={page.markdownLineCount}

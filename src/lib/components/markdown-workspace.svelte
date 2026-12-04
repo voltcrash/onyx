@@ -24,7 +24,6 @@
 		paneOrder: PaneOrder;
 		renderedBlockLines: (SourceLines | undefined)[];
 		renderedBlocks: string[];
-		displayedRenderedBlocks: string[];
 		scrollSync: boolean;
 		markdown: string;
 		markdownLineCount: number;
@@ -67,7 +66,7 @@
 	}
 
 	let { outline, unlinkedMentions, onOutline, onLinkMention,
-		storageNotice, storageError, sourcePaneVisible, renderedPaneVisible, paneLayout, paneOrder, renderedBlockLines, renderedBlocks, displayedRenderedBlocks, scrollSync, markdown, markdownLineCount, findOpen, findQuery, findMatches, activeFindMatch,
+		storageNotice, storageError, sourcePaneVisible, renderedPaneVisible, paneLayout, paneOrder, renderedBlockLines, renderedBlocks, scrollSync, markdown, markdownLineCount, findOpen, findQuery, findMatches, activeFindMatch,
 		saveConflict, onSaveConflictCopy, editorBlocked, saveState, transferState, hasContent, shortcuts, primaryModifier,
 		editor = $bindable(), onRetryStorage, onDismissStorageNotice, onToggleSidebar, onSidebarDragStart,
 		splitRatio, contentWidth, onToggleSourcePane, resolvedTheme, colorTheme, onToggleRenderedPane, onResize, onResizeEnd, onPlacePane, onReload, onMarkdownChange, onEditorPaste, onEditorDragOver, onEditorDrop, onNoteLink, onWikiLink, onTag, backlinks = [], onOpenBacklink
@@ -129,7 +128,7 @@
 	// Keyed by their markup, so adding or removing a block moves the others instead of re-rendering them.
 	let keyedRenderedBlocks = $derived.by(() => {
 		const seen = new Map<string, number>();
-		return displayedRenderedBlocks.map((html) => {
+		return renderedBlocks.map((html) => {
 			const repeat = seen.get(html) ?? 0;
 			seen.set(html, repeat + 1);
 			return { key: repeat ? `${repeat}:${html}` : html, html };

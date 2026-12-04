@@ -115,12 +115,15 @@ const loadLazyStylesModule = () => stylesResource.load();
 type SidebarState = { collapsed: boolean; open: boolean };
 
 export function createPageController() {
+  function resetSearch(): void {
+    if (searchTimer) window.clearTimeout(searchTimer);
+    searchTimer = undefined;
+    searchSequence += 1;
+  }
+
   const fileTreeController = createFileTreeController({
     get vault() {
       return vault;
-    },
-    set vault(value) {
-      vault = value;
     },
     get transferController() {
       return transferController;
@@ -149,9 +152,6 @@ export function createPageController() {
     get editor() {
       return editor;
     },
-    set editor(value) {
-      editor = value;
-    },
     get storageError() {
       return storageError;
     },
@@ -160,10 +160,6 @@ export function createPageController() {
     },
     get markdown() {
       return markdown;
-    },
-    set markdown(value) {
-      editor?.resetHistory();
-      markdown = value;
     },
     get lastSavedMarkdown() {
       return draft.lastSavedMarkdown;
@@ -183,14 +179,8 @@ export function createPageController() {
     get attachmentFolder() {
       return attachmentFolder;
     },
-    set attachmentFolder(value) {
-      attachmentFolder = value;
-    },
     get activeNoteId() {
       return activeNoteId;
-    },
-    set activeNoteId(value) {
-      activeNoteId = value;
     },
     get renameAttachmentFolder() {
       return renameAttachmentFolder;
@@ -200,9 +190,6 @@ export function createPageController() {
     },
     get imagePreview() {
       return imagePreview;
-    },
-    set imagePreview(value) {
-      imagePreview = value;
     },
     get closeImagePreview() {
       return closeImagePreview;
@@ -225,14 +212,8 @@ export function createPageController() {
     get trashedNotes() {
       return trashedNotes;
     },
-    set trashedNotes(value) {
-      trashedNotes = value;
-    },
     get paletteOpen() {
       return paletteOpen;
-    },
-    set paletteOpen(value) {
-      paletteOpen = value;
     },
     get closePalette() {
       return closePalette;
@@ -247,9 +228,6 @@ export function createPageController() {
   const transferController = createTransferController({
     get vault() {
       return vault;
-    },
-    set vault(value) {
-      vault = value;
     },
     get settleDraft() {
       return settleDraft;
@@ -278,30 +256,17 @@ export function createPageController() {
     get markdown() {
       return markdown;
     },
-    set markdown(value) {
-      editor?.resetHistory();
-      markdown = value;
-    },
     get localAttachmentUrls() {
       return localAttachmentUrls;
     },
-    set localAttachmentUrls(value) {
-      localAttachmentUrls = value;
-    },
     get activeNoteSourcePath() {
       return activeNoteSourcePath;
-    },
-    set activeNoteSourcePath(value) {
-      activeNoteSourcePath = value;
     },
     get preview() {
       return preview;
     },
     get activeNoteId() {
       return activeNoteId;
-    },
-    set activeNoteId(value) {
-      activeNoteId = value;
     },
     get noteTitle() {
       return noteTitle;
@@ -318,9 +283,6 @@ export function createPageController() {
     get disposed() {
       return disposed;
     },
-    set disposed(value) {
-      disposed = value;
-    },
     get authenticationRequest() {
       return authenticationRequest;
     },
@@ -336,20 +298,11 @@ export function createPageController() {
     get activeVaultId() {
       return activeVaultId;
     },
-    set activeVaultId(value) {
-      activeVaultId = value;
-    },
     get activeNoteId() {
       return activeNoteId;
     },
-    set activeNoteId(value) {
-      activeNoteId = value;
-    },
     get isOnline() {
       return isOnline;
-    },
-    set isOnline(value) {
-      isOnline = value;
     },
     get loadGithubModule() {
       return loadGithubModule;
@@ -362,9 +315,6 @@ export function createPageController() {
     },
     get vault() {
       return vault;
-    },
-    set vault(value) {
-      vault = value;
     },
     get settleDraft() {
       return settleDraft;
@@ -381,9 +331,6 @@ export function createPageController() {
     get settingsOpen() {
       return settingsOpen;
     },
-    set settingsOpen(value) {
-      settingsOpen = value;
-    },
     get pendingBackupCount() {
       return pendingBackupCount;
     },
@@ -396,18 +343,11 @@ export function createPageController() {
     get workspaceOperation() {
       return workspaceOperation;
     },
-    set workspaceOperation(value) {
-      workspaceOperation = value;
-    },
     get confirmation() {
       return confirmation;
     },
     get markdown() {
       return markdown;
-    },
-    set markdown(value) {
-      editor?.resetHistory();
-      markdown = value;
     },
     get lastSavedMarkdown() {
       return draft.lastSavedMarkdown;
@@ -427,18 +367,7 @@ export function createPageController() {
     set saveState(value) {
       draft.status = value;
     },
-    get searchTimer() {
-      return searchTimer;
-    },
-    set searchTimer(value) {
-      searchTimer = value;
-    },
-    get searchSequence() {
-      return searchSequence;
-    },
-    set searchSequence(value) {
-      searchSequence = value;
-    },
+    resetSearch,
     get searchQuery() {
       return searchQuery;
     },
@@ -654,8 +583,6 @@ export function createPageController() {
   const renderedBlockHtml = $derived(
     renderedBlocks.filter((block) => block.element).map((block) => block.html),
   );
-  const displayedRenderedBlocks = $derived(renderedBlockHtml);
-  const renderedMarkdown = $derived(renderedBlocks.map((block) => block.html).join(""));
   const renderedBlockLines = $derived(
     renderedBlocks.filter((block) => block.element).map((block) => block.lines),
   );
@@ -1362,15 +1289,11 @@ export function createPageController() {
     vault = undefined;
     await previousVault?.close();
     resetEditorAfterVaultClear();
-    githubController.githubBackup = undefined;
-    githubController.autoBackupPaused = false;
+    githubController.resetForVaultSwitch();
     recentNoteIds = [];
     paletteOpen = false;
     find.close();
     pendingBackupCount = 0;
-    githubController.backupState = "idle";
-    githubController.backupMessage = "";
-    githubController.backupCommitUrl = "";
     sidebarOpen = false;
     await openVault();
   }
@@ -2709,9 +2632,7 @@ export function createPageController() {
       return githubController.restoreModalOpen;
     },
     set restoreModalOpen(value: boolean) {
-      if (githubController.restoreState === "restoring") return;
       githubController.restoreModalOpen = value;
-      if (!value) githubController.invalidateRestoreSource();
     },
     get restoreState() {
       return githubController.restoreState;
@@ -2726,50 +2647,31 @@ export function createPageController() {
       return githubController.selectedRestoreSha;
     },
     set selectedRestoreSha(value: string) {
-      if (githubController.restoreState === "restoring") return;
       githubController.selectedRestoreSha = value;
     },
     get restoreOwner() {
       return githubController.restoreOwner;
     },
     set restoreOwner(value: string) {
-      if (githubController.restoreState === "restoring" || value === githubController.restoreOwner)
-        return;
       githubController.restoreOwner = value;
-      githubController.invalidateRestoreSource();
     },
     get restoreRepository() {
       return githubController.restoreRepository;
     },
     set restoreRepository(value: string) {
-      if (
-        githubController.restoreState === "restoring" ||
-        value === githubController.restoreRepository
-      )
-        return;
       githubController.restoreRepository = value;
-      githubController.invalidateRestoreSource();
     },
     get restoreBranch() {
       return githubController.restoreBranch;
     },
     set restoreBranch(value: string) {
-      if (githubController.restoreState === "restoring" || value === githubController.restoreBranch)
-        return;
       githubController.restoreBranch = value;
-      githubController.invalidateRestoreSource();
     },
     get restoreDirectory() {
       return githubController.restoreDirectory;
     },
     set restoreDirectory(value: string) {
-      if (
-        githubController.restoreState === "restoring" ||
-        value === githubController.restoreDirectory
-      )
-        return;
       githubController.restoreDirectory = value;
-      githubController.invalidateRestoreSource();
     },
     get theme() {
       return preferencesController.theme;
@@ -2831,14 +2733,8 @@ export function createPageController() {
     get hasContent() {
       return hasContent;
     },
-    get renderedMarkdown() {
-      return renderedMarkdown;
-    },
     get renderedBlocks() {
       return renderedBlockHtml;
-    },
-    get displayedRenderedBlocks() {
-      return displayedRenderedBlocks;
     },
     get renderedBlockLines() {
       return renderedBlockLines;

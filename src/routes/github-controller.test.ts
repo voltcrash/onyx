@@ -35,7 +35,11 @@ function fixture(backup: (options: GithubBackupOptions) => Promise<unknown>) {
       countPendingBackupOperations: async () => 0,
       getGithubBackupState: async () => configuration,
     },
-  } as unknown as Parameters<typeof createGithubController>[0];
+  } as unknown as {
+    -readonly [K in keyof Parameters<typeof createGithubController>[0]]: Parameters<
+      typeof createGithubController
+    >[0][K];
+  };
   const controller = createGithubController(host);
   controller.githubBackup = configuration;
   return { host, controller };

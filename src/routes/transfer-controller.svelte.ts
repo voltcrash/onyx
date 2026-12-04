@@ -11,43 +11,30 @@ import { downloadBlob, type NoteSource } from "#lib/note-output.ts";
 import type { MarkdownTransferFile } from "#lib/markdown-transfer.ts";
 import { tick } from "svelte";
 interface ControllerHost {
-  vault: Vault | undefined;
+  readonly vault: Vault | undefined;
   settleDraft: () => Promise<boolean>;
   searchQuery: string;
   loadNote: (id: string) => Promise<void>;
   resetActiveNote: () => void;
   refreshFileTree: () => Promise<NoteMetadata[]>;
   pendingBackupCount: number;
-  markdown: string;
-  localAttachmentUrls: LocalAttachmentUrl[];
-  activeNoteSourcePath: string | undefined;
-  preview: {
-    readonly blocks: import("../lib/markdown-lite.ts").RenderedBlock[];
-    render: (
-      source: string,
-      context?: { attachments: LocalAttachmentUrl[]; noteSourcePath: string | undefined },
-    ) => Promise<void>;
+  readonly markdown: string;
+  readonly localAttachmentUrls: LocalAttachmentUrl[];
+  readonly activeNoteSourcePath: string | undefined;
+  readonly preview: {
     loadMarkdownModule: () => Promise<typeof import("../lib/markdown.ts")>;
-    ensureFullParser(): void;
-    invalidate(): void;
-    dispose(): void;
   };
-  activeNoteId: string;
-  noteTitle: string;
-  noteOutput: ReturnType<typeof import("#lib/note-output.ts").createNoteOutput>;
+  readonly activeNoteId: string;
+  readonly noteTitle: string;
+  readonly noteOutput: ReturnType<typeof import("#lib/note-output.ts").createNoteOutput>;
   selectNote: (id: string) => Promise<void>;
 }
 export function createTransferController(host: ControllerHost) {
   let printing = $state(false);
-
   let printHtml = $state("");
-
   let transferState = $state<TransferState>("idle");
-
   let transferMessage = $state("");
-
   let folderInput: HTMLInputElement | undefined = $state();
-
   let zipInput: HTMLInputElement | undefined = $state();
 
   async function importFolder(files: FileList | null): Promise<void> {

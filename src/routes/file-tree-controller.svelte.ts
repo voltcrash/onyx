@@ -1,8 +1,7 @@
-import type { ImagePreviewState, SaveState } from "#lib/components/app-types.ts";
+import type { ImagePreviewState, SaveState, TransferState } from "#lib/components/app-types.ts";
 import { type LocalAttachmentUrl } from "#lib/markdown-utils.ts";
 import { Vault } from "#lib/storage/index.ts";
 import type { FolderMetadata, NoteMetadata } from "#lib/storage/types.ts";
-import type { FindMatch } from "#lib/find-replace.ts";
 import type { FolderIcon } from "#lib/folder-icons.ts";
 import {
   basename,
@@ -16,98 +15,39 @@ import {
   parentPath,
 } from "#lib/paths.ts";
 import type { MarkdownEditor } from "#lib/markdown-editor.ts";
+import type { ConfirmationOptions } from "./confirmation.svelte.ts";
+
 interface ControllerHost {
-  vault: Vault | undefined;
-  transferController: {
-    importFolder: (files: FileList | null) => Promise<void>;
-    importZip: (files: FileList | null) => Promise<void>;
-    runImport: (
-      files: import("../lib/markdown-transfer.ts").MarkdownTransferFile[],
-    ) => Promise<void>;
-    savePdf: () => Promise<void>;
-    noteSource: (id: string) => Promise<import("#lib/note-output.ts").NoteSource | undefined>;
+  readonly vault: Vault | undefined;
+  readonly transferController: {
+    readonly transferState: TransferState;
     copyToClipboard: (write: () => Promise<void>) => Promise<void>;
-    copyNoteAs: (
-      id: string,
-      format: import("../lib/components/note-formats.ts").CopyableNoteFormat,
-    ) => Promise<void>;
-    exportNoteAs: (
-      id: string,
-      format: import("../lib/components/note-formats.ts").NoteFormat,
-    ) => Promise<void>;
-    exportZip: () => Promise<void>;
-    exportFolder: () => Promise<void>;
-    showTransferError: (error: unknown, fallback: string) => void;
-    transferState: import("#lib/components/app-types.ts").TransferState;
-    transferMessage: string;
-    folderInput: HTMLInputElement | undefined;
-    zipInput: HTMLInputElement | undefined;
-    printing: boolean;
-    printHtml: string;
   };
   settleDraft: () => Promise<boolean>;
   saveState: SaveState;
   searchQuery: string;
   loadNote: (id: string) => Promise<void>;
   refreshFileTree: () => Promise<NoteMetadata[]>;
-  editor: MarkdownEditor | undefined;
+  readonly editor: MarkdownEditor | undefined;
   storageError: string;
-  markdown: string;
-  lastSavedMarkdown: string;
+  readonly markdown: string;
+  readonly lastSavedMarkdown: string;
   folders: FolderMetadata[];
   pendingBackupCount: number;
-  attachmentFolder: string;
-  activeNoteId: string;
+  readonly attachmentFolder: string;
+  readonly activeNoteId: string;
   renameAttachmentFolder: (requested: string) => Promise<boolean>;
   resetActiveNote: () => void;
-  imagePreview: ImagePreviewState | undefined;
+  readonly imagePreview: ImagePreviewState | undefined;
   closeImagePreview: () => void;
   localAttachmentUrls: LocalAttachmentUrl[];
-  preview: {
-    readonly blocks: import("../lib/markdown-lite.ts").RenderedBlock[];
-    render: (
-      source: string,
-      context?: { attachments: LocalAttachmentUrl[]; noteSourcePath: string | undefined },
-    ) => Promise<void>;
-    loadMarkdownModule: () => Promise<typeof import("../lib/markdown.ts")>;
-    ensureFullParser(): void;
-    invalidate(): void;
-    dispose(): void;
-  };
+  readonly preview: { invalidate(): void };
   selectNote: (id: string) => Promise<void>;
-  confirmation: {
-    readonly request: import("./confirmation.svelte.ts").ConfirmationRequest | undefined;
-    ask: (options: import("./confirmation.svelte.ts").ConfirmationOptions) => Promise<boolean>;
-    confirm: () => void;
-    cancel: () => void;
-    dispose: () => void;
-  };
-  trashedNotes: NoteMetadata[];
-  paletteOpen: boolean;
+  readonly confirmation: { ask: (options: ConfirmationOptions) => Promise<boolean> };
+  readonly trashedNotes: NoteMetadata[];
+  readonly paletteOpen: boolean;
   closePalette: () => void;
-  find: {
-    readonly isOpen: boolean;
-    readonly query: string;
-    readonly replacement: string;
-    readonly matchCase: boolean;
-    readonly wholeWord: boolean;
-    readonly matches: FindMatch[];
-    readonly activeMatch: number;
-    input: HTMLInputElement | undefined;
-    replaceInput: HTMLInputElement | undefined;
-    open: () => void;
-    close: () => void;
-    dispose: () => void;
-    toggle: () => void;
-    setQuery: (value: string) => void;
-    setReplacement: (value: string) => void;
-    setMatchCase: (value: boolean) => void;
-    setWholeWord: (value: boolean) => void;
-    previous: () => void;
-    next: () => void;
-    replace: () => void;
-    replaceAll: () => void;
-  };
+  readonly find: { close: () => void };
 }
 export function createFileTreeController(host: ControllerHost) {
   let trashOpen = $state(false);
