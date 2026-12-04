@@ -134,6 +134,7 @@ export function createFileTreeController(host: ControllerHost) {
       host.searchQuery = "";
       await host.loadNote(note.id);
       await host.refreshFileTree();
+      host.pendingBackupCount = await host.vault.countPendingBackupOperations();
       requestAnimationFrame(() => host.editor?.focus());
     } catch (error) {
       host.storageError =

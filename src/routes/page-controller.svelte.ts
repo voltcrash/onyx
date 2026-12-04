@@ -440,12 +440,6 @@ export function createPageController() {
     set searchSequence(value) {
       searchSequence = value;
     },
-    get folders() {
-      return folders;
-    },
-    set folders(value) {
-      folders = value;
-    },
     get searchQuery() {
       return searchQuery;
     },
@@ -458,14 +452,8 @@ export function createPageController() {
     get resetActiveNote() {
       return resetActiveNote;
     },
-    get vaultAttachments() {
-      return vaultAttachments;
-    },
-    set vaultAttachments(value) {
-      vaultAttachments = value;
-    },
-    get runSearch() {
-      return runSearch;
+    get refreshFileTree() {
+      return refreshFileTree;
     },
   });
 
@@ -580,7 +568,7 @@ export function createPageController() {
   let remoteSyncRequested = false;
   const remoteChanges: VaultChangeEvent[] = [];
   let noteLoadSequence = 0;
-  let clearingVault = false;
+  let clearingVault = $state(false);
   let disposed = false;
   // Escape, then Tab or Shift+Tab, moves focus out of the editor instead of indenting.
   let editorTabLeaves = false;
@@ -1091,7 +1079,7 @@ export function createPageController() {
       if (previewSettleTimer !== undefined) window.clearTimeout(previewSettleTimer);
       if (serviceWorkerTimer) window.clearTimeout(serviceWorkerTimer);
       if (githubRestoreTimer) window.clearTimeout(githubRestoreTimer);
-      window.clearTimeout(githubController.autoBackupTimer);
+      githubController.dispose();
       unsubscribeVault?.();
       preview.dispose();
       releaseLocalAttachmentUrls();
@@ -1229,6 +1217,10 @@ export function createPageController() {
   });
 
   const noteDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+  const commitDateFormatter = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 
   function formatNoteDate(value: string): string {
     if (!value) return "";
@@ -1237,9 +1229,7 @@ export function createPageController() {
 
   function formatCommitDate(value: string): string {
     if (!value) return "Unknown date";
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
-      new Date(value),
-    );
+    return commitDateFormatter.format(new Date(value));
   }
 
   async function openVault(): Promise<void> {
@@ -1904,8 +1894,9 @@ export function createPageController() {
     const end = Math.max(selection.start, selection.end);
     if (start === end && replacement.length === 0) return false;
     if (!editor) return false;
+    const current = editor.value;
     editor.setSelectionRange(start, end);
-    editor.edit(`${markdown.slice(0, start)}${replacement}${markdown.slice(end)}`, {
+    editor.edit(`${current.slice(0, start)}${replacement}${current.slice(end)}`, {
       start: start + replacement.length,
       end: start + replacement.length,
     });
@@ -1946,14 +1937,14 @@ export function createPageController() {
 
   function copyEditorSelection(target: EventTarget | null = document.activeElement): boolean {
     const selection = getEditorSelection(target);
-    if (!selection || selection.start === selection.end) return false;
-    return writeEditorClipboard(markdown.slice(selection.start, selection.end));
+    if (!editor || !selection || selection.start === selection.end) return false;
+    return writeEditorClipboard(editor.value.slice(selection.start, selection.end));
   }
 
   function cutEditorSelection(target: EventTarget | null = document.activeElement): boolean {
     const selection = getEditorSelection(target);
-    if (!selection || selection.start === selection.end) return false;
-    if (!writeEditorClipboard(markdown.slice(selection.start, selection.end))) return false;
+    if (!editor || !selection || selection.start === selection.end) return false;
+    if (!writeEditorClipboard(editor.value.slice(selection.start, selection.end))) return false;
     return replaceEditorSelection(selection, "");
   }
 
@@ -1981,10 +1972,8 @@ export function createPageController() {
     event.preventDefault();
     const from = Math.min(selection.start, selection.end);
     const to = Math.max(selection.start, selection.end);
-    replaceEditorSelection(
-      selection,
-      pasteUrlOverSelection(markdown.slice(from, to), text) ?? text,
-    );
+    const selectedText = (editor?.value ?? markdown).slice(from, to);
+    replaceEditorSelection(selection, pasteUrlOverSelection(selectedText, text) ?? text);
   }
 
   function handleEditorDragOver(event: DragEvent): void {
@@ -2274,7 +2263,7 @@ export function createPageController() {
     const target = editor;
     if (!target || editorBlocked) return;
     const edit = toggleInlineSyntax(
-      markdown,
+      target.value,
       target.selectionStart,
       target.selectionEnd,
       before,
@@ -2288,10 +2277,11 @@ export function createPageController() {
   function prefixLine(prefix: string): void {
     const target = editor;
     if (!target || editorBlocked) return;
+    const current = target.value;
     const relativeCursor = target.selectionStart;
-    const start = markdown.lastIndexOf("\n", relativeCursor - 1) + 1;
+    const start = current.lastIndexOf("\n", relativeCursor - 1) + 1;
     const nextCursor = relativeCursor + prefix.length;
-    target.edit(`${markdown.slice(0, start)}${prefix}${markdown.slice(start)}`, {
+    target.edit(`${current.slice(0, start)}${prefix}${current.slice(start)}`, {
       start: nextCursor,
       end: nextCursor,
     });

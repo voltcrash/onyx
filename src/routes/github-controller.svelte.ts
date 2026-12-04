@@ -10,7 +10,7 @@ import type { SettingsSection } from "#lib/components/settings-types.ts";
 import { suggestedRepositoryName, Vault, type VaultDescriptor } from "#lib/storage/index.ts";
 import type { GithubBackupCommit, GithubBackupConflictError, GithubUser } from "#lib/github.ts";
 import { githubTargetKey } from "#lib/storage/types.ts";
-import type { AttachmentMetadata, FolderMetadata, GithubBackupState } from "#lib/storage/types.ts";
+import type { GithubBackupState, NoteMetadata } from "#lib/storage/types.ts";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 interface ControllerHost {
@@ -45,12 +45,10 @@ interface ControllerHost {
   saveState: SaveState;
   searchTimer: number | undefined;
   searchSequence: number;
-  folders: FolderMetadata[];
   searchQuery: string;
   loadNote: (id: string) => Promise<void>;
   resetActiveNote: () => void;
-  vaultAttachments: AttachmentMetadata[];
-  runSearch: (query: string) => Promise<void>;
+  refreshFileTree: () => Promise<NoteMetadata[]>;
 }
 export function createGithubController(host: ControllerHost) {
   let githubUser = $state<GithubUser>();
@@ -215,8 +213,6 @@ export function createGithubController(host: ControllerHost) {
   async function disconnectGitHub(): Promise<void> {
     if (!host.isOnline) return;
     host.authenticationRequest += 1;
-    githubUser = undefined;
-    githubState = "disconnected";
     try {
       await (await host.loadGithubModule()).disconnectGithub();
       githubUser = undefined;
@@ -356,13 +352,18 @@ export function createGithubController(host: ControllerHost) {
     if (host.disposed || opened !== host.vault) return;
     githubBackup = await opened.getGithubBackupState();
     host.pendingBackupCount = await opened.countPendingBackupOperations();
-    const notes = await opened.listNotes();
-    host.folders = await opened.listFolders();
-    host.vaultAttachments = await opened.listAttachments();
+    const notes = await host.refreshFileTree();
     const selected = notes.find((note) => note.id === host.activeNoteId) ?? notes[0];
     if (selected) await host.loadNote(selected.id);
     else host.resetActiveNote();
-    await host.runSearch(host.searchQuery);
+  }
+
+  function dispose(): void {
+    clearTimeout(autoBackupTimer);
+    autoBackupTimer = undefined;
+    mergeUnlock = false;
+    pendingUnlock?.resolve(undefined);
+    pendingUnlock = undefined;
   }
 
   function scheduleAutoBackup(due: boolean): void {
@@ -587,13 +588,10 @@ export function createGithubController(host: ControllerHost) {
       if (host.disposed || opened !== host.vault) return;
       githubBackup = result.state;
       host.pendingBackupCount = await host.vault.countPendingBackupOperations();
-      const notes = await host.vault.listNotes();
-      host.folders = await host.vault.listFolders();
       host.searchQuery = "";
+      const notes = await host.refreshFileTree();
       if (notes[0]) await host.loadNote(notes[0].id);
       else host.resetActiveNote();
-      host.vaultAttachments = await host.vault.listAttachments();
-      await host.runSearch("");
       restoreModalOpen = false;
       restoreState = "idle";
       backupState = "success";
@@ -607,6 +605,7 @@ export function createGithubController(host: ControllerHost) {
     }
   }
   return {
+    dispose,
     submitMergeUnlock,
     get mergeUnlock() {
       return mergeUnlock;
