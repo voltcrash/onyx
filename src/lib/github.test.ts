@@ -760,7 +760,9 @@ it("deletes obsolete remote manifest blobs on replacement backup without touchin
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(typeof input === "string" ? input : input.toString());
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
       const method = init?.method ?? "GET";
       if (url.pathname === "/user") return Response.json({ id: 1, login: "onyx" });
       if (url.pathname === "/repos/onyx/vault") {
@@ -801,7 +803,11 @@ it("deletes obsolete remote manifest blobs on replacement backup without touchin
         return Response.json({ sha: "new-blob-sha" });
       }
       if (url.pathname === "/repos/onyx/vault/git/trees" && method === "POST") {
-        postedTree = (JSON.parse(String(init?.body)) as { tree: typeof postedTree }).tree;
+        postedTree = (
+          JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
+            tree: typeof postedTree;
+          }
+        ).tree;
         return Response.json({ sha: "new-tree-sha", truncated: false, tree: [] });
       }
       if (url.pathname === "/repos/onyx/vault/git/commits" && method === "POST") {

@@ -77,7 +77,6 @@ import {
   readThemePreference,
   watchSystemTheme,
 } from "#lib/theme.ts";
-import type { FindMatch } from "#lib/find-replace.ts";
 import { createFindReplace } from "./find-replace.svelte.ts";
 import { createPreviewRenderer } from "./preview-renderer.svelte.ts";
 import { createConfirmation } from "./confirmation.svelte.ts";
