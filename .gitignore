@@ -26,8 +26,3 @@ vite.config.ts.timestamp-*
 # Playwright
 test-results
 playwright-report
-!.vscode/
-!.vscode/settings.json
-!.vscode/extensions.json
-
-# dotenv environment variable files

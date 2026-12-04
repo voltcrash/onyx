@@ -1,5 +1,4 @@
-import type { ImagePreviewState } from "./page-controller.svelte.ts";
-import type { SaveState } from "#lib/components/app-types.ts";
+import type { ImagePreviewState, SaveState } from "#lib/components/app-types.ts";
 import { type LocalAttachmentUrl } from "#lib/markdown-utils.ts";
 import { Vault } from "#lib/storage/index.ts";
 import type { FolderMetadata, NoteMetadata } from "#lib/storage/types.ts";

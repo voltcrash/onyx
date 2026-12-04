@@ -9,7 +9,12 @@ import { createTransferController } from "./transfer-controller.svelte.ts";
 import { createGithubController } from "./github-controller.svelte.ts";
 import { createLazyResource } from "#lib/lazy-resource.ts";
 import { FileText } from "@lucide/svelte";
-import type { PaneEdge, PaneLayout, PaneOrder } from "#lib/components/app-types.ts";
+import type {
+  ImagePreviewState,
+  PaneEdge,
+  PaneLayout,
+  PaneOrder,
+} from "#lib/components/app-types.ts";
 
 import type { SettingsSection } from "#lib/components/settings-types.ts";
 import {
@@ -108,12 +113,6 @@ const loadGithubModule = () => githubResource.load();
 const loadLazyStylesModule = () => stylesResource.load();
 
 type SidebarState = { collapsed: boolean; open: boolean };
-
-export interface ImagePreviewState {
-  id: string;
-  name: string;
-  url: string;
-}
 
 export function createPageController() {
   const fileTreeController = createFileTreeController({

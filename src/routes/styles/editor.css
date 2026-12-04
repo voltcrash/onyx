@@ -576,9 +576,6 @@
   margin: 0 0 17px;
   overflow-wrap: anywhere;
 }
-.prose .spacer {
-  height: 2px;
-}
 .prose strong {
   font-weight: 700;
 }
@@ -698,69 +695,69 @@
   overflow: visible;
   font-size: inherit;
 }
-.prose :is(pre code, .code-content) .hljs-comment,
-.prose :is(pre code, .code-content) .hljs-quote,
-.prose :is(pre code, .code-content) .hljs-doctag {
+.prose pre code .hljs-comment,
+.prose pre code .hljs-quote,
+.prose pre code .hljs-doctag {
   color: var(--code-syntax-comment);
   font-style: italic;
 }
-.prose :is(pre code, .code-content) .hljs-keyword,
-.prose :is(pre code, .code-content) .hljs-selector-tag,
-.prose :is(pre code, .code-content) .hljs-literal,
-.prose :is(pre code, .code-content) .hljs-section,
-.prose :is(pre code, .code-content) .hljs-name {
+.prose pre code .hljs-keyword,
+.prose pre code .hljs-selector-tag,
+.prose pre code .hljs-literal,
+.prose pre code .hljs-section,
+.prose pre code .hljs-name {
   color: var(--code-syntax-keyword);
 }
-.prose :is(pre code, .code-content) .hljs-string,
-.prose :is(pre code, .code-content) .hljs-regexp {
+.prose pre code .hljs-string,
+.prose pre code .hljs-regexp {
   color: var(--code-syntax-string);
 }
-.prose :is(pre code, .code-content) .hljs-attribute,
-.prose :is(pre code, .code-content) .hljs-attr {
+.prose pre code .hljs-attribute,
+.prose pre code .hljs-attr {
   color: var(--code-syntax-attribute);
 }
-.prose :is(pre code, .code-content) .hljs-number,
-.prose :is(pre code, .code-content) .hljs-symbol,
-.prose :is(pre code, .code-content) .hljs-bullet {
+.prose pre code .hljs-number,
+.prose pre code .hljs-symbol,
+.prose pre code .hljs-bullet {
   color: var(--code-syntax-number);
 }
-.prose :is(pre code, .code-content) .hljs-title,
-.prose :is(pre code, .code-content) .hljs-title.class_,
-.prose :is(pre code, .code-content) .hljs-title.function_ {
+.prose pre code .hljs-title,
+.prose pre code .hljs-title.class_,
+.prose pre code .hljs-title.function_ {
   color: var(--code-syntax-title);
 }
-.prose :is(pre code, .code-content) .hljs-variable,
-.prose :is(pre code, .code-content) .hljs-template-variable,
-.prose :is(pre code, .code-content) .hljs-type,
-.prose :is(pre code, .code-content) .hljs-built_in,
-.prose :is(pre code, .code-content) .hljs-selector-class,
-.prose :is(pre code, .code-content) .hljs-selector-id,
-.prose :is(pre code, .code-content) .hljs-selector-attr,
-.prose :is(pre code, .code-content) .hljs-selector-pseudo {
+.prose pre code .hljs-variable,
+.prose pre code .hljs-template-variable,
+.prose pre code .hljs-type,
+.prose pre code .hljs-built_in,
+.prose pre code .hljs-selector-class,
+.prose pre code .hljs-selector-id,
+.prose pre code .hljs-selector-attr,
+.prose pre code .hljs-selector-pseudo {
   color: var(--code-syntax-variable);
 }
-.prose :is(pre code, .code-content) .hljs-meta,
-.prose :is(pre code, .code-content) .hljs-meta .hljs-string,
-.prose :is(pre code, .code-content) .hljs-params {
+.prose pre code .hljs-meta,
+.prose pre code .hljs-meta .hljs-string,
+.prose pre code .hljs-params {
   color: var(--code-syntax-meta);
 }
-.prose :is(pre code, .code-content) .hljs-tag {
+.prose pre code .hljs-tag {
   color: var(--code-syntax-tag);
 }
-.prose :is(pre code, .code-content) .hljs-addition {
+.prose pre code .hljs-addition {
   color: var(--code-syntax-addition);
 }
-.prose :is(pre code, .code-content) .hljs-deletion {
+.prose pre code .hljs-deletion {
   color: var(--code-syntax-deletion);
 }
-.prose :is(pre code, .code-content) .hljs-link {
+.prose pre code .hljs-link {
   color: var(--code-syntax-string);
   text-decoration: underline;
 }
-.prose :is(pre code, .code-content) .hljs-emphasis {
+.prose pre code .hljs-emphasis {
   font-style: italic;
 }
-.prose :is(pre code, .code-content) .hljs-strong {
+.prose pre code .hljs-strong {
   font-weight: 700;
 }
 .prose kbd {
