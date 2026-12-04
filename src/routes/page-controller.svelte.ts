@@ -1281,6 +1281,7 @@ export function createPageController() {
       await loadNote(tree.notes[0]!.id);
       vaultAttachments = tree.attachments;
       trashedNotes = tree.trashedNotes;
+      paletteNotes = tree.notes;
       await runSearch("");
       if (searchQuery.trim()) await runSearch(searchQuery);
       [githubController.githubBackup, pendingBackupCount] = await Promise.all([

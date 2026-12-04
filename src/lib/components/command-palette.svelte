@@ -51,15 +51,15 @@
 
 	let { items, controls = [], query, loading = false, error = '', searchInput = $bindable(), onQueryChange, onClose }: Props = $props();
 
-
-
 	let selected = $state('');
-  let notePage = $state(0);
-  const notePageSize = 50;
-  $effect(() => {
-    void query;
-    notePage = 0;
-  });
+	let userSelected = false;
+	let notePage = $state(0);
+	const notePageSize = 50;
+	$effect(() => {
+		void query;
+		notePage = 0;
+		userSelected = false;
+	});
 	let listRef = $state<HTMLElement | null>(null);
 	let inputRef = $state<HTMLElement | null>(null);
 
@@ -99,6 +99,11 @@
 	$effect(() => {
 		searchInput = inputRef instanceof HTMLInputElement ? inputRef : undefined;
 		searchInput?.focus();
+	});
+
+	$effect(() => {
+		const first = matches.find((item) => !item.disabled)?.id ?? '';
+		if (!userSelected && first && selected !== first) selected = first;
 	});
 
 	function isPaletteItem(item: PaletteEntry): item is PaletteItem {
@@ -141,24 +146,30 @@
 		return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	}
 
-  async function movePage(event: KeyboardEvent): Promise<void> {
-    if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
-    event.preventDefault();
-    const pageSize = Math.max(1, Math.floor((listRef?.clientHeight ?? 320) / 40));
-    const index = matches.findIndex((item) => item.id === selected);
-    const next = nextEnabledIndex(matches, index, event.key === 'PageDown' ? pageSize : -pageSize);
-    selected = matches[next]?.id ?? '';
-    await tick();
-    document.getElementById(`palette-${selected}`)?.scrollIntoView({ block: 'nearest' });
-  }
+	async function handleInputKeydown(event: KeyboardEvent): Promise<void> {
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+			userSelected = true;
+			return;
+		}
+		if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
+		event.preventDefault();
+		userSelected = true;
+		const pageSize = Math.max(1, Math.floor((listRef?.clientHeight ?? 320) / 40));
+		const index = matches.findIndex((item) => item.id === selected);
+		const next = nextEnabledIndex(matches, index, event.key === 'PageDown' ? pageSize : -pageSize);
+		selected = matches[next]?.id ?? '';
+		await tick();
+		document.getElementById(`palette-${selected}`)?.scrollIntoView({ block: 'nearest' });
+	}
 
-  async function changeNotePage(direction: number): Promise<void> {
-    notePage = Math.max(0, Math.min(notePageCount - 1, currentNotePage + direction));
-    selected = '';
-    await tick();
-    if (listRef) listRef.scrollTop = 0;
-    searchInput?.focus();
-  }
+	async function changeNotePage(direction: number): Promise<void> {
+		notePage = Math.max(0, Math.min(notePageCount - 1, currentNotePage + direction));
+		userSelected = false;
+		selected = '';
+		await tick();
+		if (listRef) listRef.scrollTop = 0;
+		searchInput?.focus();
+	}
 
 	function choose(item: PaletteItem): void {
 		if (item.disabled) return;
@@ -186,7 +197,7 @@
 				autocomplete="off"
 				spellcheck="false"
 				oninput={(event) => onQueryChange(event.currentTarget.value)}
-        onkeydown={(event) => void movePage(event)}
+				onkeydown={(event) => void handleInputKeydown(event)}
 			/>
 			<button type="button" class="palette-dismiss flex-none p-0 border-0 rounded-sm bg-transparent [color:inherit] cursor-pointer [&:hover_kbd]:border-line-hover [&:hover_kbd]:text-ink" aria-label="Close command palette" title="Close command palette (Esc)" onclick={onClose}><kbd>Esc</kbd></button>
 		</label>
@@ -200,7 +211,7 @@
 			{/if}
 		</div>
 
-		<Command.List bind:ref={listRef} class="palette-list flex-1 min-h-0 overflow-y-auto pt-1.25 px-0 pb-0 [scrollbar-width:thin]" id="palette-list" aria-label="Results">
+		<Command.List bind:ref={listRef} class="palette-list flex-1 min-h-0 overflow-y-auto pt-1.25 px-0 pb-0 [scrollbar-width:thin]" id="palette-list" aria-label="Results" onpointermove={() => { userSelected = true; }}>
 			{#if error}<div class="palette-empty flex flex-col items-center gap-1.5 py-11 px-5 text-faint text-center [&_strong]:text-muted [&_strong]:text-ui-13 [&_span]:text-ui-11 [&_span]:[line-height:1.5]" role="alert">Search failed: {error}</div>{/if}
 			{#each groups as group (group.name)}
 				<div class="palette-group pt-2.5 px-1.75 pb-1.25 text-faint text-ui-10 [font-weight:650] [letter-spacing:0.1em] uppercase">{group.name}</div>
