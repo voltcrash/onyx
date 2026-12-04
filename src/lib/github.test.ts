@@ -701,3 +701,123 @@ it.each([
   if (cleared) await expect(githubRequest("/user")).rejects.toThrow("Sign in");
   else await expect(githubRequest("/user")).resolves.toMatchObject({ id: 1 });
 });
+
+it("deletes obsolete remote manifest blobs on replacement backup without touching unrelated files", async () => {
+  auth.accessToken = "token";
+  vi.stubGlobal(
+    "FileReader",
+    class {
+      onerror: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      result: string | null = null;
+      readAsDataURL(blob: Blob): void {
+        void blob.text().then((text) => {
+          this.result = `data:;base64,${btoa(text)}`;
+          this.onload?.();
+        });
+      }
+    },
+  );
+  const remoteSha = "a".repeat(40);
+  const previousManifest = {
+    version: 1,
+    notes: [
+      {
+        id: "old",
+        path: "notes/old.md",
+        title: "Old",
+        tags: [],
+        revision: 1,
+        size: 3,
+        createdAt: "",
+        updatedAt: "",
+      },
+    ],
+    attachments: [],
+  };
+  let postedTree: Array<{ path: string; sha: string | null }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const method = init?.method ?? "GET";
+      if (url.pathname === "/user") return Response.json({ id: 1, login: "onyx" });
+      if (url.pathname === "/repos/onyx/vault") {
+        return Response.json({
+          id: 1,
+          name: "vault",
+          full_name: "onyx/vault",
+          private: true,
+          default_branch: "main",
+          owner: { login: "onyx" },
+          permissions: { push: true },
+        });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/ref/heads/main") {
+        return Response.json({ object: { sha: remoteSha } });
+      }
+      if (url.pathname === `/repos/onyx/vault/git/commits/${remoteSha}`) {
+        return Response.json({ tree: { sha: "tree-remote" } });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/trees/tree-remote") {
+        return Response.json({
+          sha: "tree-remote",
+          truncated: false,
+          tree: [
+            { path: "README.md", type: "blob", sha: "readme-sha" },
+            { path: "vault/.onyx.json", type: "blob", sha: "manifest-remote" },
+            { path: "vault/notes/old.md", type: "blob", sha: "old-sha" },
+          ],
+        });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/blobs/manifest-remote") {
+        return Response.json({
+          encoding: "base64",
+          content: btoa(JSON.stringify(previousManifest)),
+        });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/blobs" && method === "POST") {
+        return Response.json({ sha: "new-blob-sha" });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/trees" && method === "POST") {
+        postedTree = (JSON.parse(String(init?.body)) as { tree: typeof postedTree }).tree;
+        return Response.json({ sha: "new-tree-sha", truncated: false, tree: [] });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/commits" && method === "POST") {
+        return Response.json({ sha: "c".repeat(40), tree: { sha: "new-tree-sha" } });
+      }
+      if (url.pathname === "/repos/onyx/vault/git/refs/heads/main" && method === "PATCH") {
+        return Response.json({ object: { sha: "c".repeat(40) } });
+      }
+      throw new Error(`Unexpected ${method} ${url.pathname}`);
+    }),
+  );
+  await restoreGithubSession();
+  const vault = {
+    createBackupManifest: vi.fn().mockResolvedValue({ version: 1, notes: [], attachments: [] }),
+    createBackupSnapshot: vi.fn().mockResolvedValue({ changes: [], operationIds: [] }),
+    acknowledgeBackupOperations: vi.fn(),
+    saveGithubBackupState: vi.fn(),
+  } as unknown as Vault;
+  await backupVaultToGithub(
+    vault,
+    {
+      branch: "main",
+      directory: "vault",
+      githubAccountId: 1,
+      githubAccountLogin: "onyx",
+      lastCommitSha: "b".repeat(40),
+      owner: "onyx",
+      repository: "vault",
+      updatedAt: "2026-10-01T00:00:00.000Z",
+    },
+    { replaceNewerBackup: true, reviewedHead: remoteSha },
+  );
+  expect(postedTree).toContainEqual({
+    path: "vault/notes/old.md",
+    mode: "100644",
+    type: "blob",
+    sha: null,
+  });
+  expect(postedTree.some((entry) => entry.path === "README.md")).toBe(false);
+});

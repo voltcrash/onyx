@@ -370,33 +370,59 @@ async function backupVaultToGithubUnlocked(
       const contents = encryptionKey
         ? await encryptBackupFile(change.contents, encryptionKey, change.path)
         : change.contents;
-      const bytes = await contents.arrayBuffer();
-      const header = new TextEncoder().encode(`blob ${bytes.byteLength}\0`);
-      const input = new Uint8Array(header.length + bytes.byteLength);
-      input.set(header);
-      input.set(new Uint8Array(bytes), header.length);
-      const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-1", input))]
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join("");
-      if (remoteBlobs.get(path) === sha) return undefined;
+      if (remoteBlobs.get(path) === (await gitBlobSha(contents))) return undefined;
       const blob = await createGithubBlob(repositoryPath, contents);
       return { path, mode: "100644" as const, type: "blob" as const, sha: blob.sha };
     })
   ).filter((entry) => entry !== undefined);
+  const remoteManifestSha = remoteBlobs.get(manifestPath);
+  if (
+    remoteManifestSha &&
+    parentSha &&
+    parentSha !== backupState.lastCommitSha &&
+    parentSha !== backupState.pendingCommitSha
+  ) {
+    const previousManifest = await downloadGithubBlob(repositoryPath, remoteManifestSha)
+      .then(parseBackupManifest)
+      .catch(() => undefined);
+    if (previousManifest) {
+      const currentOwnedPaths = new Set([
+        ...backupManifest.notes.map((note) => (prefix ? `${prefix}/${note.path}` : note.path)),
+        ...backupManifest.attachments.map((attachment) =>
+          prefix ? `${prefix}/${attachment.path}` : attachment.path,
+        ),
+      ]);
+      const pendingPaths = new Set(pendingTree.map((entry) => entry.path));
+      for (const path of [
+        ...previousManifest.notes.map((note) => note.path),
+        ...previousManifest.attachments.map((attachment) => attachment.path),
+      ]) {
+        if (!isVaultFile(path)) continue;
+        const fullPath = prefix ? `${prefix}/${path}` : path;
+        if (
+          !currentOwnedPaths.has(fullPath) &&
+          !pendingPaths.has(fullPath) &&
+          remoteBlobs.has(fullPath)
+        ) {
+          pendingTree.push({ path: fullPath, mode: "100644", type: "blob", sha: null });
+          pendingPaths.add(fullPath);
+        }
+      }
+    }
+  }
   const manifest = new Blob([JSON.stringify(backupManifest)], { type: "application/json" });
-  const manifestBlob = await createGithubBlob(repositoryPath, manifest);
-  const tree =
-    remoteBlobs.get(manifestPath) === manifestBlob.sha
-      ? pendingTree
-      : [
-          ...pendingTree,
-          {
-            path: manifestPath,
-            mode: "100644" as const,
-            type: "blob" as const,
-            sha: manifestBlob.sha,
-          },
-        ];
+  const manifestUnchanged = remoteBlobs.get(manifestPath) === (await gitBlobSha(manifest));
+  const tree = manifestUnchanged
+    ? pendingTree
+    : [
+        ...pendingTree,
+        {
+          path: manifestPath,
+          mode: "100644" as const,
+          type: "blob" as const,
+          sha: (await createGithubBlob(repositoryPath, manifest)).sha,
+        },
+      ];
 
   if (tree.length === 0) {
     const state = { ...backupState, lastCommitSha: parentSha };
@@ -767,6 +793,8 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
+const MAX_GITHUB_PAGES = 100;
+
 async function collectGithubPages<T>(
   path: `/${string}`,
   parameters: URLSearchParams,
@@ -777,7 +805,9 @@ async function collectGithubPages<T>(
   if (!parameters.has("page")) parameters.set("page", "1");
   let page = 1;
   let nextPath = withGithubQuery(path, parameters);
-  while (true) {
+  const visited = new Set<string>();
+  while (!visited.has(nextPath) && visited.size < MAX_GITHUB_PAGES) {
+    visited.add(nextPath);
     const result = await requestGithub<T[] | Record<string, T[]>>(nextPath);
     const entries = envelope
       ? (result.data as Record<string, T[]>)[envelope]
@@ -795,6 +825,7 @@ async function collectGithubPages<T>(
     parameters.set("page", String(page));
     nextPath = withGithubQuery(path, parameters);
   }
+  return items;
 }
 
 function withGithubQuery(path: `/${string}`, parameters: URLSearchParams): `/${string}` {
@@ -991,6 +1022,17 @@ function hasForbiddenCharacter(
 
 function normalizedDirectory(directory: string): string {
   return directory.replace(/^\/+|\/+$/g, "");
+}
+
+async function gitBlobSha(contents: Blob): Promise<string> {
+  const bytes = await contents.arrayBuffer();
+  const header = new TextEncoder().encode(`blob ${bytes.byteLength}\0`);
+  const input = new Uint8Array(header.length + bytes.byteLength);
+  input.set(header);
+  input.set(new Uint8Array(bytes), header.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", input))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 async function createGithubBlob(
