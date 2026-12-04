@@ -1,5 +1,4 @@
 import { createLazyResource } from "./lazy-resource.js";
-import type { FontChoices, FontRole } from "./fonts.js";
 
 type FontLoader = () => Promise<unknown>;
 
@@ -50,10 +49,4 @@ export function loadFont(id: string): Promise<void> {
   const resource = createLazyResource(() => loader().then(() => undefined));
   loadedFonts.set(id, resource);
   return resource.load();
-}
-
-export function loadFontChoices(choices: FontChoices): Promise<void> {
-  return Promise.all(
-    (Object.keys(choices) as FontRole[]).map((role) => loadFont(choices[role])),
-  ).then(() => undefined);
 }
