@@ -796,7 +796,6 @@
 		wheelDistance += event.deltaX;
 		if (Math.abs(wheelDistance) < SWIPE_WHEEL_THRESHOLD) return;
 		const step = wheelDistance > 0 ? 1 : -1;
-		// A fresh accumulator means the opposite swipe needs only its own threshold.
 		wheelDistance = 0;
 		if (!switchVaultBy(step)) return;
 		lastSwipeStep = step;
@@ -816,22 +815,16 @@
 		};
 	});
 
-	// Side buttons on multi-button mice (back = 3, forward = 4) step between
-	// workspaces, mirroring the swipe gesture for mouse users.
+	// Capture every stage of mouse side buttons (back = 3, forward = 4) because history
+	// navigation can fire on pointerdown or release depending on platform; switch only on mousedown.
 	function handleSidebarMouseButton(event: MouseEvent): void {
 		if (event.button !== 3 && event.button !== 4) return;
 		if (isSwipeExempt(event.target)) return;
-		// History navigation is the default action of the press on some
-		// platforms and of the release on others, so suppress every stage and
-		// only switch on mousedown to avoid double-stepping.
 		event.preventDefault();
 		if (event.type !== 'mousedown') return;
 		if (switchVaultBy(event.button === 4 ? 1 : -1)) resetSwipeGesture();
 	}
 
-	// Capture every stage of the side-button press; the navigation default can
-	// fire on pointerdown (before mousedown bubbles), and Svelte's delegated
-	// bubble listeners are too late to suppress it.
 	$effect(() => {
 		const element = sidebarElement;
 		if (!element) return;

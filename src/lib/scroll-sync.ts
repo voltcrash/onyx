@@ -1,6 +1,5 @@
 import type { SourceLines } from "./markdown.js";
 
-/** A point where a pane's content offset is known to show a given Markdown line. */
 export interface ScrollAnchor {
   line: number;
   top: number;
@@ -44,7 +43,6 @@ export function scrollAnchors(
   return anchors;
 }
 
-/** Reads one side of the anchors at a value of the other, interpolating between neighbours. */
 export function interpolateAnchor(
   anchors: ScrollAnchor[],
   from: keyof ScrollAnchor,
@@ -60,7 +58,6 @@ export function interpolateAnchor(
   return before[to] + progress * (after[to] - before[to]);
 }
 
-// Anchors ascend on both sides, so the first one at or past a value can be found by halving.
 function firstAnchorAtOrAfter(
   anchors: ScrollAnchor[],
   key: keyof ScrollAnchor,
@@ -97,12 +94,10 @@ export function syncedScrollTop(
   return Math.min(Math.max((targetReference * targetRange) / target.scrollHeight, 0), targetRange);
 }
 
-/** Where the scroller's content starts, in viewport coordinates. */
 function contentOrigin(scroller: Element): number {
   return scroller.getBoundingClientRect().top - scroller.scrollTop;
 }
 
-/** Anchors for elements laid out inside the scroller, each at the lines it was written on. */
 export function elementAnchors(
   scroller: Element,
   elements: Array<[Element, SourceLines | undefined]>,

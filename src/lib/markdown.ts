@@ -228,12 +228,9 @@ function createHtmlProcessor(dialect: MarkdownDialect) {
 function markdownProcessor(dialect: MarkdownDialect = "onyx") {
   return (
     unified()
-      // Core CommonMark/GFM parsing.
       .use(remarkParse)
       .use(remarkFrontmatter, ["yaml", "toml"])
       .use(remarkGfm)
-      // GitHub writing extensions: math, alerts, diagrams, and emoji.
-      // remark-math covers `$…$`, `$$…$$`, and GitHub's ```math fences.
       .use(remarkMath)
       .use(remarkLiteralSyntax)
       .use(remarkGithubInlineMath)
@@ -242,8 +239,6 @@ function markdownProcessor(dialect: MarkdownDialect = "onyx") {
       .use(remarkTopoJSON)
       .use(remarkSTL)
       .use(remarkCallouts, { dialect })
-      // Onyx note-taking extensions: wiki links and `==highlight==` marks.
-      // GitHub-incompatible by design; keep them out of the layers above.
       .use(remarkWikiLinks, { dialect })
       .use(remarkTags, { dialect })
       .use(remarkInlineMarks, { dialect })

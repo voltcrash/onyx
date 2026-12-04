@@ -23,7 +23,6 @@ interface WorkerPreview extends PreviewKey {
 }
 
 export interface PreviewRendererHost {
-  /** The settled Markdown the preview shows. */
   source(): string;
   attachments(): LocalAttachmentUrl[];
   noteSourcePath(): string | undefined;
@@ -105,10 +104,6 @@ export function createPreviewRenderer(host: PreviewRendererHost) {
     );
   }
 
-  /**
-   * Renders a note in the worker so the main thread stays free while it parses. Resolves once
-   * the result is ready to show, or once the main-thread renderer has loaded in its place.
-   */
   async function render(
     source: string,
     context = { attachments: host.attachments(), noteSourcePath: host.noteSourcePath() },
@@ -168,12 +163,10 @@ export function createPreviewRenderer(host: PreviewRendererHost) {
     },
     render,
     loadMarkdownModule,
-    /** Starts loading the main-thread parser when there is no worker to render with. */
     ensureFullParser(): void {
       if (worker()) return;
       if (!markdownModule) void loadMarkdownModule().catch(() => undefined);
     },
-    /** Re-renders on the main thread after attachment URLs change underneath it. */
     invalidate(): void {
       revision += 1;
     },
