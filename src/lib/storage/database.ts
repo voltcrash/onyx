@@ -54,10 +54,31 @@ export class VaultDatabase {
     database.onversionchange = () => this.close();
   }
 
-  #transaction(stores: string | string[], mode: IDBTransactionMode): IDBTransaction {
+  #transaction(stores: StoreName | StoreName[], mode: IDBTransactionMode): IDBTransaction {
     if (this.#closed)
       throw new Error("Storage changed in another tab. Reload Onyx before saving again.");
     return this.#database.transaction(stores, mode);
+  }
+
+  async #write<T>(
+    stores: StoreName | StoreName[],
+    task: (transaction: IDBTransaction) => Promise<T>,
+  ): Promise<T> {
+    const transaction = this.#transaction(stores, "readwrite");
+    const complete = transactionDone(transaction);
+    try {
+      const result = await task(transaction);
+      await complete;
+      return result;
+    } catch (error) {
+      try {
+        transaction.abort();
+      } catch {
+        // The transaction may already have completed or aborted.
+      }
+      await complete.catch(() => undefined);
+      throw error;
+    }
   }
 
   static async open(name: string): Promise<VaultDatabase> {
@@ -106,16 +127,16 @@ export class VaultDatabase {
         database.createObjectStore("noteContents", { keyPath: "noteId" });
       }
 
-      if (event.oldVersion < 5) {
-        const snapshots = database.createObjectStore("noteSnapshots", { keyPath: "id" });
-        snapshots.createIndex("noteId", "noteId");
-      }
-
       if (event.oldVersion < 4) {
         const notes = request.transaction?.objectStore("notes");
         if (notes && !notes.indexNames.contains("deletedAt")) {
           notes.createIndex("deletedAt", "deletedAt");
         }
+      }
+
+      if (event.oldVersion < 5) {
+        const snapshots = database.createObjectStore("noteSnapshots", { keyPath: "id" });
+        snapshots.createIndex("noteId", "noteId");
       }
     };
 
@@ -154,16 +175,11 @@ export class VaultDatabase {
     return this.#get<NoteMetadata>("notes", id);
   }
 
-  async setNotePinned(noteId: string, pinned: boolean): Promise<boolean> {
-    const transaction = this.#transaction(["notes", "settings", "backupQueue"], "readwrite");
-    const complete = transactionDone(transaction);
-    try {
+  setNotePinned(noteId: string, pinned: boolean): Promise<boolean> {
+    return this.#write(["notes", "settings", "backupQueue"], async (transaction) => {
       const store = transaction.objectStore("notes");
       const current = await requestResult<NoteMetadata | undefined>(store.get(noteId));
-      if (!current || (current.pinned === true) === pinned) {
-        await complete;
-        return false;
-      }
+      if (!current || (current.pinned === true) === pinned) return false;
       const next = { ...current };
       if (pinned) next.pinned = true;
       else delete next.pinned;
@@ -171,31 +187,22 @@ export class VaultDatabase {
       store.put(next);
       await queueMetadata(transaction);
       await advanceVaultVersion(transaction);
-      await complete;
       return true;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
+    });
   }
 
   getNotes(): Promise<NoteMetadata[]> {
     return this.#getAll<NoteMetadata>("notes");
   }
 
-  async putNote(
+  putNote(
     note: NoteMetadata,
     markdown: string,
     searchDocument: SearchDocument,
     searchPostings: SearchPosting[],
     operation: BackupOperation,
   ): Promise<void> {
-    const transaction = this.#transaction(
+    return this.#write(
       [
         "notes",
         "noteContents",
@@ -205,44 +212,31 @@ export class VaultDatabase {
         "backupQueue",
         "settings",
       ],
-      "readwrite",
-    );
-    const complete = transactionDone(transaction);
-    try {
-      const current = await requestResult<NoteMetadata | undefined>(
-        transaction.objectStore("notes").get(note.id),
-      );
-      const actualRevision = current?.revision ?? 0;
-      const expectedRevision = note.revision - 1;
-      if (actualRevision !== expectedRevision) {
-        transaction.abort();
-        await complete.catch(() => undefined);
-        throw new VaultConflictError(note.id, expectedRevision, actualRevision);
-      }
+      async (transaction) => {
+        const current = await requestResult<NoteMetadata | undefined>(
+          transaction.objectStore("notes").get(note.id),
+        );
+        const actualRevision = current?.revision ?? 0;
+        const expectedRevision = note.revision - 1;
+        if (actualRevision !== expectedRevision) {
+          throw new VaultConflictError(note.id, expectedRevision, actualRevision);
+        }
 
-      await recordSnapshot(transaction, note.id, markdown, note.updatedAt);
-      transaction.objectStore("notes").put(note);
-      transaction.objectStore("noteContents").put({ noteId: note.id, markdown });
-      transaction.objectStore("searchDocuments").put(searchDocument);
-      const postings = transaction.objectStore("searchPostings");
-      const previous = await requestResult<SearchPosting[]>(
-        postings.index("noteId").getAll(note.id),
-      );
-      const changes = diffSearchPostings(previous, searchPostings);
-      for (const term of changes.removed) postings.delete([term, note.id]);
-      for (const posting of changes.written) postings.put(posting);
-      await queueOperation(transaction, operation);
-      await advanceVaultVersion(transaction);
-      await complete;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
+        await recordSnapshot(transaction, note.id, markdown, note.updatedAt);
+        transaction.objectStore("notes").put(note);
+        transaction.objectStore("noteContents").put({ noteId: note.id, markdown });
+        transaction.objectStore("searchDocuments").put(searchDocument);
+        const postings = transaction.objectStore("searchPostings");
+        const previous = await requestResult<SearchPosting[]>(
+          postings.index("noteId").getAll(note.id),
+        );
+        const changes = diffSearchPostings(previous, searchPostings);
+        for (const term of changes.removed) postings.delete([term, note.id]);
+        for (const posting of changes.written) postings.put(posting);
+        await queueOperations(transaction, [operation]);
+        await advanceVaultVersion(transaction);
+      },
+    );
   }
 
   getAttachment(id: string): Promise<AttachmentMetadata | undefined> {
@@ -261,42 +255,20 @@ export class VaultDatabase {
 
   async updateAttachments(attachments: AttachmentMetadata[]): Promise<void> {
     if (attachments.length === 0) return;
-    const transaction = this.#transaction(["attachments", "settings", "backupQueue"], "readwrite");
-    const complete = transactionDone(transaction);
-    try {
+    await this.#write(["attachments", "settings", "backupQueue"], async (transaction) => {
       const store = transaction.objectStore("attachments");
       for (const attachment of attachments) store.put(attachment);
       await queueMetadata(transaction);
       await advanceVaultVersion(transaction);
-      await complete;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
+    });
   }
 
-  async putAttachment(attachment: AttachmentMetadata, operation: BackupOperation): Promise<void> {
-    const transaction = this.#transaction(["attachments", "backupQueue", "settings"], "readwrite");
-    const complete = transactionDone(transaction);
-    try {
+  putAttachment(attachment: AttachmentMetadata, operation: BackupOperation): Promise<void> {
+    return this.#write(["attachments", "backupQueue", "settings"], async (transaction) => {
       transaction.objectStore("attachments").put(attachment);
-      await queueOperation(transaction, operation);
+      await queueOperations(transaction, [operation]);
       await advanceVaultVersion(transaction);
-      await complete;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
+    });
   }
 
   getSearchDocuments(): Promise<SearchDocument[]> {
@@ -363,7 +335,7 @@ export class VaultDatabase {
    * Rewrites notes' derived tags and search entries, then records `version`. A note saved since
    * its entry was computed keeps its newer tags.
    */
-  async updateDerivedTags(
+  updateDerivedTags(
     entries: Array<{
       note: NoteMetadata;
       searchDocument: SearchDocument;
@@ -371,27 +343,26 @@ export class VaultDatabase {
     }>,
     version: number,
   ): Promise<void> {
-    const transaction = this.#transaction(
+    return this.#write(
       ["notes", "searchDocuments", "searchPostings", "settings"],
-      "readwrite",
+      async (transaction) => {
+        const notes = transaction.objectStore("notes");
+        const postings = transaction.objectStore("searchPostings");
+        for (const { note, searchDocument, searchPostings } of entries) {
+          const current = await requestResult<NoteMetadata | undefined>(notes.get(note.id));
+          if (current?.revision !== note.revision) continue;
+          notes.put(note);
+          transaction.objectStore("searchDocuments").put(searchDocument);
+          const previous = await requestResult<SearchPosting[]>(
+            postings.index("noteId").getAll(note.id),
+          );
+          const changes = diffSearchPostings(previous, searchPostings);
+          for (const term of changes.removed) postings.delete([term, note.id]);
+          for (const posting of changes.written) postings.put(posting);
+        }
+        transaction.objectStore("settings").put({ key: DERIVED_TAGS_KEY, value: version });
+      },
     );
-    const complete = transactionDone(transaction);
-    const notes = transaction.objectStore("notes");
-    const postings = transaction.objectStore("searchPostings");
-    for (const { note, searchDocument, searchPostings } of entries) {
-      const current = await requestResult<NoteMetadata | undefined>(notes.get(note.id));
-      if (current?.revision !== note.revision) continue;
-      notes.put(note);
-      transaction.objectStore("searchDocuments").put(searchDocument);
-      const previous = await requestResult<SearchPosting[]>(
-        postings.index("noteId").getAll(note.id),
-      );
-      const changes = diffSearchPostings(previous, searchPostings);
-      for (const term of changes.removed) postings.delete([term, note.id]);
-      for (const posting of changes.written) postings.put(posting);
-    }
-    transaction.objectStore("settings").put({ key: DERIVED_TAGS_KEY, value: version });
-    await complete;
   }
 
   getFileGeneration(): Promise<string | undefined> {
@@ -444,13 +415,12 @@ export class VaultDatabase {
     return this.#deleteSetting("githubBackup");
   }
 
-  async completeGithubBackup(state: GithubBackupState, ids: string[]): Promise<void> {
-    const transaction = this.#transaction(["settings", "backupQueue"], "readwrite");
-    const complete = transactionDone(transaction);
-    transaction.objectStore("settings").put({ key: "githubBackup", value: state });
-    for (const id of ids) transaction.objectStore("backupQueue").delete(id);
-    await advanceVaultVersion(transaction);
-    await complete;
+  completeGithubBackup(state: GithubBackupState, ids: string[]): Promise<void> {
+    return this.#write(["settings", "backupQueue"], async (transaction) => {
+      transaction.objectStore("settings").put({ key: "githubBackup", value: state });
+      for (const id of ids) transaction.objectStore("backupQueue").delete(id);
+      await advanceVaultVersion(transaction);
+    });
   }
 
   getNativeDirectoryHandle(): Promise<FileSystemDirectoryHandle | undefined> {
@@ -486,11 +456,11 @@ export class VaultDatabase {
 
   async removeBackupOperations(ids: string[]): Promise<void> {
     if (ids.length === 0) return;
-    const transaction = this.#transaction(["backupQueue", "settings"], "readwrite");
-    const store = transaction.objectStore("backupQueue");
-    for (const id of ids) store.delete(id);
-    await advanceVaultVersion(transaction);
-    await transactionDone(transaction);
+    await this.#write(["backupQueue", "settings"], async (transaction) => {
+      const store = transaction.objectStore("backupQueue");
+      for (const id of ids) store.delete(id);
+      await advanceVaultVersion(transaction);
+    });
   }
 
   async deleteAttachments(
@@ -499,34 +469,23 @@ export class VaultDatabase {
     generation?: string,
   ): Promise<void> {
     if (attachmentIds.length === 0 && operations.length === 0) return;
-    const transaction = this.#transaction(["attachments", "backupQueue", "settings"], "readwrite");
-    const complete = transactionDone(transaction);
-    try {
+    await this.#write(["attachments", "backupQueue", "settings"], async (transaction) => {
       const attachments = transaction.objectStore("attachments");
       for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
-      for (const operation of operations) await queueOperation(transaction, operation);
+      await queueOperations(transaction, operations);
       if (generation)
         transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
       await advanceVaultVersion(transaction);
-      await complete;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
+    });
   }
 
-  async deleteNote(
+  deleteNote(
     noteId: string,
     attachmentIds: string[],
     operations: BackupOperation[],
     generation?: string,
   ): Promise<void> {
-    const transaction = this.#transaction(
+    return this.#write(
       [
         "notes",
         "noteContents",
@@ -537,155 +496,100 @@ export class VaultDatabase {
         "backupQueue",
         "settings",
       ],
-      "readwrite",
+      async (transaction) => {
+        const snapshots = transaction.objectStore("noteSnapshots");
+        for (const key of await requestResult<IDBValidKey[]>(
+          snapshots.index("noteId").getAllKeys(noteId),
+        ))
+          snapshots.delete(key);
+        transaction.objectStore("notes").delete(noteId);
+        transaction.objectStore("noteContents").delete(noteId);
+        transaction.objectStore("searchDocuments").delete(noteId);
+        const postings = transaction.objectStore("searchPostings");
+        for (const key of await requestResult<IDBValidKey[]>(
+          postings.index("noteId").getAllKeys(noteId),
+        ))
+          postings.delete(key);
+        const attachments = transaction.objectStore("attachments");
+        for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
+        await queueOperations(transaction, operations);
+        if (generation)
+          transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
+        await advanceVaultVersion(transaction);
+      },
     );
-    const complete = transactionDone(transaction);
-    try {
-      const snapshots = transaction.objectStore("noteSnapshots");
-      for (const key of await requestResult<IDBValidKey[]>(
-        snapshots.index("noteId").getAllKeys(noteId),
-      ))
-        snapshots.delete(key);
-      transaction.objectStore("notes").delete(noteId);
-      transaction.objectStore("noteContents").delete(noteId);
-      transaction.objectStore("searchDocuments").delete(noteId);
-      const postings = transaction.objectStore("searchPostings");
-      const postingKeys = await requestResult<IDBValidKey[]>(
-        postings.index("noteId").getAllKeys(noteId),
-      );
-      for (const key of postingKeys) postings.delete(key);
-      const attachments = transaction.objectStore("attachments");
-      for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
-      for (const operation of operations) await queueOperation(transaction, operation);
-      if (generation)
-        transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
-      await advanceVaultVersion(transaction);
-      await complete;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
   }
 
-  async trashNote(
+  trashNote(
     noteId: string,
     deletedAt: string,
     updatedAt: string,
     operation: BackupOperation,
     attachmentOperations: BackupOperation[] = [],
   ): Promise<boolean> {
-    const transaction = this.#transaction(
+    return this.#write(
       ["notes", "searchDocuments", "backupQueue", "settings"],
-      "readwrite",
-    );
-    const complete = transactionDone(transaction);
-    try {
-      const current = await requestResult<NoteMetadata | undefined>(
-        transaction.objectStore("notes").get(noteId),
-      );
-      if (!current) {
-        transaction.abort();
-        await complete.catch(() => undefined);
-        return false;
-      }
-      if (current.deletedAt) {
-        transaction.abort();
-        await complete.catch(() => undefined);
+      async (transaction) => {
+        const current = await requestResult<NoteMetadata | undefined>(
+          transaction.objectStore("notes").get(noteId),
+        );
+        if (!current) return false;
+        if (current.deletedAt) return true;
+        transaction.objectStore("notes").put({
+          ...current,
+          deletedAt,
+          updatedAt,
+          revision: current.revision + 1,
+        });
+        const document = await requestResult<SearchDocument | undefined>(
+          transaction.objectStore("searchDocuments").get(noteId),
+        );
+        if (document) {
+          transaction.objectStore("searchDocuments").put({ ...document, updatedAt });
+        }
+        await queueOperations(transaction, [operation, ...attachmentOperations]);
+        await advanceVaultVersion(transaction);
         return true;
-      }
-      transaction.objectStore("notes").put({
-        ...current,
-        deletedAt,
-        updatedAt,
-        revision: current.revision + 1,
-      });
-      const document = await requestResult<SearchDocument | undefined>(
-        transaction.objectStore("searchDocuments").get(noteId),
-      );
-      if (document) {
-        transaction.objectStore("searchDocuments").put({ ...document, updatedAt });
-      }
-      await queueOperation(transaction, operation);
-      for (const attachmentOperation of attachmentOperations) {
-        await queueOperation(transaction, attachmentOperation);
-      }
-      await advanceVaultVersion(transaction);
-      await complete;
-      return true;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
+      },
+    );
   }
 
-  async restoreNote(
+  restoreNote(
     noteId: string,
     updatedAt: string,
     operation: BackupOperation,
     attachmentOperations: BackupOperation[] = [],
     sourcePath?: string,
   ): Promise<boolean> {
-    const transaction = this.#transaction(
+    return this.#write(
       ["notes", "searchDocuments", "backupQueue", "settings"],
-      "readwrite",
-    );
-    const complete = transactionDone(transaction);
-    try {
-      const current = await requestResult<NoteMetadata | undefined>(
-        transaction.objectStore("notes").get(noteId),
-      );
-      if (!current) {
-        transaction.abort();
-        await complete.catch(() => undefined);
-        return false;
-      }
-      if (!current.deletedAt) {
-        transaction.abort();
-        await complete.catch(() => undefined);
+      async (transaction) => {
+        const current = await requestResult<NoteMetadata | undefined>(
+          transaction.objectStore("notes").get(noteId),
+        );
+        if (!current) return false;
+        if (!current.deletedAt) return true;
+        const { deletedAt: _deletedAt, ...rest } = current;
+        transaction.objectStore("notes").put({
+          ...rest,
+          ...(sourcePath !== undefined ? { sourcePath } : {}),
+          updatedAt,
+          revision: current.revision + 1,
+        });
+        const document = await requestResult<SearchDocument | undefined>(
+          transaction.objectStore("searchDocuments").get(noteId),
+        );
+        if (document) {
+          transaction.objectStore("searchDocuments").put({ ...document, updatedAt });
+        }
+        await queueOperations(transaction, [operation, ...attachmentOperations]);
+        await advanceVaultVersion(transaction);
         return true;
-      }
-      const { deletedAt: _deletedAt, ...rest } = current;
-      transaction.objectStore("notes").put({
-        ...rest,
-        ...(sourcePath !== undefined ? { sourcePath } : {}),
-        updatedAt,
-        revision: current.revision + 1,
-      });
-      const document = await requestResult<SearchDocument | undefined>(
-        transaction.objectStore("searchDocuments").get(noteId),
-      );
-      if (document) {
-        transaction.objectStore("searchDocuments").put({ ...document, updatedAt });
-      }
-      await queueOperation(transaction, operation);
-      for (const attachmentOperation of attachmentOperations) {
-        await queueOperation(transaction, attachmentOperation);
-      }
-      await advanceVaultVersion(transaction);
-      await complete;
-      return true;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
+      },
+    );
   }
 
-  async replaceVault(
+  replaceVault(
     notes: NoteMetadata[],
     noteContents: Array<{ markdown: string; noteId: string }>,
     attachments: AttachmentMetadata[],
@@ -700,7 +604,7 @@ export class VaultDatabase {
       githubBackup?: GithubBackupState;
     },
   ): Promise<void> {
-    const transaction = this.#transaction(
+    return this.#write(
       [
         "notes",
         "noteContents",
@@ -711,69 +615,56 @@ export class VaultDatabase {
         "backupQueue",
         "settings",
       ],
-      "readwrite",
-    );
-    const complete = transactionDone(transaction);
-    try {
-      const versionRecord = await requestResult<SettingRecord<number> | undefined>(
-        transaction.objectStore("settings").get(VAULT_VERSION_KEY),
-      );
-      const actualVersion = versionRecord?.value ?? 0;
-      if (expectedVersion !== undefined && actualVersion !== expectedVersion) {
-        transaction.abort();
-        await complete.catch(() => undefined);
-        throw new VaultConflictError("vault", expectedVersion, actualVersion);
-      }
+      async (transaction) => {
+        const versionRecord = await requestResult<SettingRecord<number> | undefined>(
+          transaction.objectStore("settings").get(VAULT_VERSION_KEY),
+        );
+        const actualVersion = versionRecord?.value ?? 0;
+        if (expectedVersion !== undefined && actualVersion !== expectedVersion) {
+          throw new VaultConflictError("vault", expectedVersion, actualVersion);
+        }
 
-      const oldContents = await requestResult<Array<{ noteId: string; markdown: string }>>(
-        transaction.objectStore("noteContents").getAll(),
-      );
-      const nextContents = new Map(noteContents.map((note) => [note.noteId, note.markdown]));
-      if (replacement?.clearHistory) transaction.objectStore("noteSnapshots").clear();
-      for (const note of replacement?.clearHistory ? [] : oldContents) {
-        if (nextContents.get(note.noteId) !== note.markdown)
-          await recordSnapshot(
-            transaction,
-            note.noteId,
-            note.markdown,
-            new Date().toISOString(),
-            true,
-          );
-      }
-      const stores = {
-        notes: transaction.objectStore("notes"),
-        noteContents: transaction.objectStore("noteContents"),
-        attachments: transaction.objectStore("attachments"),
-        documents: transaction.objectStore("searchDocuments"),
-        postings: transaction.objectStore("searchPostings"),
-        operations: transaction.objectStore("backupQueue"),
-      };
-      for (const store of Object.values(stores)) store.clear();
-      for (const note of notes) stores.notes.put(note);
-      for (const contents of noteContents) stores.noteContents.put(contents);
-      for (const attachment of attachments) stores.attachments.put(attachment);
-      for (const document of documents) stores.documents.put(document);
-      for (const posting of postings) stores.postings.put(posting);
-      for (const operation of operations) await queueOperation(transaction, operation);
-      if (replacement) {
-        const settings = transaction.objectStore("settings");
-        settings.put({ key: FILE_FOLDERS_KEY, value: replacement.folders });
-        if (replacement.generation)
-          settings.put({ key: "fileGeneration", value: replacement.generation });
-        if (replacement.githubBackup)
-          settings.put({ key: "githubBackup", value: replacement.githubBackup });
-      }
-      await advanceVaultVersion(transaction);
-      await complete;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // The transaction may already have completed or aborted.
-      }
-      await complete.catch(() => undefined);
-      throw error;
-    }
+        const oldContents = await requestResult<Array<{ noteId: string; markdown: string }>>(
+          transaction.objectStore("noteContents").getAll(),
+        );
+        const nextContents = new Map(noteContents.map((note) => [note.noteId, note.markdown]));
+        if (replacement?.clearHistory) transaction.objectStore("noteSnapshots").clear();
+        for (const note of replacement?.clearHistory ? [] : oldContents) {
+          if (nextContents.get(note.noteId) !== note.markdown)
+            await recordSnapshot(
+              transaction,
+              note.noteId,
+              note.markdown,
+              new Date().toISOString(),
+              true,
+            );
+        }
+        const stores = {
+          notes: transaction.objectStore("notes"),
+          noteContents: transaction.objectStore("noteContents"),
+          attachments: transaction.objectStore("attachments"),
+          documents: transaction.objectStore("searchDocuments"),
+          postings: transaction.objectStore("searchPostings"),
+          operations: transaction.objectStore("backupQueue"),
+        };
+        for (const store of Object.values(stores)) store.clear();
+        for (const note of notes) stores.notes.put(note);
+        for (const contents of noteContents) stores.noteContents.put(contents);
+        for (const attachment of attachments) stores.attachments.put(attachment);
+        for (const document of documents) stores.documents.put(document);
+        for (const posting of postings) stores.postings.put(posting);
+        await queueOperations(transaction, operations);
+        if (replacement) {
+          const settings = transaction.objectStore("settings");
+          settings.put({ key: FILE_FOLDERS_KEY, value: replacement.folders });
+          if (replacement.generation)
+            settings.put({ key: "fileGeneration", value: replacement.generation });
+          if (replacement.githubBackup)
+            settings.put({ key: "githubBackup", value: replacement.githubBackup });
+        }
+        await advanceVaultVersion(transaction);
+      },
+    );
   }
 
   async #get<T>(storeName: StoreName, key: IDBValidKey): Promise<T | undefined> {
@@ -798,19 +689,19 @@ export class VaultDatabase {
     return record?.value;
   }
 
-  async #deleteSetting(key: string): Promise<void> {
-    const transaction = this.#transaction("settings", "readwrite");
-    transaction.objectStore("settings").delete(key);
-    if (key !== VAULT_VERSION_KEY) await advanceVaultVersion(transaction);
-    await transactionDone(transaction);
+  #deleteSetting(key: string): Promise<void> {
+    return this.#write("settings", async (transaction) => {
+      transaction.objectStore("settings").delete(key);
+      if (key !== VAULT_VERSION_KEY) await advanceVaultVersion(transaction);
+    });
   }
 
-  async #putSetting<T>(key: string, value: T): Promise<void> {
-    const transaction = this.#transaction(["settings", "backupQueue"], "readwrite");
-    transaction.objectStore("settings").put({ key, value } satisfies SettingRecord<T>);
-    if (key === FILE_FOLDERS_KEY) await queueMetadata(transaction);
-    if (key !== VAULT_VERSION_KEY) await advanceVaultVersion(transaction);
-    await transactionDone(transaction);
+  #putSetting<T>(key: string, value: T): Promise<void> {
+    return this.#write(["settings", "backupQueue"], async (transaction) => {
+      transaction.objectStore("settings").put({ key, value } satisfies SettingRecord<T>);
+      if (key === FILE_FOLDERS_KEY) await queueMetadata(transaction);
+      if (key !== VAULT_VERSION_KEY) await advanceVaultVersion(transaction);
+    });
   }
 }
 
@@ -824,29 +715,36 @@ export function orderedBackupOperations(operations: BackupOperation[]): BackupOp
   });
 }
 
-async function queueOperation(
+async function queueOperations(
   transaction: IDBTransaction,
-  operation: BackupOperation,
+  operations: BackupOperation[],
 ): Promise<void> {
+  if (operations.length === 0) return;
   const settings = transaction.objectStore("settings");
   const record = await requestResult<SettingRecord<number> | undefined>(
     settings.get("backupSequence"),
   );
-  const sequence = Math.max(record?.value ?? 0, operation.sequence ?? 0) + 1;
+  let sequence = record?.value ?? 0;
+  const queue = transaction.objectStore("backupQueue");
+  for (const operation of operations) {
+    sequence = Math.max(sequence, operation.sequence ?? 0) + 1;
+    queue.put({ ...operation, sequence });
+  }
   settings.put({ key: "backupSequence", value: sequence });
-  transaction.objectStore("backupQueue").put({ ...operation, sequence });
 }
 
 async function queueMetadata(transaction: IDBTransaction): Promise<void> {
-  await queueOperation(transaction, {
-    id: crypto.randomUUID(),
-    kind: "metadata:upsert",
-    entityId: "vault",
-    noteId: "vault",
-    path: ".onyx.json",
-    revision: 1,
-    createdAt: new Date().toISOString(),
-  });
+  await queueOperations(transaction, [
+    {
+      id: crypto.randomUUID(),
+      kind: "metadata:upsert",
+      entityId: "vault",
+      noteId: "vault",
+      path: ".onyx.json",
+      revision: 1,
+      createdAt: new Date().toISOString(),
+    },
+  ]);
 }
 
 async function advanceVaultVersion(transaction: IDBTransaction): Promise<void> {
@@ -883,9 +781,9 @@ export function diffSearchPostings(
 
 export function createSearchPostings(document: SearchDocument): SearchPosting[] {
   const terms = new Map<string, SearchPosting>();
-  addTerms(terms, document, tokenize(document.title), "titleMatches");
-  addTerms(terms, document, tokenize(document.body), "bodyMatches");
-  addTerms(terms, document, document.tags.flatMap(tokenize), "tagMatches");
+  addTerms(terms, document, tokenizeSearchTerms(document.title), "titleMatches");
+  addTerms(terms, document, tokenizeSearchTerms(document.body), "bodyMatches");
+  addTerms(terms, document, document.tags.flatMap(tokenizeSearchTerms), "tagMatches");
   return [...terms.values()];
 }
 
@@ -908,7 +806,7 @@ function addTerms(
   }
 }
 
-function tokenize(value: string): string[] {
+export function tokenizeSearchTerms(value: string): string[] {
   return value.match(/[\p{L}\p{M}\p{N}]+(?:['’_-][\p{L}\p{M}\p{N}]+)*/gu) ?? [];
 }
 
