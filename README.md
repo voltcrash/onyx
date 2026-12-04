@@ -251,7 +251,8 @@ them.
 ## Continuous integration
 
 [GitHub Actions](https://github.com/voltcrash/onyx/actions/workflows/ci.yml) runs on pull requests
-and pushes to `main`, and can also be started manually. Validation runs across four Ubuntu jobs:
+and pushes to `main`, and can also be started manually. Validation runs across four Ubuntu job
+definitions (six job instances once the three Chromium shards expand):
 
 | Job                               | Validation                                                                                                                               |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
