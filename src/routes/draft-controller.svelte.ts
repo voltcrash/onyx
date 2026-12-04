@@ -1,3 +1,4 @@
+import { errorMessage } from "#lib/errors.ts";
 import type { SaveState } from "#lib/components/app-types.ts";
 import { titleFromMarkdown } from "#lib/markdown-utils.ts";
 import { normalizeFileName, noteFilePath } from "#lib/paths.ts";
@@ -61,10 +62,7 @@ export function createDraftController(
       } catch (error) {
         requested = false;
         if (vault === host.vault() && id === host.noteId())
-          fail(
-            error instanceof Error ? error.message : "Autosave failed.",
-            error instanceof VaultConflictError,
-          );
+          fail(errorMessage(error, "Autosave failed."), error instanceof VaultConflictError);
         return false;
       }
       if (vault !== host.vault()) return false;

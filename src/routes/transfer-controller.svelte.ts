@@ -1,3 +1,4 @@
+import { errorMessage } from "#lib/errors.ts";
 import type { TransferState } from "#lib/components/app-types.ts";
 import type { CopyableNoteFormat, NoteFormat } from "#lib/components/note-formats.ts";
 import {
@@ -130,8 +131,7 @@ export function createTransferController(host: ControllerHost) {
     try {
       await write();
     } catch (error) {
-      transferMessage =
-        error instanceof Error ? error.message : "The clipboard could not be written.";
+      transferMessage = errorMessage(error, "The clipboard could not be written.");
     }
   }
 

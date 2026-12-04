@@ -530,8 +530,7 @@ export function createPageController() {
         if (vault && vaultPhase === "ready")
           observedVaultVersion = await vault.getVersion().catch(() => observedVaultVersion);
       } catch (error) {
-        storageError =
-          error instanceof Error ? error.message : "The operation could not be completed.";
+        storageError = errorMessage(error, "The operation could not be completed.");
         if (propagate) throw error;
       } finally {
         workspaceOperation = undefined;
@@ -1223,7 +1222,7 @@ export function createPageController() {
       vault = undefined;
       await failed?.close();
       vaultPhase = "failed";
-      storageError = error instanceof Error ? error.message : "Your notes could not be opened.";
+      storageError = errorMessage(error, "Your notes could not be opened.");
       draft.status = "error";
     }
   }
@@ -1237,7 +1236,7 @@ export function createPageController() {
       activeVaultId = id;
       await reopenVault();
     } catch (error) {
-      storageError = error instanceof Error ? error.message : "The vault could not be selected.";
+      storageError = errorMessage(error, "The vault could not be selected.");
     }
   }
 
@@ -1253,7 +1252,7 @@ export function createPageController() {
       activeVaultId = descriptor.id;
       await reopenVault();
     } catch (error) {
-      storageError = error instanceof Error ? error.message : "The vault could not be created.";
+      storageError = errorMessage(error, "The vault could not be created.");
     }
   }
 
@@ -1277,7 +1276,7 @@ export function createPageController() {
       );
       vaults = registry.vaults;
     } catch (error) {
-      storageError = error instanceof Error ? error.message : "The vault name could not be saved.";
+      storageError = errorMessage(error, "The vault name could not be saved.");
       throw error;
     }
   }
@@ -1977,7 +1976,7 @@ export function createPageController() {
       pendingBackupCount = await currentVault.countPendingBackupOperations();
       storageError = "";
     } catch (error) {
-      storageError = error instanceof Error ? error.message : "The file could not be attached.";
+      storageError = errorMessage(error, "The file could not be attached.");
       if (currentVault === vault && !disposed) await refreshFileTree().catch(() => undefined);
     } finally {
       if (!adopted) for (const url of urls) URL.revokeObjectURL(url.url);
@@ -2039,8 +2038,7 @@ export function createPageController() {
       storageError = "";
       return true;
     } catch (error) {
-      storageError =
-        error instanceof Error ? error.message : "The attachments folder could not be renamed.";
+      storageError = errorMessage(error, "The attachments folder could not be renamed.");
       return false;
     }
   }
@@ -2153,8 +2151,7 @@ export function createPageController() {
       searchState = {
         status: "failed",
         query,
-        message:
-          error instanceof Error ? error.message : "Search is unavailable. Try another query.",
+        message: errorMessage(error, "Search is unavailable. Try another query."),
       };
       settledSearchSequence = sequence;
     }

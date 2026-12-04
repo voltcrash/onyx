@@ -103,7 +103,7 @@ export function createGithubController(host: ControllerHost) {
       pending.resolve(passphrase);
     } catch (error) {
       restoreState = "error";
-      restoreMessage = error instanceof Error ? error.message : "The backup could not be unlocked.";
+      restoreMessage = errorMessage(error, "The backup could not be unlocked.");
     }
   }
 
@@ -183,7 +183,7 @@ export function createGithubController(host: ControllerHost) {
     } catch (error) {
       if (host.disposed || request !== host.authenticationRequest) return;
       githubState = "error";
-      githubMessage = error instanceof Error ? error.message : "GitHub authentication failed.";
+      githubMessage = errorMessage(error, "GitHub authentication failed.");
     }
   }
 
@@ -197,7 +197,7 @@ export function createGithubController(host: ControllerHost) {
       githubMessage = "";
     } catch (error) {
       githubState = "error";
-      githubMessage = error instanceof Error ? error.message : "GitHub could not be disconnected.";
+      githubMessage = errorMessage(error, "GitHub could not be disconnected.");
     }
   }
 
@@ -209,8 +209,7 @@ export function createGithubController(host: ControllerHost) {
       await (await host.loadGithubModule()).connectGithub();
     } catch (error) {
       githubState = "error";
-      githubMessage =
-        error instanceof Error ? error.message : "GitHub sign-in could not be started.";
+      githubMessage = errorMessage(error, "GitHub sign-in could not be started.");
     }
   }
 
@@ -314,7 +313,7 @@ export function createGithubController(host: ControllerHost) {
         backupMessage =
           github && error instanceof github.GithubBackupConflictError
             ? "Automatic backup paused because GitHub has a newer backup. Back up now to review the changes and choose how to continue."
-            : `Automatic backup paused: ${error instanceof Error ? error.message : "the GitHub backup failed."} Back up now to try again.`;
+            : `Automatic backup paused: ${errorMessage(error, "the GitHub backup failed.")} Back up now to try again.`;
         return;
       }
       if (github && error instanceof github.GithubBackupConflictError) {
@@ -536,8 +535,7 @@ export function createGithubController(host: ControllerHost) {
       if (host.disposed || sequence !== restoreSequence || opened !== host.vault) return;
       restoreCommits = [];
       restoreState = "error";
-      restoreMessage =
-        error instanceof Error ? error.message : "GitHub backups could not be loaded.";
+      restoreMessage = errorMessage(error, "GitHub backups could not be loaded.");
     }
   }
 
