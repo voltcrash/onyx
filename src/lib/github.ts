@@ -279,6 +279,10 @@ async function backupVaultToGithubUnlocked(
       `${repositoryPath}/git/ref/heads/${branchPath}`,
     );
     parentSha = reference.object.sha;
+  } catch (error) {
+    if (!(error instanceof GithubRequestError) || error.status !== 404) throw error;
+  }
+  if (parentSha) {
     const parent = await githubRequest<GithubCommitResponse>(
       `${repositoryPath}/git/commits/${parentSha}`,
     );
@@ -292,8 +296,6 @@ async function backupVaultToGithubUnlocked(
         .filter((entry) => entry.type === "blob")
         .map((entry) => [entry.path, entry.sha]),
     );
-  } catch (error) {
-    if (!(error instanceof GithubRequestError) || error.status !== 404) throw error;
   }
 
   const prefix = backupState.directory.replace(/^\/+|\/+$/g, "");
@@ -1079,12 +1081,27 @@ async function downloadGithubBlob(repositoryPath: `/repos/${string}`, sha: strin
   return new Blob([bytes]);
 }
 
+function hasValidManifestPath(entry: unknown, pattern: RegExp): boolean {
+  return (
+    typeof entry === "object" &&
+    entry !== null &&
+    typeof (entry as { path?: unknown }).path === "string" &&
+    pattern.test((entry as { path: string }).path)
+  );
+}
+
 async function parseBackupManifest(blob: Blob): Promise<VaultBackupManifest> {
   const manifest = JSON.parse(await blob.text()) as Partial<VaultBackupManifest>;
   if (
+    !manifest ||
+    typeof manifest !== "object" ||
     manifest.version !== 1 ||
     !Array.isArray(manifest.notes) ||
-    !Array.isArray(manifest.attachments)
+    !Array.isArray(manifest.attachments) ||
+    !manifest.notes.every((note) => hasValidManifestPath(note, /^notes\/[^/]+\.md$/)) ||
+    !manifest.attachments.every((attachment) =>
+      hasValidManifestPath(attachment, /^attachments\/[^/]+\/[^/]+$/),
+    )
   ) {
     throw new Error("The selected commit has an invalid Onyx backup manifest");
   }
