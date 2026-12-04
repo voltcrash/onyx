@@ -61,8 +61,7 @@ function compareCandidates<T extends LinkableNote>(
   return (
     Number(right.folder === folder) - Number(left.folder === folder) ||
     left.path.length - right.path.length ||
-    left.path.localeCompare(right.path) ||
-    left.filePath.localeCompare(right.filePath)
+    left.path.localeCompare(right.path)
   );
 }
 
