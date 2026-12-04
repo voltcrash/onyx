@@ -842,6 +842,7 @@ export class Vault {
         .map((note) => ({ ...note }));
       const previousPath = noteFilePath(note);
       const paths = new Map<string, string>();
+      const movedAttachmentIds = new Set<string>();
       for (const attachment of tree.attachments) {
         const path = attachment.sourcePath;
         if (
@@ -849,16 +850,18 @@ export class Vault {
           path &&
           isPathWithin(path, parentPath(previousPath)) &&
           !isPathWithin(path, pinnedFolder)
-        )
-          paths.set(path, movePath(path, parentPath(previousPath), parentPath(nextPath)));
+        ) {
+          const next = movePath(path, parentPath(previousPath), parentPath(nextPath));
+          if (next !== path) {
+            paths.set(path, next);
+            attachment.sourcePath = next;
+            movedAttachmentIds.add(attachment.id);
+          }
+        }
       }
       note.sourcePath = nextPath;
       paths.set(previousPath, nextPath);
-      for (const attachment of tree.attachments) {
-        if (attachment.sourcePath && paths.has(attachment.sourcePath))
-          attachment.sourcePath = paths.get(attachment.sourcePath);
-      }
-      assertUniqueAttachmentPaths(tree.attachments);
+      assertMovedAttachmentPaths(tree.attachments, movedAttachmentIds);
       const nextNotes = tree.notes.filter((candidate) => !candidate.deletedAt);
       const resolvePrevious = createWikiLinkResolver(previousNotes);
       const resolveNext = createWikiLinkResolver(nextNotes);
@@ -922,6 +925,7 @@ export class Vault {
           folder.updatedAt = new Date().toISOString();
         }
       const movedAttachments = new Map<string, string>();
+      const movedAttachmentIds = new Set<string>();
       for (const attachment of tree.attachments) {
         const path = attachment.sourcePath;
         if (
@@ -930,11 +934,14 @@ export class Vault {
           (moveAttachments || !isPathWithin(path, pinnedFolder))
         ) {
           const next = movePath(path, from, to);
-          movedAttachments.set(path, next);
-          attachment.sourcePath = next;
+          if (next !== path) {
+            movedAttachments.set(path, next);
+            attachment.sourcePath = next;
+            movedAttachmentIds.add(attachment.id);
+          }
         }
       }
-      assertUniqueAttachmentPaths(tree.attachments);
+      assertMovedAttachmentPaths(tree.attachments, movedAttachmentIds);
       const resolvePrevious = createWikiLinkResolver(previousNotes);
       const resolveNext = createWikiLinkResolver(nextNotes);
       for (const note of tree.notes) {
@@ -1269,43 +1276,50 @@ export class Vault {
     configuration?: GithubBackupState;
   }> {
     return this.#withLock(async (context) => {
-      const [manifest, { operations, noteContents }, configuration] = await Promise.all([
-        this.createBackupManifest({ context }),
-        this.#database.getBackupSnapshotRecords(),
-        this.#database.getGithubBackupState(),
-      ]);
-      const changes = new Map<string, { path: string; contents: Blob | null }>();
-      const activePaths = new Set([
-        ...manifest.notes.map((note) => note.path),
-        ...manifest.attachments.map((attachment) => attachment.path),
-      ]);
-      for (const operation of operations) {
-        if (operation.kind !== "metadata:upsert" && !activePaths.has(operation.path)) {
-          changes.set(operation.path, { path: operation.path, contents: null });
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const [manifest, { operations, noteContents, version }, configuration] = await Promise.all([
+          this.createBackupManifest({ context }),
+          this.#database.getBackupSnapshotRecords(),
+          this.#database.getGithubBackupState(),
+        ]);
+        const changes = new Map<string, { path: string; contents: Blob | null }>();
+        const activePaths = new Set([
+          ...manifest.notes.map((note) => note.path),
+          ...manifest.attachments.map((attachment) => attachment.path),
+        ]);
+        for (const operation of operations) {
+          if (operation.kind !== "metadata:upsert" && !activePaths.has(operation.path)) {
+            changes.set(operation.path, { path: operation.path, contents: null });
+          }
+        }
+        for (const note of manifest.notes) {
+          const markdown =
+            noteContents.get(note.id) ?? (await this.#readNoteMarkdown(note.id, note.path));
+          changes.set(note.path, {
+            path: note.path,
+            contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
+          });
+        }
+        for (const attachment of manifest.attachments) {
+          changes.set(attachment.path, {
+            path: attachment.path,
+            contents: new Blob([
+              await (await this.#filesystem.read(attachment.path)).arrayBuffer(),
+            ]),
+          });
+        }
+        if (version === (await this.#database.getVaultVersion())) {
+          return {
+            snapshot: {
+              changes: [...changes.values()],
+              operationIds: operations.map((operation) => operation.id),
+            },
+            manifest,
+            configuration,
+          };
         }
       }
-      for (const note of manifest.notes) {
-        const markdown =
-          noteContents.get(note.id) ?? (await this.#readNoteMarkdown(note.id, note.path));
-        changes.set(note.path, {
-          path: note.path,
-          contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
-        });
-      }
-      for (const attachment of manifest.attachments) {
-        changes.set(attachment.path, {
-          path: attachment.path,
-          contents: new Blob([await (await this.#filesystem.read(attachment.path)).arrayBuffer()]),
-        });
-      }
-      return {
-        snapshot: {
-          changes: [...changes.values()],
-          operationIds: operations.map((operation) => operation.id),
-        },
-        manifest,
-        configuration,
-      };
+      throw new VaultConflictError("vault", 0, 1);
     });
   }
 
@@ -1421,48 +1435,6 @@ export class Vault {
 
   countPendingBackupOperations(): Promise<number> {
     return this.#withLock(() => this.#database.countBackupOperations());
-  }
-
-  async createBackupSnapshot(options: VaultOperationOptions = {}): Promise<VaultBackupSnapshot> {
-    return this.#withLock(async () => {
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const { operations, noteContents, version } =
-          await this.#database.getBackupSnapshotRecords();
-        const latestByPath = new Map<string, BackupOperation>();
-        for (const operation of operations) {
-          if (operation.kind !== "metadata:upsert") latestByPath.set(operation.path, operation);
-        }
-
-        const changes = await Promise.all(
-          [...latestByPath.values()].map(async (operation) => {
-            if (operation.kind.endsWith(":delete")) {
-              return { contents: null, path: operation.path };
-            }
-            if (operation.kind === "note:upsert") {
-              const markdown = noteContents.get(operation.noteId);
-              if (markdown !== undefined) {
-                return {
-                  contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
-                  path: operation.path,
-                };
-              }
-            }
-            return { contents: await this.#filesystem.read(operation.path), path: operation.path };
-          }),
-        );
-        if (version === (await this.#database.getVaultVersion())) {
-          return { changes, operationIds: operations.map((operation) => operation.id) };
-        }
-      }
-      throw new VaultConflictError("vault", 0, 1);
-    }, options.context);
-  }
-
-  acknowledgeBackupOperations(ids: string[], options: VaultOperationOptions = {}): Promise<void> {
-    return this.#withLock(async () => {
-      await this.#database.removeBackupOperations(ids);
-      this.#publish({ kind: "backup" });
-    }, options.context);
   }
 
   async createBackupManifest(options: VaultOperationOptions = {}): Promise<VaultBackupManifest> {
@@ -1924,13 +1896,21 @@ function backupOperation(
   return { id: crypto.randomUUID(), kind, entityId, noteId, path, revision, createdAt };
 }
 
-function assertUniqueAttachmentPaths(attachments: AttachmentMetadata[]): void {
-  const seen = new Set<string>();
+function assertMovedAttachmentPaths(
+  attachments: AttachmentMetadata[],
+  movedIds: Set<string>,
+): void {
+  if (movedIds.size === 0) return;
+  const occupied = new Set<string>();
   for (const attachment of attachments) {
-    if (!attachment.sourcePath) continue;
+    if (!attachment.sourcePath || movedIds.has(attachment.id)) continue;
+    occupied.add(attachment.sourcePath.toLocaleLowerCase());
+  }
+  for (const attachment of attachments) {
+    if (!attachment.sourcePath || !movedIds.has(attachment.id)) continue;
     const normalized = attachment.sourcePath.toLocaleLowerCase();
-    if (seen.has(normalized)) throw new Error("An attachment already uses that path");
-    seen.add(normalized);
+    if (occupied.has(normalized)) throw new Error("An attachment already uses that path");
+    occupied.add(normalized);
   }
 }
 

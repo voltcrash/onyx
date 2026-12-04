@@ -444,15 +444,6 @@ export class VaultDatabase {
     return count;
   }
 
-  async removeBackupOperations(ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
-    await this.#write(["backupQueue", "settings"], async (transaction) => {
-      const store = transaction.objectStore("backupQueue");
-      for (const id of ids) store.delete(id);
-      await advanceVaultVersion(transaction);
-    });
-  }
-
   async deleteAttachments(
     attachmentIds: string[],
     operations: BackupOperation[],
