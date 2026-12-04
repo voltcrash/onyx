@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectMarkdown } from "./helpers.ts";
+import { expectMarkdown, installServiceWorker } from "./helpers.ts";
 
 test("opens and saves notes while the preview worker is still loading", async ({ page }) => {
   await page.addInitScript(() => {
@@ -55,17 +55,7 @@ for (const updateWaiting of [false, true]) {
     async ({ page, context }) => {
       await page.goto("/");
       await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-      await page.evaluate(async () => {
-        await navigator.serviceWorker.register("/service-worker.js", { type: "module" });
-        await navigator.serviceWorker.ready;
-        if (!navigator.serviceWorker.controller) {
-          await new Promise<void>((resolve) =>
-            navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), {
-              once: true,
-            }),
-          );
-        }
-      });
+      await installServiceWorker(page);
       if (updateWaiting) {
         await page.evaluate(() =>
           navigator.serviceWorker
@@ -93,19 +83,6 @@ for (const updateWaiting of [false, true]) {
       expect(requests).toBe(updateWaiting ? 1 : 0);
     },
   );
-}
-
-async function installServiceWorker(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.register("/service-worker.js", { type: "module" });
-    await navigator.serviceWorker.ready;
-    if (navigator.serviceWorker.controller) return;
-    await new Promise<void>((resolve) =>
-      navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), {
-        once: true,
-      }),
-    );
-  });
 }
 
 const startupMarker = (page: Page) =>

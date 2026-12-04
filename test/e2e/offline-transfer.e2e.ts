@@ -1,5 +1,5 @@
 import { expect, test as base, type Page } from "@playwright/test";
-import { expectMarkdown } from "./helpers";
+import { expectMarkdown, installServiceWorker } from "./helpers";
 
 // WebKit needs a persistent profile for OPFS. An empty path creates a fresh temporary profile.
 const test = base.extend<{ vaultPage: Page }>({
@@ -28,7 +28,7 @@ test("saves a note, edits it offline and restores the exported ZIP in a new vaul
   await editor.fill(initial);
   await editor.press("ControlOrMeta+s");
   await expect(saved).toBeVisible();
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await installServiceWorker(page);
 
   await page.context().setOffline(true);
   await page.reload();

@@ -59,3 +59,16 @@ export async function releaseVaultWrite(page: Page): Promise<void> {
     (window as typeof window & { onyxReleaseWrite?: () => void }).onyxReleaseWrite?.(),
   );
 }
+
+export async function installServiceWorker(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register("/service-worker.js", { type: "module" });
+    await navigator.serviceWorker.ready;
+    if (navigator.serviceWorker.controller) return;
+    await new Promise<void>((resolve) =>
+      navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), {
+        once: true,
+      }),
+    );
+  });
+}
