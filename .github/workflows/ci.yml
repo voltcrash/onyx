@@ -37,10 +37,10 @@ jobs:
       - name: Unit tests
         run: vp test
 
-  e2e:
-    name: Production build and browser tests
+  build:
+    name: Production build and deploy check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,17 +53,125 @@ jobs:
           cache: true
           run-install: |
             args: ['--frozen-lockfile']
-      - name: Install Playwright browsers and system dependencies
-        run: vp exec playwright install --with-deps chromium firefox webkit
-      - name: Build and run browser tests
-        run: vp run test:e2e
+      - name: Build production Worker and assets
+        run: vp run build
       - name: Validate Worker deployment bundle
         run: vp run deploy:check
+      - name: Upload production build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloudflare-build
+          path: |
+            .svelte-kit/cloudflare
+            .svelte-kit/cloudflare-tmp
+            .svelte-kit/output/server
+          include-hidden-files: true
+          retention-days: 1
+
+  e2e-chromium:
+    name: Browser tests (Chromium ${{ matrix.shard }}/3)
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Vite+ and install dependencies
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: |
+            args: ['--frozen-lockfile']
+      - name: Download production build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cloudflare-build
+          path: .svelte-kit
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright.outputs.version }}
+      - name: Install Playwright Chromium
+        run: |
+          if [[ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]]; then
+            vp exec playwright install-deps chromium
+          else
+            vp exec playwright install --with-deps chromium
+          fi
+      - name: Run Chromium browser tests
+        env:
+          ONYX_E2E_SKIP_BUILD: "1"
+        run: vp exec playwright test --project=chromium --shard=${{ matrix.shard }}/3
       - name: Upload browser failure evidence
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-failures
+          name: playwright-failures-chromium-${{ matrix.shard }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e-cross-browser:
+    name: Browser tests (Firefox & WebKit)
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Vite+ and install dependencies
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: |
+            args: ['--frozen-lockfile']
+      - name: Download production build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cloudflare-build
+          path: .svelte-kit
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright Firefox & WebKit
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-cross-browser-${{ steps.playwright.outputs.version }}
+      - name: Install Playwright Firefox & WebKit
+        run: |
+          if [[ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]]; then
+            vp exec playwright install-deps firefox webkit
+          else
+            vp exec playwright install --with-deps firefox webkit
+          fi
+      - name: Run Firefox & WebKit browser tests
+        env:
+          ONYX_E2E_SKIP_BUILD: "1"
+        run: vp exec playwright test --project=firefox --project=webkit
+      - name: Upload browser failure evidence
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-failures-cross-browser
           path: |
             test-results/
             playwright-report/
