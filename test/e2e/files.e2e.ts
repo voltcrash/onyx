@@ -3,7 +3,8 @@ import { expectMarkdown } from "./helpers.ts";
 
 test("creates, moves, and manages folders and files", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
+  const editor = page.getByRole("textbox", { name: "Markdown editor" });
+  await expect(editor).toBeEnabled();
 
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   const folderName = page.getByRole("textbox", { name: "Folder name" });
@@ -11,6 +12,7 @@ test("creates, moves, and manages folders and files", async ({ page }) => {
   await folderName.press("Enter");
   const folder = page.getByRole("button", { name: "Plans", exact: true });
   await expect(folder).toBeVisible();
+  await expect(editor).toBeEnabled();
 
   await folder.click({ button: "right" });
   const folderMenu = page.getByRole("menu", { name: "File actions" });
@@ -21,6 +23,7 @@ test("creates, moves, and manages folders and files", async ({ page }) => {
   await fileName.press("Enter");
   const file = page.locator(".note-list").getByRole("button", { name: "Today", exact: true });
   await expect(file).toBeVisible();
+  await expect(editor).toBeEnabled();
 
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   const archiveName = page.getByRole("textbox", { name: "Folder name" });
@@ -28,6 +31,7 @@ test("creates, moves, and manages folders and files", async ({ page }) => {
   await archiveName.press("Enter");
   const archive = page.getByRole("button", { name: "Archive", exact: true });
   await expect(archive).toBeVisible();
+  await expect(editor).toBeEnabled();
   expect(
     await page.locator("[data-folder-path]").evaluateAll((rows) =>
       rows
@@ -39,10 +43,13 @@ test("creates, moves, and manages folders and files", async ({ page }) => {
 
   await file.dragTo(archive);
   await expect(file).toHaveAttribute("data-file-path", "Archive/Today.md");
+  await expect(editor).toBeEnabled();
   await file.dragTo(folder);
   await expect(file).toHaveAttribute("data-file-path", "Plans/Today.md");
+  await expect(editor).toBeEnabled();
   await folder.dragTo(archive);
   await expect(file).toHaveAttribute("data-file-path", "Archive/Plans/Today.md");
+  await expect(editor).toBeEnabled();
 
   await file.click({ button: "right" });
   const fileMenu = page.getByRole("menu", { name: "File actions" });
