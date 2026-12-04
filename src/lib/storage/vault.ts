@@ -192,7 +192,7 @@ export class Vault {
   }
 
   getVersion(): Promise<number> {
-    return this.#withLock(() => this.#getVaultVersion());
+    return this.#withLock(() => this.#database.getVaultVersion());
   }
 
   async verifyNoteFiles(): Promise<void> {
@@ -735,7 +735,7 @@ export class Vault {
     }) => void,
   ): Promise<void> {
     await this.#withLock(async () => {
-      const version = await this.#getVaultVersion();
+      const version = await this.#database.getVaultVersion();
       const metadata = await this.#database.getNotes();
       const notes = await Promise.all(
         metadata.map(async (note) => ({
@@ -978,7 +978,7 @@ export class Vault {
         this.#database.getNotes(),
         this.#database.getAttachments(),
         this.#database.getBackupOperations(),
-        this.#getVaultVersion(),
+        this.#database.getVaultVersion(),
       ]);
       const existingNoteContents = await Promise.all(
         existingNotes.map(async (note) => ({
@@ -1271,7 +1271,7 @@ export class Vault {
     return this.#withLock(async (context) => {
       const [manifest, { operations, noteContents }, configuration] = await Promise.all([
         this.createBackupManifest({ context }),
-        this.#getBackupSnapshotRecords(),
+        this.#database.getBackupSnapshotRecords(),
         this.#database.getGithubBackupState(),
       ]);
       const changes = new Map<string, { path: string; contents: Blob | null }>();
@@ -1375,7 +1375,7 @@ export class Vault {
 
   async clear(expectedVersion?: number): Promise<void> {
     await this.#withLock(async () => {
-      const actualVersion = await this.#getVaultVersion();
+      const actualVersion = await this.#database.getVaultVersion();
       if (expectedVersion !== undefined && expectedVersion !== actualVersion)
         throw new VaultConflictError("vault", expectedVersion, actualVersion);
       const now = new Date().toISOString();
@@ -1426,7 +1426,8 @@ export class Vault {
   async createBackupSnapshot(options: VaultOperationOptions = {}): Promise<VaultBackupSnapshot> {
     return this.#withLock(async () => {
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const { operations, noteContents, version } = await this.#getBackupSnapshotRecords();
+        const { operations, noteContents, version } =
+          await this.#database.getBackupSnapshotRecords();
         const latestByPath = new Map<string, BackupOperation>();
         for (const operation of operations) {
           if (operation.kind !== "metadata:upsert") latestByPath.set(operation.path, operation);
@@ -1449,7 +1450,7 @@ export class Vault {
             return { contents: await this.#filesystem.read(operation.path), path: operation.path };
           }),
         );
-        if (version === (await this.#getVaultVersion())) {
+        if (version === (await this.#database.getVaultVersion())) {
           return { changes, operationIds: operations.map((operation) => operation.id) };
         }
       }
@@ -1580,7 +1581,7 @@ export class Vault {
       const operations = (options.pendingPaths ?? [])
         .map((path) => restoreOperation(path, acceptedPaths.has(path), options.restoredAt))
         .filter((operation): operation is BackupOperation => operation !== undefined);
-      const version = await this.#getVaultVersion();
+      const version = await this.#database.getVaultVersion();
       if (options.expectedVersion !== undefined && options.expectedVersion !== version)
         throw new VaultConflictError("vault", options.expectedVersion, version);
 
@@ -1603,51 +1604,6 @@ export class Vault {
       this.#publish({ kind: "vault" });
       return { attachmentCount: attachments.length, noteCount: notes.length };
     }, options.context);
-  }
-
-  async #getVaultVersion(): Promise<number> {
-    const database = this.#database as unknown as {
-      getVaultVersion?: () => Promise<number>;
-    };
-    return typeof database.getVaultVersion === "function"
-      ? database.getVaultVersion.call(this.#database)
-      : 0;
-  }
-
-  async #getBackupSnapshotRecords(): Promise<{
-    operations: BackupOperation[];
-    noteContents: Map<string, string>;
-    version: number;
-  }> {
-    const database = this.#database as unknown as {
-      getBackupSnapshotRecords?: () => Promise<{
-        operations: BackupOperation[];
-        noteContents: Map<string, string>;
-        version: number;
-      }>;
-    };
-    if (typeof database.getBackupSnapshotRecords === "function") {
-      return database.getBackupSnapshotRecords.call(this.#database);
-    }
-
-    const operations = await this.#database.getBackupOperations();
-    const noteIds = [
-      ...new Set(
-        operations
-          .filter((operation) => operation.kind === "note:upsert")
-          .map((operation) => operation.noteId),
-      ),
-    ];
-    const noteContents = new Map(
-      (
-        await Promise.all(
-          noteIds.map(
-            async (noteId) => [noteId, await this.#database.getNoteMarkdown(noteId)] as const,
-          ),
-        )
-      ).filter((entry): entry is readonly [string, string] => entry[1] !== undefined),
-    );
-    return { operations, noteContents, version: await this.#getVaultVersion() };
   }
 
   async #withLock<T>(

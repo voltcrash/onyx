@@ -124,13 +124,21 @@ async function encryptedFixture() {
     updatedAt: "",
     lastCommitSha: baseSha,
   };
-  const restoreBackup = vi.fn();
+  let configuration: GithubBackupState = state;
+  const restoreBackup = vi.fn(async (_files, options) => {
+    if (options?.githubBackup) configuration = options.githubBackup;
+  });
   const vault = {
     runBackupExclusive: <T>(task: () => Promise<T>) => task(),
     getVersion: async () => 1,
     restoreBackup,
-    createBackupManifest: async () => ({ version: 1, notes: [], attachments: [] }),
-    createBackupSnapshot: async () => ({ changes: [], operationIds: [] }),
+    captureGithubBackup: async () => ({
+      configuration,
+      manifest: { version: 1, notes: [], attachments: [] },
+      snapshot: { changes: [], operationIds: [] },
+    }),
+    recordPendingGithubCommit: vi.fn().mockResolvedValue(undefined),
+    completeGithubBackup: vi.fn(async (nextState) => nextState),
   } as unknown as Vault;
   return { vault, state, remoteSha, restoreBackup, requests, manifests };
 }

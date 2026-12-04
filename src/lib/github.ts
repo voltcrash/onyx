@@ -242,9 +242,7 @@ export function backupVaultToGithub(
   backupState: GithubBackupState,
   options: GithubBackupOptions = {},
 ): Promise<GithubBackupResult> {
-  return typeof vault.runBackupExclusive === "function"
-    ? vault.runBackupExclusive(() => backupVaultToGithubUnlocked(vault, backupState, options))
-    : backupVaultToGithubUnlocked(vault, backupState, options);
+  return vault.runBackupExclusive(() => backupVaultToGithubUnlocked(vault, backupState, options));
 }
 
 async function backupVaultToGithubUnlocked(
@@ -253,19 +251,16 @@ async function backupVaultToGithubUnlocked(
   options: GithubBackupOptions,
 ): Promise<GithubBackupResult> {
   const expectedVersion = options.mergeNewerBackup ? await vault.getVersion() : undefined;
-  const captured =
-    typeof vault.captureGithubBackup === "function" ? await vault.captureGithubBackup() : undefined;
-  if (captured) {
-    if (
-      !captured.configuration ||
-      githubTargetKey(captured.configuration) !== githubTargetKey(backupState)
-    )
-      throw new Error("The backup target changed. Start a new backup.");
-    backupState = captured.configuration;
+  const captured = await vault.captureGithubBackup();
+  if (
+    !captured.configuration ||
+    githubTargetKey(captured.configuration) !== githubTargetKey(backupState)
+  ) {
+    throw new Error("The backup target changed. Start a new backup.");
   }
+  backupState = captured.configuration;
   await validateGithubBackupRepository(backupState);
-  const snapshot = captured?.snapshot ?? (await vault.createBackupSnapshot());
-  const backupManifest = captured?.manifest ?? (await vault.createBackupManifest());
+  const { snapshot, manifest: backupManifest } = captured;
   backupManifest.encryption = backupState.encryption;
   const encryptionKey = backupState.encryption
     ? await unlockMergeKey(
@@ -426,13 +421,10 @@ async function backupVaultToGithubUnlocked(
 
   if (tree.length === 0) {
     const state = { ...backupState, lastCommitSha: parentSha };
-    if (typeof vault.completeGithubBackup === "function")
-      return {
-        fileCount: 0,
-        state: await vault.completeGithubBackup(state, snapshot.operationIds),
-      };
-    await vault.acknowledgeBackupOperations(snapshot.operationIds);
-    return { fileCount: 0, state };
+    return {
+      fileCount: 0,
+      state: await vault.completeGithubBackup(state, snapshot.operationIds),
+    };
   }
 
   const createdTree = await githubRequest<GithubTreeResponse>(`${repositoryPath}/git/trees`, {
@@ -447,8 +439,7 @@ async function backupVaultToGithubUnlocked(
       parents: parentSha ? [parentSha] : [],
     }),
   });
-  if (typeof vault.recordPendingGithubCommit === "function")
-    await vault.recordPendingGithubCommit(backupState, commit.sha);
+  await vault.recordPendingGithubCommit(backupState, commit.sha);
   if (parentSha) {
     await githubRequest(`${repositoryPath}/git/refs/heads/${branchPath}`, {
       method: "PATCH",
@@ -467,16 +458,11 @@ async function backupVaultToGithubUnlocked(
     lastBackedUpAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
-  if (typeof vault.completeGithubBackup === "function") {
-    return {
-      commitUrl: commit.html_url,
-      fileCount: tree.length,
-      state: await vault.completeGithubBackup(state, snapshot.operationIds),
-    };
-  }
-  await vault.saveGithubBackupState(state);
-  await vault.acknowledgeBackupOperations(snapshot.operationIds);
-  return { commitUrl: commit.html_url, fileCount: tree.length, state };
+  return {
+    commitUrl: commit.html_url,
+    fileCount: tree.length,
+    state: await vault.completeGithubBackup(state, snapshot.operationIds),
+  };
 }
 
 export async function listGithubBackupCommits(

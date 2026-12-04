@@ -213,7 +213,11 @@ describe("Backup baselines", () => {
       getNotes: async () => [{ id: "n", path: "notes/n.md", title: "Note", revision: 1, tags: [] }],
       getAttachments: async () => [],
       getFileFolders: async () => [],
-      getBackupOperations: async () => [],
+      getBackupSnapshotRecords: async () => ({
+        operations: [],
+        noteContents: new Map([["n", "saved before changing targets"]]),
+        version: 1,
+      }),
       getNoteMarkdown: async () => "saved before changing targets",
       getGithubBackupState: async () => undefined,
     };
@@ -692,6 +696,7 @@ it("rejects moving a note when a rebased attachment collides with an existing at
       getFileFolders: async () => [],
       getAttachments: async () => attachments,
       getNoteMarkdown: async () => "",
+      getVaultVersion: async () => 1,
     },
     { replace },
     { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },

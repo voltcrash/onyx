@@ -349,16 +349,20 @@ describe("githubRequest", () => {
       directory: "vault",
       updatedAt: new Date().toISOString(),
     };
-    const acknowledgeBackupOperations = vi.fn();
-    const saveGithubBackupState = vi.fn();
+    const completeGithubBackup = vi.fn(async (nextState) => nextState);
+    const recordPendingGithubCommit = vi.fn().mockResolvedValue(undefined);
     const vault = {
-      acknowledgeBackupOperations,
-      createBackupManifest: vi.fn().mockResolvedValue({ version: 1, notes: [], attachments: [] }),
-      createBackupSnapshot: vi.fn().mockResolvedValue({
-        changes: [{ contents: new Blob(["# Edit"]), path: "notes/note.md" }],
-        operationIds: ["operation"],
+      runBackupExclusive: <T>(task: () => Promise<T>) => task(),
+      captureGithubBackup: vi.fn().mockResolvedValue({
+        configuration: state,
+        manifest: { version: 1, notes: [], attachments: [] },
+        snapshot: {
+          changes: [{ contents: new Blob(["# Edit"]), path: "notes/note.md" }],
+          operationIds: ["operation"],
+        },
       }),
-      saveGithubBackupState,
+      recordPendingGithubCommit,
+      completeGithubBackup,
     } as unknown as Vault;
 
     await expect(backupVaultToGithub(vault, state)).resolves.toMatchObject({
@@ -372,8 +376,11 @@ describe("githubRequest", () => {
     expect(requests).not.toContainEqual(
       expect.objectContaining({ method: "POST", path: "/repos/onyx/vault/git/refs" }),
     );
-    expect(saveGithubBackupState).toHaveBeenCalledOnce();
-    expect(acknowledgeBackupOperations).toHaveBeenCalledWith(["operation"]);
+    expect(recordPendingGithubCommit).toHaveBeenCalledWith(state, commitSha);
+    expect(completeGithubBackup).toHaveBeenCalledWith(
+      expect.objectContaining({ lastCommitSha: commitSha }),
+      ["operation"],
+    );
   });
 
   it("retains pending operations when the remote branch changes during backup", async () => {
@@ -437,19 +444,6 @@ describe("githubRequest", () => {
     vi.stubGlobal("fetch", fetchMock);
     await restoreGithubSession();
 
-    const acknowledgeBackupOperations = vi.fn();
-    const restoreBackup = vi.fn();
-    const vault = {
-      getVersion: vi.fn().mockResolvedValue(7),
-      restoreBackup,
-      acknowledgeBackupOperations,
-      createBackupManifest: vi.fn().mockResolvedValue({ version: 1, notes: [], attachments: [] }),
-      createBackupSnapshot: vi.fn().mockResolvedValue({
-        changes: [{ contents: new Blob(["# Edit"]), path: "notes/note.md" }],
-        operationIds: ["operation"],
-      }),
-      saveGithubBackupState: vi.fn(),
-    } as unknown as Vault;
     const state = {
       branch: "main",
       directory: "vault",
@@ -459,9 +453,26 @@ describe("githubRequest", () => {
       repository: "vault",
       updatedAt: new Date().toISOString(),
     };
+    const completeGithubBackup = vi.fn(async (nextState) => nextState);
+    const restoreBackup = vi.fn();
+    const vault = {
+      runBackupExclusive: <T>(task: () => Promise<T>) => task(),
+      getVersion: vi.fn().mockResolvedValue(7),
+      restoreBackup,
+      captureGithubBackup: vi.fn().mockResolvedValue({
+        configuration: state,
+        manifest: { version: 1, notes: [], attachments: [] },
+        snapshot: {
+          changes: [{ contents: new Blob(["# Edit"]), path: "notes/note.md" }],
+          operationIds: ["operation"],
+        },
+      }),
+      recordPendingGithubCommit: vi.fn().mockResolvedValue(undefined),
+      completeGithubBackup,
+    } as unknown as Vault;
 
     await expect(backupVaultToGithub(vault, state)).rejects.toMatchObject({ status: 409 });
-    expect(acknowledgeBackupOperations).not.toHaveBeenCalled();
+    expect(completeGithubBackup).not.toHaveBeenCalled();
   });
 });
 
@@ -546,24 +557,34 @@ describe("backupVaultToGithub conflicts", () => {
       }),
     );
     await restoreGithubSession();
+    let configuration = { ...state, lastCommitSha };
     const acknowledgeBackupOperations = vi.fn();
-    const restoreBackup = vi.fn();
+    const restoreBackup = vi.fn(async (_files, options) => {
+      if (options?.githubBackup) configuration = options.githubBackup;
+    });
     const vault = {
+      runBackupExclusive: <T>(task: () => Promise<T>) => task(),
       getVersion: vi.fn().mockResolvedValue(7),
       restoreBackup,
-      acknowledgeBackupOperations,
-      createBackupManifest: vi.fn().mockResolvedValue({ version: 1, notes: [], attachments: [] }),
-      createBackupSnapshot: vi.fn().mockResolvedValue({
-        changes: [{ contents: new Blob(["# Edit"]), path: "notes/note.md" }],
-        operationIds: ["operation"],
+      captureGithubBackup: vi.fn(async () => ({
+        configuration,
+        manifest: { version: 1, notes: [], attachments: [] },
+        snapshot: {
+          changes: [{ contents: new Blob(["# Edit"]), path: "notes/note.md" }],
+          operationIds: ["operation"],
+        },
+      })),
+      recordPendingGithubCommit: vi.fn().mockResolvedValue(undefined),
+      completeGithubBackup: vi.fn(async (nextState, ids) => {
+        acknowledgeBackupOperations(ids);
+        return nextState;
       }),
-      saveGithubBackupState: vi.fn(),
     } as unknown as Vault;
-    const result = backupVaultToGithub(
-      vault,
-      { ...state, lastCommitSha },
-      { replaceNewerBackup, mergeNewerBackup, reviewedHead },
-    );
+    const result = backupVaultToGithub(vault, configuration, {
+      replaceNewerBackup,
+      mergeNewerBackup,
+      reviewedHead,
+    });
     return { result, writes, acknowledgeBackupOperations, restoreBackup };
   }
 
@@ -793,26 +814,30 @@ it("deletes obsolete remote manifest blobs on replacement backup without touchin
     }),
   );
   await restoreGithubSession();
+  const backupState = {
+    branch: "main",
+    directory: "vault",
+    githubAccountId: 1,
+    githubAccountLogin: "onyx",
+    lastCommitSha: "b".repeat(40),
+    owner: "onyx",
+    repository: "vault",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  };
   const vault = {
-    createBackupManifest: vi.fn().mockResolvedValue({ version: 1, notes: [], attachments: [] }),
-    createBackupSnapshot: vi.fn().mockResolvedValue({ changes: [], operationIds: [] }),
-    acknowledgeBackupOperations: vi.fn(),
-    saveGithubBackupState: vi.fn(),
+    runBackupExclusive: <T>(task: () => Promise<T>) => task(),
+    captureGithubBackup: vi.fn().mockResolvedValue({
+      configuration: backupState,
+      manifest: { version: 1, notes: [], attachments: [] },
+      snapshot: { changes: [], operationIds: [] },
+    }),
+    recordPendingGithubCommit: vi.fn().mockResolvedValue(undefined),
+    completeGithubBackup: vi.fn(async (nextState) => nextState),
   } as unknown as Vault;
-  await backupVaultToGithub(
-    vault,
-    {
-      branch: "main",
-      directory: "vault",
-      githubAccountId: 1,
-      githubAccountLogin: "onyx",
-      lastCommitSha: "b".repeat(40),
-      owner: "onyx",
-      repository: "vault",
-      updatedAt: "2026-10-01T00:00:00.000Z",
-    },
-    { replaceNewerBackup: true, reviewedHead: remoteSha },
-  );
+  await backupVaultToGithub(vault, backupState, {
+    replaceNewerBackup: true,
+    reviewedHead: remoteSha,
+  });
   expect(postedTree).toContainEqual({
     path: "vault/notes/old.md",
     mode: "100644",
