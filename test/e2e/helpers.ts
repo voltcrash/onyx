@@ -1,4 +1,15 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
+
+export const test = base.extend<{ editor: Locator }>({
+  editor: async ({ page }, use) => {
+    await page.goto("/");
+    const editor = page.getByRole("textbox", { name: "Markdown editor" });
+    await expect(editor).toBeEnabled();
+    await use(editor);
+  },
+});
+
+export { expect };
 
 interface EditorElement extends HTMLElement {
   markdownEditor?: { value: string };
