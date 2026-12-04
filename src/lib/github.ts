@@ -242,9 +242,7 @@ export function backupVaultToGithub(
   backupState: GithubBackupState,
   options: GithubBackupOptions = {},
 ): Promise<GithubBackupResult> {
-  return typeof vault.runBackupExclusive === "function"
-    ? vault.runBackupExclusive(() => backupVaultToGithubUnlocked(vault, backupState, options))
-    : backupVaultToGithubUnlocked(vault, backupState, options);
+  return vault.runBackupExclusive(() => backupVaultToGithubUnlocked(vault, backupState, options));
 }
 
 async function backupVaultToGithubUnlocked(
@@ -253,19 +251,16 @@ async function backupVaultToGithubUnlocked(
   options: GithubBackupOptions,
 ): Promise<GithubBackupResult> {
   const expectedVersion = options.mergeNewerBackup ? await vault.getVersion() : undefined;
-  const captured =
-    typeof vault.captureGithubBackup === "function" ? await vault.captureGithubBackup() : undefined;
-  if (captured) {
-    if (
-      !captured.configuration ||
-      githubTargetKey(captured.configuration) !== githubTargetKey(backupState)
-    )
-      throw new Error("The backup target changed. Start a new backup.");
-    backupState = captured.configuration;
+  const captured = await vault.captureGithubBackup();
+  if (
+    !captured.configuration ||
+    githubTargetKey(captured.configuration) !== githubTargetKey(backupState)
+  ) {
+    throw new Error("The backup target changed. Start a new backup.");
   }
+  backupState = captured.configuration;
   await validateGithubBackupRepository(backupState);
-  const snapshot = captured?.snapshot ?? (await vault.createBackupSnapshot());
-  const backupManifest = captured?.manifest ?? (await vault.createBackupManifest());
+  const { snapshot, manifest: backupManifest } = captured;
   backupManifest.encryption = backupState.encryption;
   const encryptionKey = backupState.encryption
     ? await unlockMergeKey(
@@ -284,6 +279,10 @@ async function backupVaultToGithubUnlocked(
       `${repositoryPath}/git/ref/heads/${branchPath}`,
     );
     parentSha = reference.object.sha;
+  } catch (error) {
+    if (!(error instanceof GithubRequestError) || error.status !== 404) throw error;
+  }
+  if (parentSha) {
     const parent = await githubRequest<GithubCommitResponse>(
       `${repositoryPath}/git/commits/${parentSha}`,
     );
@@ -297,8 +296,6 @@ async function backupVaultToGithubUnlocked(
         .filter((entry) => entry.type === "blob")
         .map((entry) => [entry.path, entry.sha]),
     );
-  } catch (error) {
-    if (!(error instanceof GithubRequestError) || error.status !== 404) throw error;
   }
 
   const prefix = backupState.directory.replace(/^\/+|\/+$/g, "");
@@ -359,6 +356,25 @@ async function backupVaultToGithubUnlocked(
       compareBackupNotes(...(await readVersions(true))),
     );
   }
+  const remoteManifestSha = remoteBlobs.get(manifestPath);
+  let previousManifest: VaultBackupManifest | undefined;
+  if (
+    remoteManifestSha &&
+    parentSha &&
+    parentSha !== backupState.lastCommitSha &&
+    parentSha !== backupState.pendingCommitSha
+  ) {
+    try {
+      previousManifest = await parseBackupManifest(
+        await downloadGithubBlob(repositoryPath, remoteManifestSha),
+      );
+    } catch (error) {
+      throw new Error(
+        "Could not read the previous GitHub backup manifest before replacing it. Try backing up again.",
+        { cause: error },
+      );
+    }
+  }
   const pendingTree = (
     await mapWithConcurrency(snapshot.changes, GITHUB_FILE_CONCURRENCY, async (change) => {
       const path = prefix ? `${prefix}/${change.path}` : change.path;
@@ -370,43 +386,55 @@ async function backupVaultToGithubUnlocked(
       const contents = encryptionKey
         ? await encryptBackupFile(change.contents, encryptionKey, change.path)
         : change.contents;
-      const bytes = await contents.arrayBuffer();
-      const header = new TextEncoder().encode(`blob ${bytes.byteLength}\0`);
-      const input = new Uint8Array(header.length + bytes.byteLength);
-      input.set(header);
-      input.set(new Uint8Array(bytes), header.length);
-      const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-1", input))]
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join("");
-      if (remoteBlobs.get(path) === sha) return undefined;
+      if (remoteBlobs.get(path) === (await gitBlobSha(contents))) return undefined;
       const blob = await createGithubBlob(repositoryPath, contents);
       return { path, mode: "100644" as const, type: "blob" as const, sha: blob.sha };
     })
   ).filter((entry) => entry !== undefined);
+  if (previousManifest) {
+    const currentOwnedPaths = new Set([
+      ...backupManifest.notes.map((note) => (prefix ? `${prefix}/${note.path}` : note.path)),
+      ...backupManifest.attachments.map((attachment) =>
+        prefix ? `${prefix}/${attachment.path}` : attachment.path,
+      ),
+    ]);
+    const pendingPaths = new Set(pendingTree.map((entry) => entry.path));
+    for (const path of [
+      ...previousManifest.notes.map((note) => note.path),
+      ...previousManifest.attachments.map((attachment) => attachment.path),
+    ]) {
+      if (!isVaultFile(path)) continue;
+      const fullPath = prefix ? `${prefix}/${path}` : path;
+      if (
+        !currentOwnedPaths.has(fullPath) &&
+        !pendingPaths.has(fullPath) &&
+        remoteBlobs.has(fullPath)
+      ) {
+        pendingTree.push({ path: fullPath, mode: "100644", type: "blob", sha: null });
+        pendingPaths.add(fullPath);
+      }
+    }
+  }
   const manifest = new Blob([JSON.stringify(backupManifest)], { type: "application/json" });
-  const manifestBlob = await createGithubBlob(repositoryPath, manifest);
-  const tree =
-    remoteBlobs.get(manifestPath) === manifestBlob.sha
-      ? pendingTree
-      : [
-          ...pendingTree,
-          {
-            path: manifestPath,
-            mode: "100644" as const,
-            type: "blob" as const,
-            sha: manifestBlob.sha,
-          },
-        ];
+  const manifestUnchanged = remoteBlobs.get(manifestPath) === (await gitBlobSha(manifest));
+  const tree = manifestUnchanged
+    ? pendingTree
+    : [
+        ...pendingTree,
+        {
+          path: manifestPath,
+          mode: "100644" as const,
+          type: "blob" as const,
+          sha: (await createGithubBlob(repositoryPath, manifest)).sha,
+        },
+      ];
 
   if (tree.length === 0) {
     const state = { ...backupState, lastCommitSha: parentSha };
-    if (typeof vault.completeGithubBackup === "function")
-      return {
-        fileCount: 0,
-        state: await vault.completeGithubBackup(state, snapshot.operationIds),
-      };
-    await vault.acknowledgeBackupOperations(snapshot.operationIds);
-    return { fileCount: 0, state };
+    return {
+      fileCount: 0,
+      state: await vault.completeGithubBackup(state, snapshot.operationIds),
+    };
   }
 
   const createdTree = await githubRequest<GithubTreeResponse>(`${repositoryPath}/git/trees`, {
@@ -421,8 +449,7 @@ async function backupVaultToGithubUnlocked(
       parents: parentSha ? [parentSha] : [],
     }),
   });
-  if (typeof vault.recordPendingGithubCommit === "function")
-    await vault.recordPendingGithubCommit(backupState, commit.sha);
+  await vault.recordPendingGithubCommit(backupState, commit.sha);
   if (parentSha) {
     await githubRequest(`${repositoryPath}/git/refs/heads/${branchPath}`, {
       method: "PATCH",
@@ -441,16 +468,11 @@ async function backupVaultToGithubUnlocked(
     lastBackedUpAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
-  if (typeof vault.completeGithubBackup === "function") {
-    return {
-      commitUrl: commit.html_url,
-      fileCount: tree.length,
-      state: await vault.completeGithubBackup(state, snapshot.operationIds),
-    };
-  }
-  await vault.saveGithubBackupState(state);
-  await vault.acknowledgeBackupOperations(snapshot.operationIds);
-  return { commitUrl: commit.html_url, fileCount: tree.length, state };
+  return {
+    commitUrl: commit.html_url,
+    fileCount: tree.length,
+    state: await vault.completeGithubBackup(state, snapshot.operationIds),
+  };
 }
 
 export async function listGithubBackupCommits(
@@ -767,6 +789,8 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
+const MAX_GITHUB_PAGES = 100;
+
 async function collectGithubPages<T>(
   path: `/${string}`,
   parameters: URLSearchParams,
@@ -777,7 +801,12 @@ async function collectGithubPages<T>(
   if (!parameters.has("page")) parameters.set("page", "1");
   let page = 1;
   let nextPath = withGithubQuery(path, parameters);
-  while (true) {
+  const visited = new Set<string>();
+  while (visited.size < MAX_GITHUB_PAGES) {
+    if (visited.has(nextPath)) {
+      throw new Error("GitHub returned a repeated pagination link. Try again shortly.");
+    }
+    visited.add(nextPath);
     const result = await requestGithub<T[] | Record<string, T[]>>(nextPath);
     const entries = envelope
       ? (result.data as Record<string, T[]>)[envelope]
@@ -795,6 +824,7 @@ async function collectGithubPages<T>(
     parameters.set("page", String(page));
     nextPath = withGithubQuery(path, parameters);
   }
+  throw new Error("GitHub returned too many pages of results.");
 }
 
 function withGithubQuery(path: `/${string}`, parameters: URLSearchParams): `/${string}` {
@@ -993,6 +1023,17 @@ function normalizedDirectory(directory: string): string {
   return directory.replace(/^\/+|\/+$/g, "");
 }
 
+async function gitBlobSha(contents: Blob): Promise<string> {
+  const bytes = await contents.arrayBuffer();
+  const header = new TextEncoder().encode(`blob ${bytes.byteLength}\0`);
+  const input = new Uint8Array(header.length + bytes.byteLength);
+  input.set(header);
+  input.set(new Uint8Array(bytes), header.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", input))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 async function createGithubBlob(
   repositoryPath: `/repos/${string}`,
   contents: Blob,
@@ -1040,12 +1081,27 @@ async function downloadGithubBlob(repositoryPath: `/repos/${string}`, sha: strin
   return new Blob([bytes]);
 }
 
+function hasValidManifestPath(entry: unknown, pattern: RegExp): boolean {
+  return (
+    typeof entry === "object" &&
+    entry !== null &&
+    typeof (entry as { path?: unknown }).path === "string" &&
+    pattern.test((entry as { path: string }).path)
+  );
+}
+
 async function parseBackupManifest(blob: Blob): Promise<VaultBackupManifest> {
   const manifest = JSON.parse(await blob.text()) as Partial<VaultBackupManifest>;
   if (
+    !manifest ||
+    typeof manifest !== "object" ||
     manifest.version !== 1 ||
     !Array.isArray(manifest.notes) ||
-    !Array.isArray(manifest.attachments)
+    !Array.isArray(manifest.attachments) ||
+    !manifest.notes.every((note) => hasValidManifestPath(note, /^notes\/[^/]+\.md$/)) ||
+    !manifest.attachments.every((attachment) =>
+      hasValidManifestPath(attachment, /^attachments\/[^/]+\/[^/]+$/),
+    )
   ) {
     throw new Error("The selected commit has an invalid Onyx backup manifest");
   }

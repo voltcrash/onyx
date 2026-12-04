@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import * as source from "./markdown-source.js";
+import { extractTags } from "./tags.js";
 import {
   createWikiLinkResolver,
   linksToNote,
@@ -131,6 +133,76 @@ describe("rewriteMovedWikiLinks", () => {
       rewriteMovedWikiLinks("[[a/Old#Heading|label]]", before, after, "b/Index.md", "b/Index.md"),
     ).toBe("[[a/New#Heading|label]]");
   });
+
+  it("qualifies links when moving a source note into a folder with a duplicate basename", () => {
+    const before = [
+      { id: "index", title: "Index", sourcePath: "a/Index.md" },
+      { id: "plan-a", title: "Plan", sourcePath: "a/Plan.md" },
+      { id: "plan-b", title: "Plan", sourcePath: "b/Plan.md" },
+    ];
+    const after = before.map((note) =>
+      note.id === "index" ? { ...note, sourcePath: "b/Index.md" } : note,
+    );
+    expect(
+      rewriteMovedWikiLinks(
+        "See [[Plan]] and [[Plan#Scope|scope]]",
+        before,
+        after,
+        "a/Index.md",
+        "b/Index.md",
+      ),
+    ).toBe("See [[a/Plan]] and [[a/Plan#Scope|scope]]");
+  });
+
+  it("uses an exact vault-relative target when moving into a folder that shadows a root note", () => {
+    const before = [
+      { id: "source", title: "Source", sourcePath: "A/Source.md" },
+      { id: "root-target", title: "Target", sourcePath: "Target.md" },
+      { id: "nested-target", title: "Target", sourcePath: "B/Target.md" },
+    ];
+    const after = before.map((note) =>
+      note.id === "source" ? { ...note, sourcePath: "B/Source.md" } : note,
+    );
+    const rewritten = rewriteMovedWikiLinks(
+      "See [[Target#Section|label]]",
+      before,
+      after,
+      "A/Source.md",
+      "B/Source.md",
+    );
+    expect(rewritten).toBe("See [[/Target#Section|label]]");
+    expect(resolveWikiLink(after, "/Target", "B/Source.md")?.id).toBe("root-target");
+    expect(createWikiLinkResolver(after)("/Target", "B/Source.md")?.id).toBe("root-target");
+  });
+
+  it("disambiguates .md and .markdown notes with the same stem on move and preserves tie order and leading-slash fallback", () => {
+    const before = [
+      { id: "md", title: "Plan", sourcePath: "F/Plan.md" },
+      { id: "markdown", title: "Plan", sourcePath: "Other/Plan.markdown" },
+    ];
+    const after = before.map((note) =>
+      note.id === "markdown" ? { ...note, sourcePath: "F/Plan.markdown" } : note,
+    );
+    const rewritten = rewriteMovedWikiLinks(
+      "See [[Other/Plan]] and [[Plan]]",
+      before,
+      after,
+      "Index.md",
+      "Index.md",
+    );
+    expect(rewritten).toBe("See [[F/Plan.markdown]] and [[Plan]]");
+    // Extensionless ties preserve input order (F/Plan.md first), while explicit extensions disambiguate.
+    expect(resolveWikiLink(after, "Plan", "Index.md")?.id).toBe("md");
+    expect(createWikiLinkResolver(after)("Plan", "Index.md")?.id).toBe("md");
+    expect(resolveWikiLink(after, "F/Plan.markdown", "Index.md")?.id).toBe("markdown");
+    expect(createWikiLinkResolver(after)("F/Plan.markdown", "Index.md")?.id).toBe("markdown");
+    expect(resolveWikiLink(after, "/F/Plan.markdown", "Index.md")?.id).toBe("markdown");
+    expect(createWikiLinkResolver(after)("/F/Plan.markdown", "Index.md")?.id).toBe("markdown");
+    // Legacy leading-slash links still resolve when only a nested note matches.
+    const nestedOnly = [{ id: "nested", title: "Plan", sourcePath: "projects/Plan.md" }];
+    expect(resolveWikiLink(nestedOnly, "/Plan")?.id).toBe("nested");
+    expect(createWikiLinkResolver(nestedOnly)("/Plan")?.id).toBe("nested");
+  });
 });
 
 describe("indexed wiki link targets", () => {
@@ -140,6 +212,8 @@ describe("indexed wiki link targets", () => {
       "Plan",
       "plan.md",
       "./projects/Plan",
+      "/projects/Plan",
+      "/Plan",
       "old/Plan",
       "Ideas",
       "Loose thought",
@@ -171,4 +245,17 @@ describe("indexed wiki link targets", () => {
     }
     expect(reads).toBe(indexedReads);
   });
+});
+
+it("avoids parsing notes without candidate tags or note links", () => {
+  const parse = vi.spyOn(source, "parseMarkdownSource");
+  try {
+    const target = { id: "target", title: "Target", sourcePath: "Target.md" };
+    const markdown = "# Tasks\n\n- [ ] Finish this\n- [x] Done\n".repeat(100);
+    expect(extractTags(markdown)).toEqual([]);
+    expect(linksToNote(markdown, "Tasks.md", target, [target])).toBe(false);
+    expect(parse).not.toHaveBeenCalled();
+  } finally {
+    parse.mockRestore();
+  }
 });

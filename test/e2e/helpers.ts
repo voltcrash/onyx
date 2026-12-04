@@ -1,4 +1,15 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
+
+export const test = base.extend<{ editor: Locator }>({
+  editor: async ({ page }, use) => {
+    await page.goto("/");
+    const editor = page.getByRole("textbox", { name: "Markdown editor" });
+    await expect(editor).toBeEnabled();
+    await use(editor);
+  },
+});
+
+export { expect };
 
 interface EditorElement extends HTMLElement {
   markdownEditor?: { value: string };
@@ -58,4 +69,17 @@ export async function releaseVaultWrite(page: Page): Promise<void> {
   await page.evaluate(() =>
     (window as typeof window & { onyxReleaseWrite?: () => void }).onyxReleaseWrite?.(),
   );
+}
+
+export async function installServiceWorker(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register("/service-worker.js", { type: "module" });
+    await navigator.serviceWorker.ready;
+    if (navigator.serviceWorker.controller) return;
+    await new Promise<void>((resolve) =>
+      navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), {
+        once: true,
+      }),
+    );
+  });
 }

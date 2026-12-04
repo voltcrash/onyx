@@ -5,6 +5,7 @@ import { getAuth, isGithubAuthConfigured } from "#lib/server/auth.ts";
 import { svelteKitHandler } from "better-auth/svelte-kit";
 import type { Handle } from "@sveltejs/kit/hooks";
 
+// Mirrored in `_headers` because static assets bypass the Worker.
 const SECURITY_HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Resource-Policy": "same-origin",

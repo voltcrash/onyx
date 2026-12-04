@@ -3,6 +3,7 @@
   import type { SidebarSort } from "#lib/browser-storage.ts";
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { Archive, BriefcaseBusiness, CalendarDays, Camera, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FilePlus2, FileText, Folder, FolderPlus, HardDrive, Heart, House, Image, Lightbulb, LoaderCircle, Lock, LockOpen, LogOut, Music2, Palette, Paperclip, PanelLeft, PanelRight, Pencil, Pin, Plane, Plus, Rocket, Search, Settings, Sparkles, Star, Tag, Trash2, Type, Undo2, X, type LucideIcon } from '@lucide/svelte';
+	import { basename, fileStem, joinPath, noteFilePath, parentPath, pathParts } from '#lib/paths.ts';
 	import { formatShortcut, type KeyboardShortcuts, type PrimaryModifier } from '#lib/keyboard-shortcuts.ts';
 	import { folderIconOptions, isFolderIcon, type FolderIcon } from '#lib/folder-icons.ts';
 	import type { GithubUser } from '#lib/github.ts';
@@ -185,24 +186,10 @@
 	let draggedEntry = $state<DraggedEntry>();
 	let dropTargetPath = $state<string>();
 
-	function pathParts(path: string): string[] {
-		return path.split('/').filter(Boolean);
-	}
-
-	function parentPath(path: string): string {
-		return pathParts(path).slice(0, -1).join('/');
-	}
-
-	function basename(path: string): string {
-		return pathParts(path).at(-1) ?? '';
-	}
-
-	function joinPath(parent: string, name: string): string {
-		return [...pathParts(parent), name].join('/');
-	}
+	const deletedDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 	function notePath(result: VaultSearchResult): string {
-		return result.note.sourcePath?.trim() || `${result.note.title || 'Untitled'}.md`;
+		return noteFilePath(result.note);
 	}
 
 	function noteFolder(result: VaultSearchResult): string {
@@ -210,18 +197,17 @@
 	}
 
 	function noteLabel(result: VaultSearchResult): string {
-		return result.note.title || basename(notePath(result)).replace(/\.(?:md|markdown)$/i, '') || 'Untitled';
+		return result.note.title || fileStem(notePath(result));
 	}
 
 	function trashedNoteLabel(note: NoteMetadata): string {
-		const path = note.sourcePath?.trim() || `${note.title || 'Untitled'}.md`;
-		return note.title || basename(path).replace(/\.(?:md|markdown)$/i, '') || 'Untitled';
+		return note.title || fileStem(noteFilePath(note));
 	}
 
 	function trashedNoteDeletedLabel(note: NoteMetadata): string {
 		if (!note.deletedAt) return 'In trash';
 		try {
-			return `Deleted ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(note.deletedAt))}`;
+			return `Deleted ${deletedDateFormatter.format(new Date(note.deletedAt))}`;
 		} catch {
 			return 'In trash';
 		}
@@ -810,7 +796,6 @@
 		wheelDistance += event.deltaX;
 		if (Math.abs(wheelDistance) < SWIPE_WHEEL_THRESHOLD) return;
 		const step = wheelDistance > 0 ? 1 : -1;
-		// A fresh accumulator means the opposite swipe needs only its own threshold.
 		wheelDistance = 0;
 		if (!switchVaultBy(step)) return;
 		lastSwipeStep = step;
@@ -830,22 +815,16 @@
 		};
 	});
 
-	// Side buttons on multi-button mice (back = 3, forward = 4) step between
-	// workspaces, mirroring the swipe gesture for mouse users.
+	// Capture every stage of mouse side buttons (back = 3, forward = 4) because history
+	// navigation can fire on pointerdown or release depending on platform; switch only on mousedown.
 	function handleSidebarMouseButton(event: MouseEvent): void {
 		if (event.button !== 3 && event.button !== 4) return;
 		if (isSwipeExempt(event.target)) return;
-		// History navigation is the default action of the press on some
-		// platforms and of the release on others, so suppress every stage and
-		// only switch on mousedown to avoid double-stepping.
 		event.preventDefault();
 		if (event.type !== 'mousedown') return;
 		if (switchVaultBy(event.button === 4 ? 1 : -1)) resetSwipeGesture();
 	}
 
-	// Capture every stage of the side-button press; the navigation default can
-	// fire on pointerdown (before mousedown bubbles), and Svelte's delegated
-	// bubble listeners are too late to suppress it.
 	$effect(() => {
 		const element = sidebarElement;
 		if (!element) return;
@@ -1021,19 +1000,37 @@
 					{/if}
 				{:else}
 					{#each treeRows as row (row.key)}
-						{#if row.kind === 'folder' && row.attachments}
+						{#if row.kind === 'folder'}
 							{@const Icon = folderIconComponent(row.icon)}
-							<button class="file-tree-row folder-row attachment-folder-row [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] w-full flex items-center gap-1.75 min-h-8.5 py-1.75 px-2.5 [padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-12 text-left [&:hover:not(:disabled)]:bg-subtle [&:hover:not(:disabled)]:text-ink [&.drop-target:hover:not(:disabled)]:bg-selected [&.drop-target:hover:not(:disabled)]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [&:disabled]:cursor-not-allowed [&_>_svg]:text-accent-quiet" data-folder-path={row.path} data-folder-icon={row.icon ?? 'paperclip'} style={`--tree-depth: ${row.depth}`} aria-expanded={row.expanded} title="Attachments — right-click or long-press to rename or delete" onclick={() => handleFolderRowClick(row.path)} oncontextmenu={(event) => openFolderContextMenu(event, row.path)} ontouchstart={(event) => { const path = row.path; handleRowTouchStart(event, (x, y) => showFolderContextMenu(path, x, y)); }} ontouchmove={handleRowTouchMove} ontouchend={handleRowTouchEnd} ontouchcancel={handleRowTouchEnd}>
+							<button
+								class="file-tree-row folder-row [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] w-full flex items-center gap-1.75 min-h-8.5 py-1.75 px-2.5 [padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-12 text-left [&:hover:not(:disabled)]:bg-subtle [&:hover:not(:disabled)]:text-ink [&.drop-target:hover:not(:disabled)]:bg-selected [&.drop-target:hover:not(:disabled)]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [&:disabled]:cursor-not-allowed [&_>_svg]:text-accent-quiet"
+								class:attachment-folder-row={row.attachments}
+								class:drop-target={!row.attachments && dropTargetPath === row.path}
+								class:dragging={!row.attachments && draggedEntry?.kind === 'folder' && draggedEntry.path === row.path}
+								data-folder-path={row.path}
+								data-folder-icon={row.icon ?? (row.attachments ? 'paperclip' : 'folder')}
+								style={`--tree-depth: ${row.depth}`}
+								aria-expanded={row.expanded}
+								title={row.attachments ? 'Attachments — right-click or long-press to rename or delete' : 'Drag to move folder — right-click or long-press for options'}
+								draggable={row.attachments ? undefined : 'true'}
+								disabled={row.attachments ? undefined : transferState === 'working'}
+								onclick={() => handleFolderRowClick(row.path)}
+								oncontextmenu={(event) => openFolderContextMenu(event, row.path)}
+								ontouchstart={(event) => { const path = row.path; handleRowTouchStart(event, (x, y) => showFolderContextMenu(path, x, y)); }}
+								ontouchmove={handleRowTouchMove}
+								ontouchend={handleRowTouchEnd}
+								ontouchcancel={handleRowTouchEnd}
+								ondragstart={row.attachments ? undefined : (event) => startDrag(event, { kind: 'folder', path: row.path })}
+								ondragend={row.attachments ? undefined : endDrag}
+								ondragover={row.attachments ? undefined : (event) => keepDropTarget(event, row.path)}
+								ondragleave={row.attachments ? undefined : (event) => clearDropTarget(event, row.path)}
+								ondrop={row.attachments ? undefined : (event) => dropOnFolder(event, row.path)}
+							>
 								<span class="file-tree-caret w-3.25 h-4 grid [flex:0_0_13px] place-items-center text-faint [&_>_span]:w-0.75 [&_>_span]:h-0.75 [&_>_span]:rounded-full [&_>_span]:bg-faint">{#if row.hasChildren}{#if row.expanded}<ChevronDown size={13} />{:else}<ChevronRight size={13} />{/if}{:else}<span></span>{/if}</span><Icon size={16} /><span class="file-tree-name flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{row.label}</span>{#if row.pinned}<Pin class="folder-pin-indicator [.folder-row_>_&]:flex-none [.folder-row_>_&]:ml-auto [.folder-row_>_&]:text-accent" size={13} aria-label="Pinned" />{/if}
 							</button>
 						{:else if row.kind === 'attachment'}
 							<button class="file file-tree-row attachment-row relative w-full flex items-center gap-2.25 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&:hover]:bg-subtle [&.active]:bg-selected [&.active]:text-ink [&.active]:[font-weight:550] [&.active::before]:[content:''] [&.active::before]:absolute [&.active::before]:left-0 [&.active::before]:w-0.5 [&.active::before]:h-4.5 [&.active::before]:rounded-sm [&.active::before]:bg-accent [&_svg]:text-faint [&_span]:min-w-0 [&_span]:block [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-12 [&_strong]:[font-weight:560] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.75 [&_small]:text-faint [&_small]:text-ui-10 [&_small]:[font-weight:400] [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))]" data-attachment-path={row.path} style={`--tree-depth: ${row.depth}`} title={`Open ${row.label}`} onclick={() => onOpenAttachment(row.attachment.id)} oncontextmenu={(event) => openAttachmentContextMenu(event, row.attachment)}>
 								{#if row.attachment.type.startsWith('image/')}<Image size={16} />{:else}<Paperclip size={16} />{/if}<span><strong>{row.label}</strong></span>
-							</button>
-						{:else if row.kind === 'folder'}
-							{@const Icon = folderIconComponent(row.icon)}
-							<button class="file-tree-row folder-row [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] w-full flex items-center gap-1.75 min-h-8.5 py-1.75 px-2.5 [padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-12 text-left [&:hover:not(:disabled)]:bg-subtle [&:hover:not(:disabled)]:text-ink [&.drop-target:hover:not(:disabled)]:bg-selected [&.drop-target:hover:not(:disabled)]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [&:disabled]:cursor-not-allowed [&_>_svg]:text-accent-quiet" class:drop-target={dropTargetPath === row.path} class:dragging={draggedEntry?.kind === 'folder' && draggedEntry.path === row.path} data-folder-path={row.path} data-folder-icon={row.icon ?? 'folder'} style={`--tree-depth: ${row.depth}`} aria-expanded={row.expanded} title="Drag to move folder — right-click or long-press for options" draggable="true" disabled={transferState === 'working'} onclick={() => handleFolderRowClick(row.path)} oncontextmenu={(event) => openFolderContextMenu(event, row.path)} ontouchstart={(event) => { const path = row.path; handleRowTouchStart(event, (x, y) => showFolderContextMenu(path, x, y)); }} ontouchmove={handleRowTouchMove} ontouchend={handleRowTouchEnd} ontouchcancel={handleRowTouchEnd} ondragstart={(event) => startDrag(event, { kind: 'folder', path: row.path })} ondragend={endDrag} ondragover={(event) => keepDropTarget(event, row.path)} ondragleave={(event) => clearDropTarget(event, row.path)} ondrop={(event) => dropOnFolder(event, row.path)}>
-								<span class="file-tree-caret w-3.25 h-4 grid [flex:0_0_13px] place-items-center text-faint [&_>_span]:w-0.75 [&_>_span]:h-0.75 [&_>_span]:rounded-full [&_>_span]:bg-faint">{#if row.hasChildren}{#if row.expanded}<ChevronDown size={13} />{:else}<ChevronRight size={13} />{/if}{:else}<span></span>{/if}</span><Icon size={16} /><span class="file-tree-name flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{row.label}</span>{#if row.pinned}<Pin class="folder-pin-indicator [.folder-row_>_&]:flex-none [.folder-row_>_&]:ml-auto [.folder-row_>_&]:text-accent" size={13} aria-label="Pinned" />{/if}
 							</button>
 						{:else}
 							<button class="file file-tree-row relative w-full flex items-center gap-2.25 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&:hover]:bg-subtle [&.active]:bg-selected [&.active]:text-ink [&.active]:[font-weight:550] [&.active::before]:[content:''] [&.active::before]:absolute [&.active::before]:left-0 [&.active::before]:w-0.5 [&.active::before]:h-4.5 [&.active::before]:rounded-sm [&.active::before]:bg-accent [&_svg]:text-faint [&_span]:min-w-0 [&_span]:block [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-12 [&_strong]:[font-weight:560] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.75 [&_small]:text-faint [&_small]:text-ui-10 [&_small]:[font-weight:400] [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))]" class:active={row.result.note.id === activeNoteId} class:dragging={draggedEntry?.kind === 'file' && draggedEntry.id === row.result.note.id} data-file-path={row.path} data-file-pinned={row.result.note.pinned ? 'true' : undefined} style={`--tree-depth: ${row.depth}`} aria-current={row.result.note.id === activeNoteId ? 'true' : undefined} title="Drag to move file — right-click or long-press for options" draggable="true" disabled={transferState === 'working'} onkeydown={onMoveNoteFocus} onclick={() => handleFileRowClick(row.result.note.id)} oncontextmenu={(event) => openFileContextMenu(event, row.result)} ontouchstart={(event) => { const result = row.result; handleRowTouchStart(event, (x, y) => showFileContextMenu(result, x, y)); }} ontouchmove={handleRowTouchMove} ontouchend={handleRowTouchEnd} ontouchcancel={handleRowTouchEnd} ondragstart={(event) => startDrag(event, { kind: 'file', id: row.result.note.id, path: row.path })} ondragend={endDrag}>

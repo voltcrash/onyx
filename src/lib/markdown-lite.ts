@@ -21,25 +21,47 @@ const TOKEN_END = "\uE001";
 
 const CODE_LANGUAGE_LABELS: Record<string, string> = {
   bash: "SH",
+  c: "C",
+  "c++": "C++",
+  csharp: "C#",
   css: "CSS",
+  diff: "DIFF",
+  docker: "DOCKER",
+  dockerfile: "DOCKER",
+  go: "GO",
+  gql: "GQL",
+  graphql: "GQL",
   html: "HTML",
+  java: "JAVA",
   javascript: "JS",
   js: "JS",
   json: "JSON",
+  jsx: "JSX",
+  kotlin: "KT",
   markdown: "MD",
   md: "MD",
-  python: "PY",
+  php: "PHP",
+  plaintext: "TXT",
+  "plain-text": "TXT",
   py: "PY",
+  python: "PY",
+  rb: "RB",
+  ruby: "RB",
   rust: "RS",
+  scss: "SCSS",
+  sh: "SH",
   shell: "SH",
   sql: "SQL",
   svelte: "SVELTE",
+  swift: "SWIFT",
   ts: "TS",
   typescript: "TS",
   tsx: "TSX",
   txt: "TXT",
+  xml: "XML",
   yaml: "YAML",
   yml: "YAML",
+  zsh: "SH",
 };
 
 // First-paint rendering only; the full renderer replaces this output.
@@ -64,7 +86,7 @@ export function renderMarkdownBlocks(
       continue;
     }
 
-    const fence = lines[index]!.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    const fence = lines[index]!.match(/^\s*(`{3,}|~{3,})(.*)$/s);
     if (fence) {
       const start = index;
       const marker = fence[1]!;
@@ -91,7 +113,7 @@ export function renderMarkdownBlocks(
       continue;
     }
 
-    const heading = lines[index]!.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const heading = lines[index]!.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/s);
     if (heading) {
       const start = index;
       index += 1;
@@ -125,9 +147,10 @@ export function renderMarkdownBlocks(
       continue;
     }
 
-    if (isListItem(lines[index]!)) {
+    const firstListItem = matchListItem(lines[index]!);
+    if (firstListItem) {
       const start = index;
-      const ordered = /^\s*\d+[.)]\s+/.test(lines[index]!);
+      const { ordered } = firstListItem;
       const values: string[] = [];
       let loose = false;
       while (index < lines.length) {
@@ -135,18 +158,15 @@ export function renderMarkdownBlocks(
         if (!line.trim()) {
           let ahead = index + 1;
           while (ahead < lines.length && !lines[ahead]!.trim()) ahead += 1;
-          const next = ahead < lines.length ? lines[ahead]! : "";
-          const continues = ordered
-            ? /^\s*\d+[.)]\s+.+$/.test(next) && isListItem(next)
-            : /^\s*[-+*]\s+.+$/.test(next) && isListItem(next);
-          if (!continues) break;
+          const next = ahead < lines.length ? matchListItem(lines[ahead]!) : undefined;
+          if (!next || next.ordered !== ordered) break;
           loose = true;
           index = ahead;
           continue;
         }
-        const match = line.match(ordered ? /^\s*\d+[.)]\s+(.+)$/ : /^\s*[-+*]\s+(.+)$/);
-        if (!match) break;
-        values.push(match[1]!);
+        const item = matchListItem(line);
+        if (!item || item.ordered !== ordered) break;
+        values.push(item.value);
         index += 1;
       }
       const tag = ordered ? "ol" : "ul";
@@ -193,8 +213,12 @@ export function highlightCodeLines(source: string, _language: string): string[] 
   return source.split("\n").map(escapeHtml);
 }
 
-function isListItem(line: string): boolean {
-  return /^\s*(?:[-+*]|\d+[.)])\s+\S/.test(line);
+function matchListItem(line: string): { ordered: boolean; value: string } | undefined {
+  const ordered = line.match(/^\s*\d+[.)]\s+(\S.*)$/s);
+  if (ordered) return { ordered: true, value: ordered[1]! };
+  const unordered = line.match(/^\s*[-+*]\s+(\S.*)$/s);
+  if (unordered) return { ordered: false, value: unordered[1]! };
+  return undefined;
 }
 
 function isBlockStart(line: string): boolean {
@@ -202,13 +226,13 @@ function isBlockStart(line: string): boolean {
     /^\s*(?:`{3,}|~{3,})/.test(line) ||
     /^\s*#{1,6}\s+/.test(line) ||
     /^\s*>/.test(line) ||
-    isListItem(line) ||
+    matchListItem(line) !== undefined ||
     /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)
   );
 }
 
 function renderListItem(value: string, resolveLocalUrl?: LocalUrlResolver, loose = false): string {
-  const task = value.match(/^\[([ xX])\]\s+(.*)$/);
+  const task = value.match(/^\[([ xX])\]\s+(.*)$/s);
   if (!task) {
     const inner = renderInline(value, resolveLocalUrl);
     return loose ? `<li><p>${inner}</p></li>` : `<li>${inner}</li>`;
@@ -306,7 +330,7 @@ function safeHref(destination: string, resolveLocalUrl?: LocalUrlResolver): stri
   return undefined;
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

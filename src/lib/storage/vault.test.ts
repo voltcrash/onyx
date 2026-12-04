@@ -13,7 +13,11 @@ describe("Vault saves", () => {
         .fn()
         .mockRejectedValue(new DOMException("Storage quota exceeded", "QuotaExceededError")),
     };
-    const vault = Reflect.construct(Vault, [database, filesystem]) as Vault;
+    const vault = Reflect.construct(Vault, [
+      database,
+      filesystem,
+      { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+    ]) as Vault;
 
     await expect(vault.saveNote({ title: "Draft", markdown: "kept text" })).resolves.toMatchObject({
       markdown: "kept text",
@@ -114,6 +118,54 @@ describe("Trash lifecycle guards", () => {
       }),
     ).rejects.toThrow("Save the note");
   });
+
+  it("batches emptyTrash into a single filesystem replace and database delete", async () => {
+    const trashed = [
+      {
+        id: "a",
+        path: "notes/a.md",
+        title: "A",
+        tags: [],
+        revision: 1,
+        size: 1,
+        createdAt: "",
+        updatedAt: "",
+        deletedAt: "2026-01-01",
+      },
+      {
+        id: "b",
+        path: "notes/b.md",
+        title: "B",
+        tags: [],
+        revision: 1,
+        size: 1,
+        createdAt: "",
+        updatedAt: "",
+        deletedAt: "2026-01-02",
+      },
+    ];
+    const deleteNotes = vi.fn().mockResolvedValue(undefined);
+    const replace = vi.fn(async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+      commit("g1"),
+    );
+    const database = {
+      getNotes: async () => trashed,
+      getNote: async (id: string) => trashed.find((note) => note.id === id),
+      getAttachments: async () => [],
+      getNoteContents: async () => [],
+      getNoteMarkdown: async () => "x",
+      deleteNotes,
+    };
+    const vault = Reflect.construct(Vault, [
+      database,
+      { listFiles: async () => [], replace, readText: async () => "x" },
+      { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+    ]) as Vault;
+    await expect(vault.emptyTrash()).resolves.toBe(2);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(deleteNotes).toHaveBeenCalledTimes(1);
+    expect(deleteNotes.mock.calls[0][0]).toEqual(["b", "a"]);
+  });
 });
 
 describe("Atomic folder mutations", () => {
@@ -161,9 +213,14 @@ describe("Backup baselines", () => {
       getNotes: async () => [{ id: "n", path: "notes/n.md", title: "Note", revision: 1, tags: [] }],
       getAttachments: async () => [],
       getFileFolders: async () => [],
-      getBackupOperations: async () => [],
+      getBackupSnapshotRecords: async () => ({
+        operations: [],
+        noteContents: new Map([["n", "saved before changing targets"]]),
+        version: 1,
+      }),
       getNoteMarkdown: async () => "saved before changing targets",
       getGithubBackupState: async () => undefined,
+      getVaultVersion: async () => 1,
     };
     const coordination = { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() };
     const vault = Reflect.construct(Vault, [database, {}, coordination]) as Vault;
@@ -182,7 +239,7 @@ describe("Restore identity", () => {
     const replace = vi.fn();
     const coordination = { runExclusive: <T>(task: () => Promise<T>) => task() };
     const vault = Reflect.construct(Vault, [
-      { getVaultVersion: async () => 2 },
+      { getNotes: async () => [], getVaultVersion: async () => 2 },
       { replace },
       coordination,
     ]) as Vault;
@@ -199,7 +256,7 @@ describe("Restore identity", () => {
     const replaceVault = vi.fn();
     const coordination = { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() };
     const vault = Reflect.construct(Vault, [
-      { getVaultVersion: async () => 1, replaceVault },
+      { getNotes: async () => [], getVaultVersion: async () => 1, replaceVault },
       {
         replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
           commit("restored"),
@@ -430,25 +487,24 @@ it.each([false, true])(
       {
         getNotes: async () => [trash],
         getAttachments: async () => [attachment],
-        getNoteMarkdown: async () => "kept",
+        getNoteContents: async () => [{ noteId: trash.id, markdown: "kept" }],
         getVaultVersion: async () => 1,
         replaceVault,
       },
       filesystem,
       { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
     ]) as Vault;
-    await vault.restoreBackup(
-      collision ? [{ path: trash.path, contents: new Blob(["remote"]) }] : [],
-      {
-        manifest: {
-          version: 1,
-          notes: collision ? [{ ...trash, deletedAt: undefined }] : [],
-          attachments: [],
-        },
-        restoredAt: "now",
-        preserveTrash: true,
+    const inputFiles = collision ? [{ path: trash.path, contents: new Blob(["remote"]) }] : [];
+    await vault.restoreBackup(inputFiles, {
+      manifest: {
+        version: 1,
+        notes: collision ? [{ ...trash, deletedAt: undefined }] : [],
+        attachments: [],
       },
-    );
+      restoredAt: "now",
+      preserveTrash: true,
+    });
+    expect(inputFiles).toHaveLength(collision ? 1 : 0);
     const notes = replaceVault.mock.calls[0][0];
     expect(notes.filter((note: { deletedAt?: string }) => note.deletedAt)).toEqual([trash]);
     if (collision) {
@@ -570,3 +626,357 @@ it.each(["notes", "attachments", "files"] as const)(
     expect(replace).not.toHaveBeenCalled();
   },
 );
+
+it("bumps restored note revision when replacing an existing note with changed content", async () => {
+  const existing = {
+    id: "n",
+    path: "notes/n.md",
+    title: "Note",
+    sourcePath: "Note.md",
+    tags: [],
+    revision: 3,
+    size: 5,
+    createdAt: "",
+    updatedAt: "",
+  };
+  const replaceVault = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => [existing],
+      getNoteContents: async () => [{ noteId: existing.id, markdown: "local" }],
+      getVaultVersion: async () => 1,
+      replaceVault,
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("restored"),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.restoreBackup([{ path: existing.path, contents: new Blob(["restored"]) }], {
+    manifest: { version: 1, notes: [{ ...existing, revision: 3 }], attachments: [] },
+    restoredAt: "now",
+  });
+  expect(replaceVault.mock.calls[0][0][0].revision).toBe(4);
+});
+
+it("keeps the current revision when restoring an identical older note and blocks stale saves", async () => {
+  let storedNote = {
+    id: "n",
+    path: "notes/n.md",
+    title: "Note",
+    sourcePath: "Note.md",
+    tags: [] as string[],
+    revision: 5,
+    size: 5,
+    createdAt: "",
+    updatedAt: "",
+  };
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => [storedNote],
+      getNote: async (id: string) => (id === storedNote.id ? storedNote : undefined),
+      getNoteContents: async () => [{ noteId: storedNote.id, markdown: "same!" }],
+      getVaultVersion: async () => 1,
+      replaceVault: async (nextNotes: Array<typeof storedNote>) => {
+        storedNote = nextNotes[0]!;
+      },
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("restored"),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.restoreBackup([{ path: storedNote.path, contents: new Blob(["same!"]) }], {
+    manifest: { version: 1, notes: [{ ...storedNote, revision: 2 }], attachments: [] },
+    restoredAt: "now",
+  });
+  expect(storedNote.revision).toBe(5);
+  await expect(
+    vault.saveNote({
+      id: "n",
+      title: "Note",
+      markdown: "stale tab edit",
+      expectedRevision: 2,
+    }),
+  ).rejects.toThrow("changed in another tab");
+});
+
+it("rejects moving a note when a rebased attachment collides with an existing attachment", async () => {
+  const metadata = { revision: 1, size: 0, tags: [], createdAt: "", updatedAt: "" };
+  const notes = [
+    { id: "a", path: "notes/a.md", title: "A", sourcePath: "one/A.md", ...metadata },
+    { id: "b", path: "notes/b.md", title: "B", sourcePath: "two/B.md", ...metadata },
+  ];
+  const attachments = [
+    {
+      id: "att-1",
+      noteId: "a",
+      path: "attachments/a/att-1",
+      sourcePath: "one/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+    {
+      id: "att-2",
+      noteId: "b",
+      path: "attachments/b/att-2",
+      sourcePath: "two/PIC.PNG",
+      name: "PIC.PNG",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+  ];
+  const replace = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => notes,
+      getFileFolders: async () => [],
+      getAttachments: async () => attachments,
+      getNoteMarkdown: async () => "",
+      getBackupOperations: async () => [],
+      getVaultVersion: async () => 1,
+    },
+    { replace },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await expect(vault.moveNote("a", "two/A.md", "attachments")).rejects.toThrow(
+    "An attachment already uses that path",
+  );
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it("allows renaming an unrelated note when other attachments already share a path", async () => {
+  const metadata = { revision: 1, size: 0, tags: [], createdAt: "", updatedAt: "" };
+  const notes = [
+    { id: "a", path: "notes/a.md", title: "A", sourcePath: "A.md", ...metadata },
+    { id: "b", path: "notes/b.md", title: "B", sourcePath: "B.md", ...metadata },
+    { id: "c", path: "notes/c.md", title: "C", sourcePath: "C.md", ...metadata },
+  ];
+  const duplicateAttachment = (id: string, noteId: string) => ({
+    id,
+    noteId,
+    path: `attachments/${noteId}/${id}`,
+    sourcePath: "shared/pic.png",
+    name: "pic.png",
+    type: "image/png",
+    size: 1,
+    createdAt: "",
+    updatedAt: "",
+  });
+  const attachments = [duplicateAttachment("att-1", "a"), duplicateAttachment("att-2", "b")];
+  const replaceVault = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => notes,
+      getFileFolders: async () => [],
+      getAttachments: async () => attachments,
+      getNoteMarkdown: async () => "",
+      getBackupOperations: async () => [],
+      getVaultVersion: async () => 1,
+      replaceVault,
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("moved"),
+      read: async () => new Blob(["x"]),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.moveNote("c", "C-renamed.md", "attachments");
+  expect(replaceVault).toHaveBeenCalledTimes(1);
+  expect(
+    replaceVault.mock.calls[0][0].find((note: { id: string }) => note.id === "c").sourcePath,
+  ).toBe("C-renamed.md");
+});
+
+it("keeps another note's link to its own attachment when moving a note that shared the same attachment path", async () => {
+  const metadata = { revision: 1, size: 0, tags: [], createdAt: "", updatedAt: "" };
+  const notes = [
+    { id: "a", path: "notes/a.md", title: "A", sourcePath: "from/a.md", ...metadata },
+    { id: "b", path: "notes/b.md", title: "B", sourcePath: "from/b.md", ...metadata },
+  ];
+  const attachments = [
+    {
+      id: "att-a",
+      noteId: "a",
+      path: "attachments/a/att-a",
+      sourcePath: "from/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+    {
+      id: "att-b",
+      noteId: "b",
+      path: "attachments/b/att-b",
+      sourcePath: "from/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+  ];
+  const markdownById = new Map([
+    ["a", "![A](pic.png)"],
+    ["b", "![B](pic.png)"],
+  ]);
+  const replaceVault = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => notes,
+      getFileFolders: async () => [],
+      getAttachments: async () => attachments,
+      getNoteMarkdown: async (id: string) => markdownById.get(id),
+      getBackupOperations: async () => [],
+      getVaultVersion: async () => 1,
+      replaceVault,
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("moved"),
+      read: async () => new Blob(["x"]),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.moveNote("a", "to/a.md", "attachments");
+  const savedContents = replaceVault.mock.calls[0][1] as Array<{
+    noteId: string;
+    markdown: string;
+  }>;
+  const savedAttachments = replaceVault.mock.calls[0][2] as Array<{
+    id: string;
+    sourcePath?: string;
+  }>;
+  expect(savedAttachments.find((attachment) => attachment.id === "att-a")?.sourcePath).toBe(
+    "to/pic.png",
+  );
+  expect(savedAttachments.find((attachment) => attachment.id === "att-b")?.sourcePath).toBe(
+    "from/pic.png",
+  );
+  expect(savedContents.find((entry) => entry.noteId === "a")?.markdown).toBe("![A](pic.png)");
+  expect(savedContents.find((entry) => entry.noteId === "b")?.markdown).toBe("![B](pic.png)");
+});
+
+it("still rewrites active links to a moved attachment when only a trashed note shares its old path", async () => {
+  const metadata = { revision: 1, size: 0, tags: [], createdAt: "", updatedAt: "" };
+  const notes = [
+    { id: "a", path: "notes/a.md", title: "A", sourcePath: "from/a.md", ...metadata },
+    { id: "c", path: "notes/c.md", title: "C", sourcePath: "from/c.md", ...metadata },
+    {
+      id: "trashed",
+      path: "notes/trashed.md",
+      title: "Trashed",
+      sourcePath: "from/trashed.md",
+      deletedAt: "2026-10-01T00:00:00.000Z",
+      ...metadata,
+    },
+  ];
+  const attachments = [
+    {
+      id: "att-a",
+      noteId: "a",
+      path: "attachments/a/att-a",
+      sourcePath: "from/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+    {
+      id: "att-trashed",
+      noteId: "trashed",
+      path: "attachments/trashed/att-trashed",
+      sourcePath: "from/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+  ];
+  const markdownById = new Map([
+    ["a", "![A](pic.png)"],
+    ["c", "![C](pic.png)"],
+    ["trashed", "![Old](pic.png)"],
+  ]);
+  const replaceVault = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => notes,
+      getFileFolders: async () => [],
+      getAttachments: async () => attachments,
+      getNoteMarkdown: async (id: string) => markdownById.get(id),
+      getBackupOperations: async () => [],
+      getVaultVersion: async () => 1,
+      replaceVault,
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("moved"),
+      read: async () => new Blob(["x"]),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.moveNote("a", "to/a.md", "attachments");
+  const savedContents = replaceVault.mock.calls[0][1] as Array<{
+    noteId: string;
+    markdown: string;
+  }>;
+  expect(savedContents.find((entry) => entry.noteId === "c")?.markdown).toBe("![C](../to/pic.png)");
+});
+
+it("creates only one initial note when two callers race on an empty vault", async () => {
+  const notes: Array<{
+    id: string;
+    title: string;
+    path: string;
+    tags: string[];
+    revision: number;
+    size: number;
+    createdAt: string;
+    updatedAt: string;
+  }> = [];
+  let queue = Promise.resolve();
+  const coordination = {
+    runExclusive: <T>(task: () => Promise<T>) => {
+      const next = queue.then(task);
+      queue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    },
+    publish: vi.fn(),
+  };
+  const database = {
+    getNotes: async () => [...notes],
+    getAttachments: async () => [],
+    getFileFolders: async () => [],
+    getNote: async (id: string) => notes.find((note) => note.id === id),
+    putNote: async (metadata: (typeof notes)[number]) => {
+      notes.push(metadata);
+    },
+  };
+  const filesystem = { writeText: vi.fn().mockResolvedValue(undefined) };
+  const vault = Reflect.construct(Vault, [database, filesystem, coordination]) as Vault;
+  const create = vi.fn(() => ({ title: "Welcome", markdown: "# Welcome" }));
+  const [first, second] = await Promise.all([
+    vault.ensureInitialNote(create),
+    vault.ensureInitialNote(create),
+  ]);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(first.notes).toHaveLength(1);
+  expect(second.notes).toHaveLength(1);
+  expect(first.notes[0]!.id).toBe(second.notes[0]!.id);
+});

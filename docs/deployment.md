@@ -150,20 +150,20 @@ headers and CSP through SvelteKit.
 
 ## Continuous deployment
 
-The [CI workflow](../.github/workflows/ci.yml) runs checks and browser tests on pull requests
-and pushes to `main`. The browser job also validates the deployment bundle with Wrangler's
-dry-run. CI has no Cloudflare deployment credentials.
+The [CI workflow](../.github/workflows/ci.yml) runs checks, builds the production Worker, validates
+the deployment bundle with Wrangler's dry-run, and runs sharded browser tests on pull requests and
+pushes to `main`. CI has no Cloudflare deployment credentials.
 
 The separate [Production deployment workflow](../.github/workflows/production-release.yml)
-runs after successful main-push CI or a manual retry. It checks out the exact CI commit and
-requires that commit's latest main-push CI run to have completed successfully before building.
-Pull request, fork, failed, and cancelled CI runs cannot deploy. Deployment uses the existing
-`Production` GitHub environment and serializes releases without cancelling an active upload.
+runs after successful main-push CI or a manual retry. It skips superseded `main` snapshots up front
+before checking out or installing dependencies, then checks out the exact CI commit and requires
+that commit's latest main-push CI run to have completed successfully before building. Pull request,
+fork, failed, and cancelled CI runs cannot deploy. Deployment uses the existing `Production` GitHub
+environment and serializes releases without cancelling an active upload.
 
-The workflow builds once, validates the bundle with Wrangler's dry-run, then deploys that
-bundle. Just before deployment, it skips snapshots that are no longer the latest `main`
-commit so a delayed CI completion cannot roll production back. It does not create numbered
-GitHub releases or change the application version.
+The workflow builds once, rechecks that the snapshot is still the latest `main` commit so a delayed
+CI completion or concurrent push cannot roll production back, and deploys that bundle with Wrangler.
+It does not create numbered GitHub releases or change the application version.
 
 ### Cloudflare account API token
 

@@ -1,3 +1,5 @@
+import { errorMessage } from "#lib/errors.ts";
+import themeCatalog from "#lib/theme-catalog.json";
 import { createDraftController } from "./draft-controller.svelte.ts";
 import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
 import { createNoteCreationController } from "./note-creation-controller.svelte.ts";
@@ -9,7 +11,12 @@ import { createTransferController } from "./transfer-controller.svelte.ts";
 import { createGithubController } from "./github-controller.svelte.ts";
 import { createLazyResource } from "#lib/lazy-resource.ts";
 import { FileText } from "@lucide/svelte";
-import type { PaneEdge, PaneLayout, PaneOrder } from "#lib/components/app-types.ts";
+import type {
+  ImagePreviewState,
+  PaneEdge,
+  PaneLayout,
+  PaneOrder,
+} from "#lib/components/app-types.ts";
 
 import type { SettingsSection } from "#lib/components/settings-types.ts";
 import {
@@ -70,7 +77,6 @@ import {
   readThemePreference,
   watchSystemTheme,
 } from "#lib/theme.ts";
-import type { FindMatch } from "#lib/find-replace.ts";
 import { createFindReplace } from "./find-replace.svelte.ts";
 import { createPreviewRenderer } from "./preview-renderer.svelte.ts";
 import { createConfirmation } from "./confirmation.svelte.ts";
@@ -109,19 +115,16 @@ const loadLazyStylesModule = () => stylesResource.load();
 
 type SidebarState = { collapsed: boolean; open: boolean };
 
-export interface ImagePreviewState {
-  id: string;
-  name: string;
-  url: string;
-}
-
 export function createPageController() {
+  function resetSearch(): void {
+    if (searchTimer) window.clearTimeout(searchTimer);
+    searchTimer = undefined;
+    searchSequence += 1;
+  }
+
   const fileTreeController = createFileTreeController({
     get vault() {
       return vault;
-    },
-    set vault(value) {
-      vault = value;
     },
     get transferController() {
       return transferController;
@@ -150,9 +153,6 @@ export function createPageController() {
     get editor() {
       return editor;
     },
-    set editor(value) {
-      editor = value;
-    },
     get storageError() {
       return storageError;
     },
@@ -161,10 +161,6 @@ export function createPageController() {
     },
     get markdown() {
       return markdown;
-    },
-    set markdown(value) {
-      editor?.resetHistory();
-      markdown = value;
     },
     get lastSavedMarkdown() {
       return draft.lastSavedMarkdown;
@@ -184,14 +180,8 @@ export function createPageController() {
     get attachmentFolder() {
       return attachmentFolder;
     },
-    set attachmentFolder(value) {
-      attachmentFolder = value;
-    },
     get activeNoteId() {
       return activeNoteId;
-    },
-    set activeNoteId(value) {
-      activeNoteId = value;
     },
     get renameAttachmentFolder() {
       return renameAttachmentFolder;
@@ -201,9 +191,6 @@ export function createPageController() {
     },
     get imagePreview() {
       return imagePreview;
-    },
-    set imagePreview(value) {
-      imagePreview = value;
     },
     get closeImagePreview() {
       return closeImagePreview;
@@ -226,14 +213,8 @@ export function createPageController() {
     get trashedNotes() {
       return trashedNotes;
     },
-    set trashedNotes(value) {
-      trashedNotes = value;
-    },
     get paletteOpen() {
       return paletteOpen;
-    },
-    set paletteOpen(value) {
-      paletteOpen = value;
     },
     get closePalette() {
       return closePalette;
@@ -248,9 +229,6 @@ export function createPageController() {
   const transferController = createTransferController({
     get vault() {
       return vault;
-    },
-    set vault(value) {
-      vault = value;
     },
     get settleDraft() {
       return settleDraft;
@@ -279,30 +257,17 @@ export function createPageController() {
     get markdown() {
       return markdown;
     },
-    set markdown(value) {
-      editor?.resetHistory();
-      markdown = value;
-    },
     get localAttachmentUrls() {
       return localAttachmentUrls;
     },
-    set localAttachmentUrls(value) {
-      localAttachmentUrls = value;
-    },
     get activeNoteSourcePath() {
       return activeNoteSourcePath;
-    },
-    set activeNoteSourcePath(value) {
-      activeNoteSourcePath = value;
     },
     get preview() {
       return preview;
     },
     get activeNoteId() {
       return activeNoteId;
-    },
-    set activeNoteId(value) {
-      activeNoteId = value;
     },
     get noteTitle() {
       return noteTitle;
@@ -319,9 +284,6 @@ export function createPageController() {
     get disposed() {
       return disposed;
     },
-    set disposed(value) {
-      disposed = value;
-    },
     get authenticationRequest() {
       return authenticationRequest;
     },
@@ -337,20 +299,11 @@ export function createPageController() {
     get activeVaultId() {
       return activeVaultId;
     },
-    set activeVaultId(value) {
-      activeVaultId = value;
-    },
     get activeNoteId() {
       return activeNoteId;
     },
-    set activeNoteId(value) {
-      activeNoteId = value;
-    },
     get isOnline() {
       return isOnline;
-    },
-    set isOnline(value) {
-      isOnline = value;
     },
     get loadGithubModule() {
       return loadGithubModule;
@@ -364,9 +317,6 @@ export function createPageController() {
     get vault() {
       return vault;
     },
-    set vault(value) {
-      vault = value;
-    },
     get settleDraft() {
       return settleDraft;
     },
@@ -377,13 +327,10 @@ export function createPageController() {
       return settingsSection;
     },
     set settingsSection(value) {
-      settingsSection = value;
+      setSettingsSection(value);
     },
     get settingsOpen() {
       return settingsOpen;
-    },
-    set settingsOpen(value) {
-      settingsOpen = value;
     },
     get pendingBackupCount() {
       return pendingBackupCount;
@@ -397,18 +344,11 @@ export function createPageController() {
     get workspaceOperation() {
       return workspaceOperation;
     },
-    set workspaceOperation(value) {
-      workspaceOperation = value;
-    },
     get confirmation() {
       return confirmation;
     },
     get markdown() {
       return markdown;
-    },
-    set markdown(value) {
-      editor?.resetHistory();
-      markdown = value;
     },
     get lastSavedMarkdown() {
       return draft.lastSavedMarkdown;
@@ -428,24 +368,7 @@ export function createPageController() {
     set saveState(value) {
       draft.status = value;
     },
-    get searchTimer() {
-      return searchTimer;
-    },
-    set searchTimer(value) {
-      searchTimer = value;
-    },
-    get searchSequence() {
-      return searchSequence;
-    },
-    set searchSequence(value) {
-      searchSequence = value;
-    },
-    get folders() {
-      return folders;
-    },
-    set folders(value) {
-      folders = value;
-    },
+    resetSearch,
     get searchQuery() {
       return searchQuery;
     },
@@ -458,14 +381,8 @@ export function createPageController() {
     get resetActiveNote() {
       return resetActiveNote;
     },
-    get vaultAttachments() {
-      return vaultAttachments;
-    },
-    set vaultAttachments(value) {
-      vaultAttachments = value;
-    },
-    get runSearch() {
-      return runSearch;
+    get refreshFileTree() {
+      return refreshFileTree;
     },
   });
 
@@ -580,7 +497,7 @@ export function createPageController() {
   let remoteSyncRequested = false;
   const remoteChanges: VaultChangeEvent[] = [];
   let noteLoadSequence = 0;
-  let clearingVault = false;
+  let clearingVault = $state(false);
   let disposed = false;
   // Escape, then Tab or Shift+Tab, moves focus out of the editor instead of indenting.
   let editorTabLeaves = false;
@@ -613,8 +530,7 @@ export function createPageController() {
         if (vault && vaultPhase === "ready")
           observedVaultVersion = await vault.getVersion().catch(() => observedVaultVersion);
       } catch (error) {
-        storageError =
-          error instanceof Error ? error.message : "The operation could not be completed.";
+        storageError = errorMessage(error, "The operation could not be completed.");
         if (propagate) throw error;
       } finally {
         workspaceOperation = undefined;
@@ -667,8 +583,6 @@ export function createPageController() {
   const renderedBlockHtml = $derived(
     renderedBlocks.filter((block) => block.element).map((block) => block.html),
   );
-  const displayedRenderedBlocks = $derived(renderedBlockHtml);
-  const renderedMarkdown = $derived(renderedBlocks.map((block) => block.html).join(""));
   const renderedBlockLines = $derived(
     renderedBlocks.filter((block) => block.element).map((block) => block.lines),
   );
@@ -689,7 +603,7 @@ export function createPageController() {
     openSidebar: () => {
       const previous = { collapsed: sidebarCollapsed, open: sidebarOpen };
       sidebarCollapsed = false;
-      if (window.innerWidth <= 900) sidebarOpen = true;
+      if (singlePaneMode) sidebarOpen = true;
       return () => {
         sidebarCollapsed = previous.collapsed;
         sidebarOpen = previous.open;
@@ -964,11 +878,11 @@ export function createPageController() {
       );
     });
     const onPreferenceChange = (event: StorageEvent) => {
-      if (event.key === null || event.key === "onyx-theme") {
+      if (event.key === null || event.key === themeCatalog.storageKeys.mode) {
         preferencesController.theme = readThemePreference();
         preferencesController.resolvedTheme = applyTheme(preferencesController.theme);
       }
-      if (event.key === null || event.key === "onyx-color-theme") {
+      if (event.key === null || event.key === themeCatalog.storageKeys.color) {
         preferencesController.colorTheme = readColorTheme();
         applyColorTheme(preferencesController.colorTheme);
       }
@@ -990,23 +904,11 @@ export function createPageController() {
         await workspaceCommand(openVault)();
       })
       .catch((error) => {
-        storageError =
-          error instanceof Error ? error.message : "The vault registry could not be opened.";
+        storageError = errorMessage(error, "The vault registry could not be opened.");
         draft.status = "error";
         vaultPhase = "failed";
       })
-      .then(async () => {
-        try {
-          await goto("", {
-            shallow: true,
-            replace: true,
-            reset: false,
-            state: { onyxVaultId: activeVaultId, onyxNoteId: activeNoteId },
-          });
-        } catch {
-          // History is best-effort; the app works without it.
-        }
-      })
+      .then(() => syncHistoryState(activeNoteId, true))
       .finally(scheduleServiceWorkerRegistration);
     if (isOnline) scheduleGithubRestore();
     else githubController.githubState = "disconnected";
@@ -1020,7 +922,7 @@ export function createPageController() {
     };
     const onOnline = () => {
       isOnline = true;
-      scheduleGithubRestore();
+      void githubController.restoreGitHub();
     };
     const onOffline = () => {
       isOnline = false;
@@ -1091,7 +993,7 @@ export function createPageController() {
       if (previewSettleTimer !== undefined) window.clearTimeout(previewSettleTimer);
       if (serviceWorkerTimer) window.clearTimeout(serviceWorkerTimer);
       if (githubRestoreTimer) window.clearTimeout(githubRestoreTimer);
-      window.clearTimeout(githubController.autoBackupTimer);
+      githubController.dispose();
       unsubscribeVault?.();
       preview.dispose();
       releaseLocalAttachmentUrls();
@@ -1131,12 +1033,19 @@ export function createPageController() {
     }, DEFERRED_STARTUP_DELAY_MS);
   }
 
+  function setSettingsSection(value: SettingsSection): void {
+    settingsSection = value;
+    if (value === "github" && isOnline && githubRestoreTimer !== undefined) {
+      void githubController.restoreGitHub();
+    }
+  }
+
   async function openSettings(target: SettingsSection = "editor"): Promise<void> {
     if (!settingsOpen && document.activeElement instanceof HTMLElement) {
       settingsOpener = document.activeElement;
     }
     const request = ++settingsRequest;
-    settingsSection = target;
+    setSettingsSection(target);
     await loadDialogStyles();
     if (!disposed && request === settingsRequest) settingsOpen = true;
   }
@@ -1181,14 +1090,21 @@ export function createPageController() {
     }
   }
 
-  async function prepareVaultDeletion(): Promise<boolean> {
-    return settleDraft();
+  async function syncHistoryState(noteId: string, replace = false): Promise<void> {
+    try {
+      await goto("", {
+        shallow: true,
+        ...(replace ? { replace: true } : {}),
+        reset: false,
+        state: { onyxVaultId: activeVaultId, onyxNoteId: noteId },
+      });
+    } catch {
+      // History is best-effort; navigation still works without it.
+    }
   }
 
   function resetEditorAfterVaultClear(): void {
-    if (searchTimer) window.clearTimeout(searchTimer);
-    searchTimer = undefined;
-    searchSequence += 1;
+    resetSearch();
     noteLoadSequence += 1;
     searchQuery = "";
     searchState = { status: "idle" };
@@ -1229,6 +1145,10 @@ export function createPageController() {
   });
 
   const noteDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+  const commitDateFormatter = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 
   function formatNoteDate(value: string): string {
     if (!value) return "";
@@ -1237,9 +1157,7 @@ export function createPageController() {
 
   function formatCommitDate(value: string): string {
     if (!value) return "Unknown date";
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
-      new Date(value),
-    );
+    return commitDateFormatter.format(new Date(value));
   }
 
   async function openVault(): Promise<void> {
@@ -1263,24 +1181,21 @@ export function createPageController() {
       vault = opened;
       unsubscribeVault?.();
       unsubscribeVault = vault.subscribe(queueRemoteVaultSync);
-      let tree = await vault.listFileTree();
-      folders = tree.folders;
-      const createFirstNote = tree.notes.length === 0;
-      if (createFirstNote) {
+      const tree = await vault.ensureInitialNote(async () => {
         const legacyDraft =
           activeVault && isDefaultVault(activeVault) ? await readLegacyDraft() : "";
         const contents =
           legacyDraft || createInitialMarkdown(preferencesController.primaryModifier);
-        await vault.saveNote({
+        return {
           title: titleFromMarkdown(contents),
           markdown: contents,
-        });
-      }
-      const purged = await vault.purgeExpiredTrash().catch(() => []);
-      if (createFirstNote || purged.length > 0) tree = await vault.listFileTree();
+        };
+      });
+      folders = tree.folders;
       await loadNote(tree.notes[0]!.id);
       vaultAttachments = tree.attachments;
       trashedNotes = tree.trashedNotes;
+      paletteNotes = tree.notes;
       await runSearch("");
       if (searchQuery.trim()) await runSearch(searchQuery);
       [githubController.githubBackup, pendingBackupCount] = await Promise.all([
@@ -1289,6 +1204,16 @@ export function createPageController() {
       ]);
       observedVaultVersion = await vault.getVersion();
       vaultPhase = "ready";
+      void vault
+        .purgeExpiredTrash()
+        .then(async (purged) => {
+          if (purged.length === 0 || opened !== vault || disposed) return;
+          const count = await opened.countPendingBackupOperations().catch(() => undefined);
+          if (opened !== vault || disposed) return;
+          if (count !== undefined) pendingBackupCount = count;
+          await refreshFileTree();
+        })
+        .catch(() => undefined);
       appendNativeDirectoryNotice();
       if (detectBrowserStorageSupport().persistentStorage) void ensurePersistentStorage();
     } catch (error) {
@@ -1297,7 +1222,7 @@ export function createPageController() {
       vault = undefined;
       await failed?.close();
       vaultPhase = "failed";
-      storageError = error instanceof Error ? error.message : "Your notes could not be opened.";
+      storageError = errorMessage(error, "Your notes could not be opened.");
       draft.status = "error";
     }
   }
@@ -1311,7 +1236,7 @@ export function createPageController() {
       activeVaultId = id;
       await reopenVault();
     } catch (error) {
-      storageError = error instanceof Error ? error.message : "The vault could not be selected.";
+      storageError = errorMessage(error, "The vault could not be selected.");
     }
   }
 
@@ -1327,7 +1252,7 @@ export function createPageController() {
       activeVaultId = descriptor.id;
       await reopenVault();
     } catch (error) {
-      storageError = error instanceof Error ? error.message : "The vault could not be created.";
+      storageError = errorMessage(error, "The vault could not be created.");
     }
   }
 
@@ -1351,7 +1276,7 @@ export function createPageController() {
       );
       vaults = registry.vaults;
     } catch (error) {
-      storageError = error instanceof Error ? error.message : "The vault name could not be saved.";
+      storageError = errorMessage(error, "The vault name could not be saved.");
       throw error;
     }
   }
@@ -1368,15 +1293,11 @@ export function createPageController() {
     vault = undefined;
     await previousVault?.close();
     resetEditorAfterVaultClear();
-    githubController.githubBackup = undefined;
-    githubController.autoBackupPaused = false;
+    githubController.resetForVaultSwitch();
     recentNoteIds = [];
     paletteOpen = false;
     find.close();
     pendingBackupCount = 0;
-    githubController.backupState = "idle";
-    githubController.backupMessage = "";
-    githubController.backupCommitUrl = "";
     sidebarOpen = false;
     await openVault();
   }
@@ -1713,27 +1634,10 @@ export function createPageController() {
       return;
     }
     const sourceId = activeNoteId;
-    try {
-      await goto("", {
-        shallow: true,
-        replace: true,
-        reset: false,
-        state: { onyxVaultId: activeVaultId, onyxNoteId: sourceId },
-      });
-    } catch {
-      // History is best-effort; navigation still works without it.
-    }
+    await syncHistoryState(sourceId, true);
     await selectNote(id);
     if (activeNoteId !== id) return;
-    try {
-      await goto("", {
-        shallow: true,
-        reset: false,
-        state: { onyxVaultId: activeVaultId, onyxNoteId: id },
-      });
-    } catch {
-      // Ignore history failures after a successful navigation.
-    }
+    await syncHistoryState(id);
     if (fragment) await scrollToNoteFragment(fragment);
   }
 
@@ -1869,10 +1773,6 @@ export function createPageController() {
     writeLocalStorage("onyx:scroll-sync", String(scrollSync));
   }
 
-  function handleEditorChange(value: string): void {
-    updateMarkdown(value);
-  }
-
   function isEditorTarget(target: EventTarget | null): boolean {
     if (!editor) return false;
     if (target === null) return editor.hasFocus;
@@ -1899,8 +1799,9 @@ export function createPageController() {
     const end = Math.max(selection.start, selection.end);
     if (start === end && replacement.length === 0) return false;
     if (!editor) return false;
+    const current = editor.value;
     editor.setSelectionRange(start, end);
-    editor.edit(`${markdown.slice(0, start)}${replacement}${markdown.slice(end)}`, {
+    editor.edit(`${current.slice(0, start)}${replacement}${current.slice(end)}`, {
       start: start + replacement.length,
       end: start + replacement.length,
     });
@@ -1941,14 +1842,14 @@ export function createPageController() {
 
   function copyEditorSelection(target: EventTarget | null = document.activeElement): boolean {
     const selection = getEditorSelection(target);
-    if (!selection || selection.start === selection.end) return false;
-    return writeEditorClipboard(markdown.slice(selection.start, selection.end));
+    if (!editor || !selection || selection.start === selection.end) return false;
+    return writeEditorClipboard(editor.value.slice(selection.start, selection.end));
   }
 
   function cutEditorSelection(target: EventTarget | null = document.activeElement): boolean {
     const selection = getEditorSelection(target);
-    if (!selection || selection.start === selection.end) return false;
-    if (!writeEditorClipboard(markdown.slice(selection.start, selection.end))) return false;
+    if (!editor || !selection || selection.start === selection.end) return false;
+    if (!writeEditorClipboard(editor.value.slice(selection.start, selection.end))) return false;
     return replaceEditorSelection(selection, "");
   }
 
@@ -1976,10 +1877,8 @@ export function createPageController() {
     event.preventDefault();
     const from = Math.min(selection.start, selection.end);
     const to = Math.max(selection.start, selection.end);
-    replaceEditorSelection(
-      selection,
-      pasteUrlOverSelection(markdown.slice(from, to), text) ?? text,
-    );
+    const selectedText = (editor?.value ?? markdown).slice(from, to);
+    replaceEditorSelection(selection, pasteUrlOverSelection(selectedText, text) ?? text);
   }
 
   function handleEditorDragOver(event: DragEvent): void {
@@ -2077,7 +1976,7 @@ export function createPageController() {
       pendingBackupCount = await currentVault.countPendingBackupOperations();
       storageError = "";
     } catch (error) {
-      storageError = error instanceof Error ? error.message : "The file could not be attached.";
+      storageError = errorMessage(error, "The file could not be attached.");
       if (currentVault === vault && !disposed) await refreshFileTree().catch(() => undefined);
     } finally {
       if (!adopted) for (const url of urls) URL.revokeObjectURL(url.url);
@@ -2139,8 +2038,7 @@ export function createPageController() {
       storageError = "";
       return true;
     } catch (error) {
-      storageError =
-        error instanceof Error ? error.message : "The attachments folder could not be renamed.";
+      storageError = errorMessage(error, "The attachments folder could not be renamed.");
       return false;
     }
   }
@@ -2217,11 +2115,11 @@ export function createPageController() {
       await runSearch(searchQuery);
       return;
     }
-    const { markdown: contents, ...note } = saved;
+    const { markdown: _contents, ...note } = saved;
     const others = results.filter((result) => result.note.id !== note.id);
     results = note.deletedAt
       ? others
-      : [listedSearchResult(note, contents), ...others].sort((left, right) =>
+      : [listedSearchResult(note), ...others].sort((left, right) =>
           left.note.updatedAt < right.note.updatedAt
             ? 1
             : left.note.updatedAt > right.note.updatedAt
@@ -2253,8 +2151,7 @@ export function createPageController() {
       searchState = {
         status: "failed",
         query,
-        message:
-          error instanceof Error ? error.message : "Search is unavailable. Try another query.",
+        message: errorMessage(error, "Search is unavailable. Try another query."),
       };
       settledSearchSequence = sequence;
     }
@@ -2269,7 +2166,7 @@ export function createPageController() {
     const target = editor;
     if (!target || editorBlocked) return;
     const edit = toggleInlineSyntax(
-      markdown,
+      target.value,
       target.selectionStart,
       target.selectionEnd,
       before,
@@ -2283,10 +2180,11 @@ export function createPageController() {
   function prefixLine(prefix: string): void {
     const target = editor;
     if (!target || editorBlocked) return;
+    const current = target.value;
     const relativeCursor = target.selectionStart;
-    const start = markdown.lastIndexOf("\n", relativeCursor - 1) + 1;
+    const start = current.lastIndexOf("\n", relativeCursor - 1) + 1;
     const nextCursor = relativeCursor + prefix.length;
-    target.edit(`${markdown.slice(0, start)}${prefix}${markdown.slice(start)}`, {
+    target.edit(`${current.slice(0, start)}${prefix}${current.slice(start)}`, {
       start: nextCursor,
       end: nextCursor,
     });
@@ -2466,7 +2364,7 @@ export function createPageController() {
   }
 
   function toggleSidebar(): void {
-    if (window.innerWidth <= 900) sidebarOpen = !sidebarOpen;
+    if (singlePaneMode) sidebarOpen = !sidebarOpen;
     else sidebarCollapsed = !sidebarCollapsed;
   }
 
@@ -2507,7 +2405,7 @@ export function createPageController() {
     }
     paletteSidebarState = { collapsed: sidebarCollapsed, open: sidebarOpen };
     sidebarCollapsed = false;
-    if (window.innerWidth <= 900) sidebarOpen = true;
+    if (singlePaneMode) sidebarOpen = true;
     paletteOpen = true;
     void refreshPaletteNotes();
   }
@@ -2539,9 +2437,7 @@ export function createPageController() {
   }
 
   function resetPaletteSearch(): void {
-    if (searchTimer) window.clearTimeout(searchTimer);
-    searchTimer = undefined;
-    searchSequence += 1;
+    resetSearch();
     searchQuery = "";
     searchState = { status: "idle" };
     notePage = 0;
@@ -2559,11 +2455,14 @@ export function createPageController() {
   }
 
   return {
-    get sidebarSort() {
-      return preferencesController.sidebarSort;
-    },
-    setSidebarSort: preferencesController.setSidebarSort,
     creation,
+    history,
+    find,
+    github: githubController,
+    preferences: preferencesController,
+    transfer: transferController,
+    fileTree: fileTreeController,
+    confirmation,
     get outline() {
       return outline;
     },
@@ -2572,17 +2471,6 @@ export function createPageController() {
     },
     navigateOutline,
     linkUnlinkedMention: workspaceCommand(linkUnlinkedMention),
-    configureEncryption: githubController.configureEncryption,
-    get restorePassphrase() {
-      return githubController.restorePassphrase;
-    },
-    set restorePassphrase(value: string) {
-      githubController.restorePassphrase = value;
-    },
-    history,
-    get printHtml() {
-      return transferController.printHtml;
-    },
     get saveConflict() {
       return draft.conflict;
     },
@@ -2620,30 +2508,6 @@ export function createPageController() {
     get searchPending() {
       return searchPending;
     },
-    get findOpen() {
-      return find.isOpen;
-    },
-    get findQuery() {
-      return find.query;
-    },
-    get findReplacement() {
-      return find.replacement;
-    },
-    get findMatchCase() {
-      return find.matchCase;
-    },
-    get findWholeWord() {
-      return find.wholeWord;
-    },
-    get findMatchCount() {
-      return find.matches.length;
-    },
-    get activeFindMatch() {
-      return find.activeMatch;
-    },
-    get findMatches(): FindMatch[] {
-      return find.matches;
-    },
     get findCanEdit() {
       return findCanEdit;
     },
@@ -2659,9 +2523,6 @@ export function createPageController() {
     get saveState() {
       return draft.status;
     },
-    get transferState() {
-      return transferController.transferState;
-    },
     get storageError() {
       return storageError;
     },
@@ -2670,30 +2531,6 @@ export function createPageController() {
     },
     get isOnline() {
       return isOnline;
-    },
-    get githubState() {
-      return githubController.githubState;
-    },
-    get githubUser() {
-      return githubController.githubUser;
-    },
-    get githubMessage() {
-      return githubController.githubMessage;
-    },
-    get githubBackup() {
-      return githubController.githubBackup;
-    },
-    get backupState() {
-      return githubController.backupState;
-    },
-    get backupMessage() {
-      return githubController.backupMessage;
-    },
-    set backupMessage(value: string) {
-      githubController.backupMessage = value;
-    },
-    get backupCommitUrl() {
-      return githubController.backupCommitUrl;
     },
     get settingsOpen() {
       return settingsOpen;
@@ -2706,97 +2543,10 @@ export function createPageController() {
       return settingsSection;
     },
     set settingsSection(value: SettingsSection) {
-      settingsSection = value;
+      setSettingsSection(value);
     },
     get pendingBackupCount() {
       return pendingBackupCount;
-    },
-    get restoreModalOpen() {
-      return githubController.restoreModalOpen;
-    },
-    set restoreModalOpen(value: boolean) {
-      if (githubController.restoreState === "restoring") return;
-      githubController.restoreModalOpen = value;
-      if (!value) githubController.invalidateRestoreSource();
-    },
-    get restoreState() {
-      return githubController.restoreState;
-    },
-    get restoreMessage() {
-      return githubController.restoreMessage;
-    },
-    get restoreCommits() {
-      return githubController.restoreCommits;
-    },
-    get selectedRestoreSha() {
-      return githubController.selectedRestoreSha;
-    },
-    set selectedRestoreSha(value: string) {
-      if (githubController.restoreState === "restoring") return;
-      githubController.selectedRestoreSha = value;
-    },
-    get restoreOwner() {
-      return githubController.restoreOwner;
-    },
-    set restoreOwner(value: string) {
-      if (githubController.restoreState === "restoring" || value === githubController.restoreOwner)
-        return;
-      githubController.restoreOwner = value;
-      githubController.invalidateRestoreSource();
-    },
-    get restoreRepository() {
-      return githubController.restoreRepository;
-    },
-    set restoreRepository(value: string) {
-      if (
-        githubController.restoreState === "restoring" ||
-        value === githubController.restoreRepository
-      )
-        return;
-      githubController.restoreRepository = value;
-      githubController.invalidateRestoreSource();
-    },
-    get restoreBranch() {
-      return githubController.restoreBranch;
-    },
-    set restoreBranch(value: string) {
-      if (githubController.restoreState === "restoring" || value === githubController.restoreBranch)
-        return;
-      githubController.restoreBranch = value;
-      githubController.invalidateRestoreSource();
-    },
-    get restoreDirectory() {
-      return githubController.restoreDirectory;
-    },
-    set restoreDirectory(value: string) {
-      if (
-        githubController.restoreState === "restoring" ||
-        value === githubController.restoreDirectory
-      )
-        return;
-      githubController.restoreDirectory = value;
-      githubController.invalidateRestoreSource();
-    },
-    get theme() {
-      return preferencesController.theme;
-    },
-    get resolvedTheme() {
-      return preferencesController.resolvedTheme;
-    },
-    get colorTheme() {
-      return preferencesController.colorTheme;
-    },
-    get fonts() {
-      return preferencesController.fonts;
-    },
-    get fontCategories() {
-      return preferencesController.fontCategories;
-    },
-    get shortcuts() {
-      return preferencesController.shortcuts;
-    },
-    get primaryModifier() {
-      return preferencesController.primaryModifier;
     },
     get sourcePaneVisible() {
       return sourcePaneVisible;
@@ -2812,9 +2562,6 @@ export function createPageController() {
     },
     get paneOrder() {
       return paneOrder;
-    },
-    get singlePaneMode() {
-      return singlePaneMode;
     },
     get splitRatio() {
       return splitRatio;
@@ -2837,20 +2584,11 @@ export function createPageController() {
     get hasContent() {
       return hasContent;
     },
-    get renderedMarkdown() {
-      return renderedMarkdown;
-    },
     get renderedBlocks() {
       return renderedBlockHtml;
     },
-    get displayedRenderedBlocks() {
-      return displayedRenderedBlocks;
-    },
     get renderedBlockLines() {
       return renderedBlockLines;
-    },
-    get printing() {
-      return transferController.printing;
     },
     get paletteItems() {
       return paletteItems;
@@ -2858,21 +2596,11 @@ export function createPageController() {
     get paletteOpen() {
       return paletteOpen;
     },
-    set paletteOpen(value: boolean) {
-      if (value) openPalette();
-      else closePalette();
-    },
     get sidebarOpen() {
       return sidebarOpen;
     },
-    set sidebarOpen(value: boolean) {
-      sidebarOpen = value;
-    },
     get sidebarCollapsed() {
       return sidebarCollapsed;
-    },
-    set sidebarCollapsed(value: boolean) {
-      sidebarCollapsed = value;
     },
     get sidebarSide() {
       return sidebarSide;
@@ -2898,29 +2626,11 @@ export function createPageController() {
     set searchInput(value: HTMLInputElement | undefined) {
       searchInput = value;
     },
-    get findInput() {
-      return find.input;
-    },
-    set findInput(value: HTMLInputElement | undefined) {
-      find.input = value;
-    },
-    get findReplaceInput() {
-      return find.replaceInput;
-    },
-    set findReplaceInput(value: HTMLInputElement | undefined) {
-      find.replaceInput = value;
-    },
     get noteList() {
       return noteList;
     },
     set noteList(value: HTMLElement | undefined) {
       noteList = value;
-    },
-    get folderInput() {
-      return transferController.folderInput;
-    },
-    set folderInput(value: HTMLInputElement | undefined) {
-      transferController.folderInput = value;
     },
     get attachmentInput() {
       return attachmentInput;
@@ -2943,47 +2653,23 @@ export function createPageController() {
     get trashedNotes() {
       return trashedNotes;
     },
-    get trashOpen() {
-      return fileTreeController.trashOpen;
-    },
-    set trashOpen(value: boolean) {
-      if (value !== fileTreeController.trashOpen) fileTreeController.toggleTrash();
-    },
-    get zipInput() {
-      return transferController.zipInput;
-    },
-    set zipInput(value: HTMLInputElement | undefined) {
-      transferController.zipInput = value;
+    get backlinks() {
+      return backlinks;
     },
     selectVault: workspaceCommand(selectVault, "navigation"),
     createVault: workspaceCommand(createVault),
     renameVault: workspaceCommand(renameVault, "mutation", true),
     createNote: workspaceCommand(fileTreeController.createNote),
     queueSearch,
-    openFind,
-    closeFind: find.close,
-    setFindQuery: find.setQuery,
-    setFindReplacement: find.setReplacement,
-    setFindMatchCase: find.setMatchCase,
-    setFindWholeWord: find.setWholeWord,
-    previousFindMatch: find.previous,
-    nextFindMatch: find.next,
-    replaceFind: find.replace,
-    replaceAllFind: find.replaceAll,
     openPalette,
     closePalette,
     openSettings,
     closeSettings,
-    connectGitHub: githubController.connectGitHub,
-    disconnectGitHub: githubController.disconnectGitHub,
     moveNoteFocus,
     selectNote: workspaceCommand(selectNote, "navigation"),
     openNoteLink: workspaceCommand(openNoteLink, "navigation"),
     openWikiLink: workspaceCommand(openWikiLink, "navigation"),
     openTag,
-    get backlinks() {
-      return backlinks;
-    },
     openBacklink: workspaceCommand((id: string) => navigateToNote(id), "navigation"),
     createFile: workspaceCommand(fileTreeController.createNote, "mutation", true),
     createFolder: workspaceCommand(fileTreeController.createFolder, "mutation", true),
@@ -3000,10 +2686,9 @@ export function createPageController() {
     restoreFile: workspaceCommand(fileTreeController.restoreFile),
     purgeFile: workspaceCommand(fileTreeController.purgeFile),
     emptyTrash: workspaceCommand(fileTreeController.emptyTrash),
-    toggleTrash: fileTreeController.toggleTrash,
-    copyFilePath: fileTreeController.copyFilePath,
     changeNotePage,
     saveDraft,
+    settleDraft,
     openVault: workspaceCommand(openVault),
     dismissStorageNotice,
     toggleSidebar,
@@ -3018,20 +2703,15 @@ export function createPageController() {
         dock: setSidebarSide,
       });
     },
-    insertSyntax,
-    prefixLine,
     setSplitRatio,
     saveSplitRatio,
     setContentWidth,
     toggleSourcePane,
     toggleRenderedPane,
-    swapPanes,
-    togglePaneLayout,
     placePane,
-    copyNoteAs: transferController.copyNoteAs,
     exportNoteAs: workspaceCommand(transferController.exportNoteAs),
     toggleScrollSync,
-    handleEditorChange,
+    updateMarkdown,
     handleEditorPaste,
     handleEditorDragOver,
     handleEditorDrop,
@@ -3047,45 +2727,16 @@ export function createPageController() {
     previewAttachment,
     openAttachmentInNewTab,
     closeImagePreview,
-    updateMarkdown,
-    setTheme: preferencesController.setTheme,
-    setColorTheme: preferencesController.setColorTheme,
-    setFont: preferencesController.setFont,
-    setFontCategory: preferencesController.setFontCategory,
-    resetFonts: preferencesController.resetFonts,
-    setShortcut: preferencesController.setShortcut,
-    resetShortcuts: preferencesController.resetShortcuts,
     selectBackupRepository: workspaceCommand(githubController.selectBackupRepository),
     forgetBackupRepository: workspaceCommand(githubController.forgetBackupRepository),
-    setAutoBackup: githubController.setAutoBackup,
     beginBackup: workspaceCommand(githubController.beginBackup),
     openRestore: workspaceCommand(githubController.openRestore),
     importFolder: workspaceCommand(transferController.importFolder),
     importZip: workspaceCommand(transferController.importZip),
     exportFolder: workspaceCommand(transferController.exportFolder),
     exportZip: workspaceCommand(transferController.exportZip),
-    prepareVaultDeletion,
     clearVault: workspaceCommand(clearVault, "mutation", true),
-    loadRestoreCommits: githubController.loadRestoreCommits,
-    get mergeUnlock() {
-      return githubController.mergeUnlock;
-    },
-    submitMergeUnlock: githubController.submitMergeUnlock,
     restoreSelectedCommit: workspaceCommand(githubController.restoreSelectedCommit),
     formatCommitDate,
-    dismissBackupMessage() {
-      githubController.backupMessage = "";
-    },
-    get confirmation() {
-      return confirmation.request;
-    },
-    confirmAction: confirmation.confirm,
-    cancelAction: confirmation.cancel,
-    get transferMessage() {
-      return transferController.transferMessage;
-    },
-    dismissTransferMessage() {
-      transferController.transferMessage = "";
-    },
   };
 }

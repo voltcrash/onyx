@@ -1,6 +1,17 @@
 import { createLazyResource } from "./lazy-resource.js";
 import type { CopyableNoteFormat } from "./components/note-formats.js";
-import { outputFileName } from "./output-utils.js";
+
+export function outputFileName(title: string, extension: string): string {
+  const stem =
+    title
+      .normalize("NFKD")
+      .replace(/[^\w\s-]+/g, "")
+      .trim()
+      .replace(/\s+/g, "-")
+      .toLowerCase()
+      .slice(0, 60) || "note";
+  return `${stem}.${extension}`;
+}
 
 type MarkdownModule = typeof import("./markdown.js");
 type MarkdownOutputModule = typeof import("./markdown-output.js");

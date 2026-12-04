@@ -1,3 +1,4 @@
+import { errorMessage } from "#lib/errors.ts";
 import { createBackupKey, unlockBackupKey, type BackupEncryption } from "#lib/backup-crypto.ts";
 import type { ConfirmationOptions, ConfirmationRequest } from "./confirmation.svelte.ts";
 import type {
@@ -10,92 +11,66 @@ import type { SettingsSection } from "#lib/components/settings-types.ts";
 import { suggestedRepositoryName, Vault, type VaultDescriptor } from "#lib/storage/index.ts";
 import type { GithubBackupCommit, GithubBackupConflictError, GithubUser } from "#lib/github.ts";
 import { githubTargetKey } from "#lib/storage/types.ts";
-import type { AttachmentMetadata, FolderMetadata, GithubBackupState } from "#lib/storage/types.ts";
+import type { GithubBackupState, NoteMetadata } from "#lib/storage/types.ts";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 interface ControllerHost {
-  disposed: boolean;
+  readonly disposed: boolean;
   authenticationRequest: number;
   githubRestoreTimer: number | undefined;
-  activeVaultId: string;
-  activeNoteId: string;
-  isOnline: boolean;
+  readonly activeVaultId: string;
+  readonly activeNoteId: string;
+  readonly isOnline: boolean;
   loadGithubModule: () => Promise<typeof import("#lib/github.ts")>;
   authenticationCleanup: (() => void) | undefined;
-  vault: Vault | undefined;
+  readonly vault: Vault | undefined;
   settleDraft: () => Promise<boolean>;
   openSettings: (target?: SettingsSection) => Promise<void>;
   settingsSection: SettingsSection;
-  settingsOpen: boolean;
+  readonly settingsOpen: boolean;
   pendingBackupCount: number;
-  AUTO_BACKUP_DELAY_MS: number;
-  workspaceOperation: string | undefined;
+  readonly AUTO_BACKUP_DELAY_MS: number;
+  readonly workspaceOperation: string | undefined;
   confirmation: {
     readonly request: ConfirmationRequest | undefined;
     ask: (options: ConfirmationOptions) => Promise<boolean>;
-    confirm: () => void;
     cancel: () => void;
-    dispose: () => void;
   };
-  markdown: string;
-  lastSavedMarkdown: string;
+  readonly markdown: string;
+  readonly lastSavedMarkdown: string;
   saveDraft: () => Promise<boolean>;
-  activeVault: VaultDescriptor;
+  readonly activeVault: VaultDescriptor;
   loadDialogStyles: () => Promise<void>;
   saveState: SaveState;
-  searchTimer: number | undefined;
-  searchSequence: number;
-  folders: FolderMetadata[];
+  resetSearch: () => void;
   searchQuery: string;
   loadNote: (id: string) => Promise<void>;
   resetActiveNote: () => void;
-  vaultAttachments: AttachmentMetadata[];
-  runSearch: (query: string) => Promise<void>;
+  refreshFileTree: () => Promise<NoteMetadata[]>;
 }
 export function createGithubController(host: ControllerHost) {
   let githubUser = $state<GithubUser>();
-
   let githubState = $state<GithubState>("disconnected");
-
   let githubMessage = $state("");
-
   let githubBackup = $state<GithubBackupState>();
-
   let backupState = $state<BackupState>("idle");
-
   let backupSequence = 0;
-
   let backupMessage = $state("");
-
   let backupCommitUrl = $state("");
-
   let autoBackupTimer: number | undefined;
-
   let autoBackupPaused = $state(false);
-
   let restoreModalOpen = $state(false);
-
   let restoreSequence = 0;
-
   let restoreSource: { configuration: GithubBackupState; version: number } | undefined;
-
   let restoreState = $state<RestoreState>("idle");
-
   let restoreMessage = $state("");
-
   let restoreCommits = $state<GithubBackupCommit[]>([]);
-
   let selectedRestoreSha = $state("");
-
   let restoreOwner = $state("");
-
   let restoreRepository = $state("onyx-vault");
-
   let restoreBranch = $state("main");
-
   let restoreDirectory = $state("vault");
   let restorePassphrase = $state("");
-
   let mergeUnlock = $state(false);
   let pendingUnlock:
     | { encryption: BackupEncryption; resolve: (passphrase: string | undefined) => void }
@@ -128,7 +103,7 @@ export function createGithubController(host: ControllerHost) {
       pending.resolve(passphrase);
     } catch (error) {
       restoreState = "error";
-      restoreMessage = error instanceof Error ? error.message : "The backup could not be unlocked.";
+      restoreMessage = errorMessage(error, "The backup could not be unlocked.");
     }
   }
 
@@ -208,15 +183,13 @@ export function createGithubController(host: ControllerHost) {
     } catch (error) {
       if (host.disposed || request !== host.authenticationRequest) return;
       githubState = "error";
-      githubMessage = error instanceof Error ? error.message : "GitHub authentication failed.";
+      githubMessage = errorMessage(error, "GitHub authentication failed.");
     }
   }
 
   async function disconnectGitHub(): Promise<void> {
     if (!host.isOnline) return;
     host.authenticationRequest += 1;
-    githubUser = undefined;
-    githubState = "disconnected";
     try {
       await (await host.loadGithubModule()).disconnectGithub();
       githubUser = undefined;
@@ -224,7 +197,7 @@ export function createGithubController(host: ControllerHost) {
       githubMessage = "";
     } catch (error) {
       githubState = "error";
-      githubMessage = error instanceof Error ? error.message : "GitHub could not be disconnected.";
+      githubMessage = errorMessage(error, "GitHub could not be disconnected.");
     }
   }
 
@@ -236,8 +209,7 @@ export function createGithubController(host: ControllerHost) {
       await (await host.loadGithubModule()).connectGithub();
     } catch (error) {
       githubState = "error";
-      githubMessage =
-        error instanceof Error ? error.message : "GitHub sign-in could not be started.";
+      githubMessage = errorMessage(error, "GitHub sign-in could not be started.");
     }
   }
 
@@ -341,7 +313,7 @@ export function createGithubController(host: ControllerHost) {
         backupMessage =
           github && error instanceof github.GithubBackupConflictError
             ? "Automatic backup paused because GitHub has a newer backup. Back up now to review the changes and choose how to continue."
-            : `Automatic backup paused: ${error instanceof Error ? error.message : "the GitHub backup failed."} Back up now to try again.`;
+            : `Automatic backup paused: ${errorMessage(error, "the GitHub backup failed.")} Back up now to try again.`;
         return;
       }
       if (github && error instanceof github.GithubBackupConflictError) {
@@ -356,13 +328,26 @@ export function createGithubController(host: ControllerHost) {
     if (host.disposed || opened !== host.vault) return;
     githubBackup = await opened.getGithubBackupState();
     host.pendingBackupCount = await opened.countPendingBackupOperations();
-    const notes = await opened.listNotes();
-    host.folders = await opened.listFolders();
-    host.vaultAttachments = await opened.listAttachments();
+    const notes = await host.refreshFileTree();
     const selected = notes.find((note) => note.id === host.activeNoteId) ?? notes[0];
     if (selected) await host.loadNote(selected.id);
     else host.resetActiveNote();
-    await host.runSearch(host.searchQuery);
+  }
+
+  function resetForVaultSwitch(): void {
+    githubBackup = undefined;
+    autoBackupPaused = false;
+    backupState = "idle";
+    backupMessage = "";
+    backupCommitUrl = "";
+  }
+
+  function dispose(): void {
+    clearTimeout(autoBackupTimer);
+    autoBackupTimer = undefined;
+    mergeUnlock = false;
+    pendingUnlock?.resolve(undefined);
+    pendingUnlock = undefined;
   }
 
   function scheduleAutoBackup(due: boolean): void {
@@ -550,8 +535,7 @@ export function createGithubController(host: ControllerHost) {
       if (host.disposed || sequence !== restoreSequence || opened !== host.vault) return;
       restoreCommits = [];
       restoreState = "error";
-      restoreMessage =
-        error instanceof Error ? error.message : "GitHub backups could not be loaded.";
+      restoreMessage = errorMessage(error, "GitHub backups could not be loaded.");
     }
   }
 
@@ -569,9 +553,7 @@ export function createGithubController(host: ControllerHost) {
     const sha = selectedRestoreSha;
     if (!(await host.settleDraft())) return;
     const previousSaveState = host.saveState;
-    if (host.searchTimer) window.clearTimeout(host.searchTimer);
-    host.searchTimer = undefined;
-    host.searchSequence += 1;
+    host.resetSearch();
     host.saveState = "loading";
     restoreState = "restoring";
     restoreMessage = "Downloading and rebuilding your local vault…";
@@ -587,13 +569,10 @@ export function createGithubController(host: ControllerHost) {
       if (host.disposed || opened !== host.vault) return;
       githubBackup = result.state;
       host.pendingBackupCount = await host.vault.countPendingBackupOperations();
-      const notes = await host.vault.listNotes();
-      host.folders = await host.vault.listFolders();
       host.searchQuery = "";
+      const notes = await host.refreshFileTree();
       if (notes[0]) await host.loadNote(notes[0].id);
       else host.resetActiveNote();
-      host.vaultAttachments = await host.vault.listAttachments();
-      await host.runSearch("");
       restoreModalOpen = false;
       restoreState = "idle";
       backupState = "success";
@@ -602,22 +581,14 @@ export function createGithubController(host: ControllerHost) {
     } catch (error) {
       host.saveState = previousSaveState;
       restoreState = "error";
-      restoreMessage =
-        error instanceof Error ? error.message : "The GitHub backup could not be restored.";
+      restoreMessage = errorMessage(error, "The GitHub backup could not be restored.");
     }
   }
   return {
+    dispose,
+    resetForVaultSwitch,
     submitMergeUnlock,
-    get mergeUnlock() {
-      return mergeUnlock;
-    },
     configureEncryption,
-    get restorePassphrase() {
-      return restorePassphrase;
-    },
-    set restorePassphrase(value: string) {
-      restorePassphrase = value;
-    },
     restoreGitHub,
     disconnectGitHub,
     connectGitHub,
@@ -626,21 +597,21 @@ export function createGithubController(host: ControllerHost) {
     forgetBackupRepository,
     runBackup,
     scheduleAutoBackup,
-    runAutoBackup,
     setAutoBackup,
-    resolveBackupConflict,
-    showBackupError,
-    isGithubStatus,
     openRestore,
-    restoreConfiguration,
-    invalidateRestoreSource,
     loadRestoreCommits,
     restoreSelectedCommit,
+    get mergeUnlock() {
+      return mergeUnlock;
+    },
+    get restorePassphrase() {
+      return restorePassphrase;
+    },
+    set restorePassphrase(value: string) {
+      restorePassphrase = value;
+    },
     get githubUser() {
       return githubUser;
-    },
-    set githubUser(value) {
-      githubUser = value;
     },
     get githubState() {
       return githubState;
@@ -651,9 +622,6 @@ export function createGithubController(host: ControllerHost) {
     get githubMessage() {
       return githubMessage;
     },
-    set githubMessage(value) {
-      githubMessage = value;
-    },
     get githubBackup() {
       return githubBackup;
     },
@@ -662,15 +630,6 @@ export function createGithubController(host: ControllerHost) {
     },
     get backupState() {
       return backupState;
-    },
-    set backupState(value) {
-      backupState = value;
-    },
-    get backupSequence() {
-      return backupSequence;
-    },
-    set backupSequence(value) {
-      backupSequence = value;
     },
     get backupMessage() {
       return backupMessage;
@@ -681,92 +640,72 @@ export function createGithubController(host: ControllerHost) {
     get backupCommitUrl() {
       return backupCommitUrl;
     },
-    set backupCommitUrl(value) {
-      backupCommitUrl = value;
-    },
-    get autoBackupTimer() {
-      return autoBackupTimer;
-    },
-    set autoBackupTimer(value) {
-      autoBackupTimer = value;
-    },
     get autoBackupPaused() {
       return autoBackupPaused;
-    },
-    set autoBackupPaused(value) {
-      autoBackupPaused = value;
     },
     get restoreModalOpen() {
       return restoreModalOpen;
     },
     set restoreModalOpen(value) {
+      if (restoreState === "restoring") return;
       restoreModalOpen = value;
-      if (!value && pendingUnlock) {
-        pendingUnlock.resolve(undefined);
-        pendingUnlock = undefined;
-        mergeUnlock = false;
-        restorePassphrase = "";
+      if (!value) {
+        invalidateRestoreSource();
+        if (pendingUnlock) {
+          pendingUnlock.resolve(undefined);
+          pendingUnlock = undefined;
+          mergeUnlock = false;
+          restorePassphrase = "";
+        }
       }
-    },
-    get restoreSequence() {
-      return restoreSequence;
-    },
-    set restoreSequence(value) {
-      restoreSequence = value;
-    },
-    get restoreSource() {
-      return restoreSource;
-    },
-    set restoreSource(value) {
-      restoreSource = value;
     },
     get restoreState() {
       return restoreState;
     },
-    set restoreState(value) {
-      restoreState = value;
-    },
     get restoreMessage() {
       return restoreMessage;
     },
-    set restoreMessage(value) {
-      restoreMessage = value;
-    },
     get restoreCommits() {
       return restoreCommits;
-    },
-    set restoreCommits(value) {
-      restoreCommits = value;
     },
     get selectedRestoreSha() {
       return selectedRestoreSha;
     },
     set selectedRestoreSha(value) {
+      if (restoreState === "restoring") return;
       selectedRestoreSha = value;
     },
     get restoreOwner() {
       return restoreOwner;
     },
     set restoreOwner(value) {
+      if (restoreState === "restoring" || value === restoreOwner) return;
       restoreOwner = value;
+      invalidateRestoreSource();
     },
     get restoreRepository() {
       return restoreRepository;
     },
     set restoreRepository(value) {
+      if (restoreState === "restoring" || value === restoreRepository) return;
       restoreRepository = value;
+      invalidateRestoreSource();
     },
     get restoreBranch() {
       return restoreBranch;
     },
     set restoreBranch(value) {
+      if (restoreState === "restoring" || value === restoreBranch) return;
       restoreBranch = value;
+      invalidateRestoreSource();
     },
     get restoreDirectory() {
       return restoreDirectory;
     },
     set restoreDirectory(value) {
+      if (restoreState === "restoring" || value === restoreDirectory) return;
       restoreDirectory = value;
+      invalidateRestoreSource();
     },
   };
 }

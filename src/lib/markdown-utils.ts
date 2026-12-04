@@ -57,7 +57,6 @@ function firstContentLine(value: string): string {
   return "";
 }
 
-/** Counts whitespace-separated words, matching `value.trim().split(/\s+/)`, without allocating. */
 export function countWords(value: string): number {
   let count = 0;
   let inWord = false;
@@ -69,7 +68,6 @@ export function countWords(value: string): number {
   return count;
 }
 
-/** Counts lines, matching `value.split("\n").length`, without allocating. */
 export function countLines(value: string): number {
   let count = 1;
   for (let index = value.indexOf("\n"); index !== -1; index = value.indexOf("\n", index + 1)) {
@@ -78,7 +76,6 @@ export function countLines(value: string): number {
   return count;
 }
 
-// The characters `\s` matches.
 function isWhitespace(code: number): boolean {
   if (code <= 0x20) return code === 0x20 || (code >= 0x09 && code <= 0x0d);
   if (code < 0xa0) return false;
@@ -96,18 +93,10 @@ function isWhitespace(code: number): boolean {
 }
 
 export interface RelativeNoteLink {
-  /** Vault-relative path of the destination note, e.g. `folder/other.md`. */
   path: string;
-  /** Raw fragment after `#`, without the leading `#`; empty when absent. */
   fragment: string;
 }
 
-/**
- * Resolves a rendered Markdown link destination to a vault note, after Markdown has
- * already determined the destination. Returns undefined for anything that is not a
- * relative `.md` note link: external URLs, `mailto:`, absolute paths, fragment-only
- * links, and non-Markdown files are left to their default handling.
- */
 export function parseRelativeNoteLink(
   destination: string,
   noteSourcePath: string | undefined,
@@ -135,11 +124,6 @@ export interface NotePathCandidate {
   title?: string;
 }
 
-/**
- * Finds the note matching a vault-relative path from `parseRelativeNoteLink`,
- * comparing case-insensitively like the rest of the vault. Returns undefined when
- * the destination note does not exist, so callers can fail gracefully.
- */
 export function findNoteIdForPath(notes: NotePathCandidate[], path: string): string | undefined {
   const key = path.toLocaleLowerCase();
   const pathFor = (note: NotePathCandidate): string => {
@@ -193,7 +177,6 @@ function normalizePath(path: string): string | undefined {
 
 export const DEFAULT_ATTACHMENT_FOLDER = "attachments";
 
-/** A vault folder path for attachments, or undefined when the value cannot be one. */
 export function normalizeAttachmentFolder(value: string): string | undefined {
   const parts = value
     .trim()
@@ -392,7 +375,6 @@ interface TouchedLines {
   collapsed: boolean;
 }
 
-/** The full lines a caret or selection touches; a trailing line start belongs to the line above. */
 function touchedLines(value: string, start: number, end: number): TouchedLines {
   const clamp = (point: number): number => Math.min(Math.max(point, 0), value.length);
   const anchor = clamp(start);
@@ -420,7 +402,6 @@ function touchedLines(value: string, start: number, end: number): TouchedLines {
   };
 }
 
-/** Moves a document offset through per-line edits, keeping it on the same text. */
 function remapPosition(
   touched: Pick<TouchedLines, "lines" | "starts">,
   deltas: number[],
@@ -440,10 +421,6 @@ function remapPosition(
   return lineStart + shift + Math.max(0, position - lineStart + delta);
 }
 
-/**
- * Indents or outdents the touched lines by two spaces, keeping the selection on the same
- * text. Blank lines in a range are left alone so no trailing whitespace is added.
- */
 export function indentEditorLines(
   value: string,
   start: number,
@@ -481,10 +458,6 @@ const WRAP_PAIRS: Record<string, string> = {
   "*": "*",
 };
 
-/**
- * Surrounds the selected text with a brackety pair instead of replacing it, keeping the
- * inner text selected. Returns undefined for anything but a single wrapping key over a range.
- */
 export function wrapSelectionWith(
   value: string,
   start: number,
@@ -505,10 +478,6 @@ export function wrapSelectionWith(
   };
 }
 
-/**
- * The link markup replacing selected text when a bare URL is pasted over it, or undefined
- * for anything else. Surrounding whitespace on the clipboard is ignored.
- */
 export function pasteUrlOverSelection(selected: string, clipboard: string): string | undefined {
   if (!selected) return;
   const destination = clipboard.trim();
@@ -527,10 +496,6 @@ export interface ToggleCheckboxesEdit {
   end: number;
 }
 
-/**
- * Flips the checkboxes on the touched list items, turning plain bullets into unchecked
- * tasks. Returns undefined when no touched line is a list item.
- */
 export function toggleCheckboxes(
   value: string,
   start: number,

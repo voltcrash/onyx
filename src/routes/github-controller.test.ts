@@ -35,7 +35,11 @@ function fixture(backup: (options: GithubBackupOptions) => Promise<unknown>) {
       countPendingBackupOperations: async () => 0,
       getGithubBackupState: async () => configuration,
     },
-  } as unknown as Parameters<typeof createGithubController>[0];
+  } as unknown as {
+    -readonly [K in keyof Parameters<typeof createGithubController>[0]]: Parameters<
+      typeof createGithubController
+    >[0][K];
+  };
   const controller = createGithubController(host);
   controller.githubBackup = configuration;
   return { host, controller };
@@ -90,20 +94,13 @@ it.each([
       return { state: configuration };
     });
     host.activeNoteId = active;
-    Object.assign(host.vault!, {
-      listNotes: async () => notes.map((id) => ({ id })),
-      listFolders: async () => [{ id: "folder" }],
-      listAttachments: async () => [{ id: "attachment" }],
-    });
     host.loadNote = vi.fn();
     host.resetActiveNote = vi.fn();
-    host.runSearch = vi.fn();
+    host.refreshFileTree = vi.fn().mockResolvedValue(notes.map((id) => ({ id })));
     await controller.runBackup(configuration, { mergeNewerBackup: true });
     if (selected) expect(host.loadNote).toHaveBeenCalledWith(selected);
     else expect(host.resetActiveNote).toHaveBeenCalledOnce();
-    expect(host.runSearch).toHaveBeenCalledWith("");
-    expect(host.folders).toEqual([{ id: "folder" }]);
-    expect(host.vaultAttachments).toEqual([{ id: "attachment" }]);
+    expect(host.refreshFileTree).toHaveBeenCalledOnce();
   },
 );
 
@@ -115,22 +112,30 @@ it("reconciles the committed merge before an upload fails", async () => {
     expect(host.loadNote).toHaveBeenCalledWith("active");
     throw new Error("Upload failed");
   });
-  Object.assign(host.vault!, {
-    listNotes: async () => (committed ? [{ id: "active" }] : []),
-    listFolders: async () => [],
-    listAttachments: async () => [],
-  });
   host.loadNote = vi.fn(async () => {
     host.markdown = "merged";
     host.lastSavedMarkdown = "merged";
   });
   host.resetActiveNote = vi.fn();
-  host.runSearch = vi.fn();
+  host.refreshFileTree = vi.fn(async () => (committed ? [{ id: "active" }] : []) as never);
   await controller.runBackup(configuration, { mergeNewerBackup: true });
   expect(controller.backupMessage).toBe("Upload failed");
   expect(host.markdown).toBe("merged");
   expect(host.lastSavedMarkdown).toBe("merged");
-  expect(host.runSearch).toHaveBeenCalledOnce();
+  expect(host.refreshFileTree).toHaveBeenCalledOnce();
+});
+
+it("resolves a pending merge unlock when disposed", async () => {
+  const { encryption } = await createBackupKey("secret");
+  const { controller } = fixture(async (options) => {
+    expect(await options.requestPassphrase!(encryption)).toBeUndefined();
+    throw new Error("Backup unlock was cancelled");
+  });
+  const run = controller.runBackup(configuration);
+  await vi.waitFor(() => expect(controller.mergeUnlock).toBe(true));
+  controller.dispose();
+  await run;
+  expect(controller.mergeUnlock).toBe(false);
 });
 
 it("waits for the backup lock and reads current encryption settings inside it", async () => {

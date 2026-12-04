@@ -179,6 +179,7 @@ test("keeps the editor usable and pauses GitHub features offline", async ({ cont
   );
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", /\/icons\/icon\.svg$/);
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("type", "image/svg+xml");
+  // Wait for Onyx's own deferred service-worker registration rather than registering manually.
   await page.evaluate(async () => {
     if (navigator.serviceWorker.controller) return;
     await new Promise<void>((resolve) => {
@@ -624,9 +625,13 @@ test("accepts edits while an inactive file from an interrupted save awaits repai
   await expect
     .poll(() =>
       page.evaluate(async (name) => {
-        const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("onyx");
-        const notes = await root.getDirectoryHandle("notes");
-        return (await (await notes.getFileHandle(name)).getFile()).text();
+        try {
+          const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("onyx");
+          const notes = await root.getDirectoryHandle("notes");
+          return await (await (await notes.getFileHandle(name)).getFile()).text();
+        } catch {
+          return undefined;
+        }
       }, name),
     )
     .toBe("# Inactive");

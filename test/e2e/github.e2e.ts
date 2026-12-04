@@ -81,8 +81,8 @@ test("binds a backup repository to the authenticated GitHub account", async ({ p
     }
   });
 
-  await page.goto("/");
-  await expect(page.getByText("@octocat").first()).toBeVisible({ timeout: 12_000 });
+  await page.goto("/?github=connected");
+  await expect(page.getByText("@octocat").first()).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Backup & sync", exact: true }).click();
   await page.getByLabel("Repository", { exact: true }).selectOption("octocat/onyx-vault");
@@ -93,7 +93,7 @@ test("binds a backup repository to the authenticated GitHub account", async ({ p
 
   account = { id: 2, login: "hubot" };
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.getByText("@hubot").first()).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByText("@hubot").first()).toBeVisible();
   await page.getByRole("button", { name: "Back up now" }).click();
 
   await expect(
@@ -152,8 +152,8 @@ test("refuses to upload a backup when its repository is public", async ({ page }
     }
   });
 
-  await page.goto("/");
-  await expect(page.getByText("@octocat").first()).toBeVisible({ timeout: 12_000 });
+  await page.goto("/?github=connected");
+  await expect(page.getByText("@octocat").first()).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Backup & sync", exact: true }).click();
   await page.getByLabel("Repository", { exact: true }).selectOption("octocat/onyx-vault");
@@ -310,9 +310,7 @@ test("restores a selected GitHub commit into the local vault", async ({ page }) 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Backup & sync", exact: true }).click();
   await page.getByRole("button", { name: "Restore a commit" }).click();
-  await expect(page.getByRole("dialog", { name: "Choose a backup commit" })).toBeHidden({
-    timeout: 200,
-  });
+  await expect(page.getByRole("dialog", { name: "Choose a backup commit" })).toBeHidden();
   await releaseVaultWrite(page);
   await expect(page.getByText("Back up Onyx vault")).toBeVisible();
   await expect(
@@ -414,8 +412,8 @@ for (const mode of ["overwrite", "merge"] as const)
       }
     });
 
-    await page.goto("/");
-    await expect(page.getByText("@octocat").first()).toBeVisible({ timeout: 12_000 });
+    await page.goto("/?github=connected");
+    await expect(page.getByText("@octocat").first()).toBeVisible();
     note = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolve) => {
         const request = indexedDB.open("onyx-vault");
@@ -508,9 +506,9 @@ test("backs up automatically once editing settles", async ({ page }) => {
     }
   });
 
-  await page.goto("/");
+  await page.goto("/?github=connected");
   const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(page.getByText("@octocat").first()).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByText("@octocat").first()).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Backup & sync", exact: true }).click();
   await page.getByLabel("Repository", { exact: true }).selectOption("octocat/onyx-vault");
@@ -622,8 +620,8 @@ test("encrypts uploads and restores with a passphrase after reloading", async ({
       ]);
     return route.abort();
   });
-  await page.goto("/");
-  await expect(page.getByText("@octocat").first()).toBeVisible({ timeout: 12_000 });
+  await page.goto("/?github=connected");
+  await expect(page.getByText("@octocat").first()).toBeVisible();
   const editor = page.getByRole("textbox", { name: "Markdown editor" });
   await editor.fill("# Private original");
   await page.keyboard.press("ControlOrMeta+s");
@@ -649,8 +647,8 @@ test("encrypts uploads and restores with a passphrase after reloading", async ({
   expect(atob(blobs.get(tree.get(`vault/${manifest.notes[0]!.path}`)!)!)).not.toContain(
     "Private original",
   );
-  await page.reload();
-  await expect(page.getByText("@octocat").first()).toBeVisible({ timeout: 12_000 });
+  await page.goto("/?github=connected");
+  await expect(page.getByText("@octocat").first()).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Backup & sync", exact: true }).click();
   await page.getByRole("button", { name: "Restore a commit", exact: true }).click();

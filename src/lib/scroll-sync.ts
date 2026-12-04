@@ -1,7 +1,5 @@
 import type { SourceLines } from "./markdown.js";
-import type { TextBlock } from "./markdown-output.js";
 
-/** A point where a pane's content offset is known to show a given Markdown line. */
 export interface ScrollAnchor {
   line: number;
   top: number;
@@ -45,7 +43,6 @@ export function scrollAnchors(
   return anchors;
 }
 
-/** Reads one side of the anchors at a value of the other, interpolating between neighbours. */
 export function interpolateAnchor(
   anchors: ScrollAnchor[],
   from: keyof ScrollAnchor,
@@ -61,7 +58,6 @@ export function interpolateAnchor(
   return before[to] + progress * (after[to] - before[to]);
 }
 
-// Anchors ascend on both sides, so the first one at or past a value can be found by halving.
 function firstAnchorAtOrAfter(
   anchors: ScrollAnchor[],
   key: keyof ScrollAnchor,
@@ -98,12 +94,10 @@ export function syncedScrollTop(
   return Math.min(Math.max((targetReference * targetRange) / target.scrollHeight, 0), targetRange);
 }
 
-/** Where the scroller's content starts, in viewport coordinates. */
 function contentOrigin(scroller: Element): number {
   return scroller.getBoundingClientRect().top - scroller.scrollTop;
 }
 
-/** Anchors for elements laid out inside the scroller, each at the lines it was written on. */
 export function elementAnchors(
   scroller: Element,
   elements: Array<[Element, SourceLines | undefined]>,
@@ -120,45 +114,4 @@ export function elementAnchors(
       { line: lines.end, top: rect.bottom - origin },
     ];
   });
-}
-
-/** Anchors for text blocks joined by `separator` into the text content of the scroller. */
-export function textAnchors(
-  scroller: Element,
-  blocks: TextBlock[],
-  separator: string,
-): ScrollAnchor[] {
-  const textNodes: Array<{ node: Text; start: number; end: number }> = [];
-  const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
-  let textOffset = 0;
-  while (walker.nextNode()) {
-    const node = walker.currentNode as Text;
-    if (!node.length) continue;
-    textNodes.push({ node, start: textOffset, end: textOffset + node.length });
-    textOffset += node.length;
-  }
-  if (!textNodes.length) return [];
-  const range = document.createRange();
-  const rectAt = (offset: number, last: boolean): DOMRect | undefined => {
-    const text = textNodes.find((candidate) => offset >= candidate.start && offset < candidate.end);
-    if (!text) return undefined;
-    const nodeOffset = offset - text.start;
-    range.setStart(text.node, nodeOffset);
-    range.setEnd(text.node, nodeOffset + 1);
-    const rects = range.getClientRects();
-    return last ? rects[rects.length - 1] : rects[0];
-  };
-  const origin = contentOrigin(scroller);
-  const anchors: ScrollAnchor[] = [];
-  let offset = 0;
-  for (const block of blocks) {
-    if (block.lines) {
-      const start = rectAt(offset, false);
-      const end = rectAt(offset + block.text.length - 1, true);
-      if (start) anchors.push({ line: block.lines.start, top: start.top - origin });
-      if (end) anchors.push({ line: block.lines.end, top: end.bottom - origin });
-    }
-    offset += block.text.length + separator.length;
-  }
-  return anchors;
 }

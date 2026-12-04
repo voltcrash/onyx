@@ -35,7 +35,10 @@ export function splitWikiTarget(target: string): { name: string; fragment: strin
 /** A relative href for a wiki link, so it works as a link outside Onyx too. */
 export function wikiLinkHref(target: string): string {
   const { name, fragment } = splitWikiTarget(target);
-  const path = name ? `${encodePath(name)}${isMarkdownPath(name) ? "" : ".md"}` : "";
+  const relativeName = name.replace(/^\/+/, "");
+  const path = relativeName
+    ? `${encodePath(relativeName)}${isMarkdownPath(relativeName) ? "" : ".md"}`
+    : "";
   return fragment ? `${path}#${encodeURIComponent(fragment)}` : path;
 }
 
@@ -43,67 +46,148 @@ function withoutExtension(path: string): string {
   return path.replace(/\.(?:md|markdown)$/i, "");
 }
 
+interface IndexedNote<T extends LinkableNote> {
+  note: T;
+  filePath: string;
+  path: string;
+  folder: string;
+}
+
+function compareCandidates<T extends LinkableNote>(
+  left: IndexedNote<T>,
+  right: IndexedNote<T>,
+  folder: string,
+): number {
+  return (
+    Number(right.folder === folder) - Number(left.folder === folder) ||
+    left.path.length - right.path.length ||
+    left.path.localeCompare(right.path)
+  );
+}
+
+function pickBest<T extends LinkableNote>(
+  candidates: Iterable<IndexedNote<T>> | undefined,
+  folder: string,
+): T | undefined {
+  let best: IndexedNote<T> | undefined;
+  if (!candidates) return;
+  for (const candidate of candidates) {
+    if (!best || compareCandidates(candidate, best, folder) < 0) best = candidate;
+  }
+  return best?.note;
+}
+
+function indexNote<T extends LinkableNote>(note: T): IndexedNote<T> {
+  const filePath = noteFilePath(note).toLocaleLowerCase();
+  const path = withoutExtension(filePath);
+  return { note, filePath, path, folder: parentPath(path) };
+}
+
+function matchesSuffix(full: string, wanted: string): boolean {
+  return full === wanted || full.endsWith(`/${wanted}`);
+}
+
 /**
- * The note a wiki link names. A bare name matches any note with that file name, and a name with
- * folders matches the end of a note's path. Ties prefer the linking note's folder, then the
- * shortest path.
+ * The note a wiki link names. A leading slash prefers an exact vault-relative path and falls back
+ * to standard matching if none exists. Explicit Markdown extensions prefer matching filenames.
+ * Ties prefer the linking note's folder, then the shortest path.
  */
 export function resolveWikiLink<T extends LinkableNote>(
   notes: T[],
   name: string,
   fromPath?: string,
 ): T | undefined {
-  const wanted = withoutExtension(name.trim().replace(/^\.?\/+/, "")).toLocaleLowerCase();
+  const trimmed = name.trim();
+  const exact = trimmed.startsWith("/");
+  const stripped = trimmed.replace(/^\.?\/+/, "");
+  const hasExt = isMarkdownPath(stripped);
+  const wantedFile = stripped.toLocaleLowerCase();
+  const wanted = withoutExtension(stripped).toLocaleLowerCase();
   if (!wanted) return;
-  const fromFolder = parentPath(fromPath ?? "").toLocaleLowerCase();
-  const candidates = notes
-    .map((note) => ({ note, path: withoutExtension(noteFilePath(note)).toLocaleLowerCase() }))
-    .filter(({ note, path }) =>
-      wanted.includes("/")
-        ? path === wanted || path.endsWith(`/${wanted}`)
-        : fileStem(noteFilePath(note)).toLocaleLowerCase() === wanted,
-    );
-  candidates.sort(
-    (left, right) =>
-      Number(parentPath(right.path) === fromFolder) -
-        Number(parentPath(left.path) === fromFolder) ||
-      left.path.length - right.path.length ||
-      left.path.localeCompare(right.path),
+  const folder = parentPath(fromPath ?? "").toLocaleLowerCase();
+  const indexed = notes.map(indexNote);
+  if (exact) {
+    const exactMatch =
+      (hasExt
+        ? pickBest(
+            indexed.filter((candidate) => candidate.filePath === wantedFile),
+            folder,
+          )
+        : undefined) ??
+      pickBest(
+        indexed.filter((candidate) => candidate.path === wanted),
+        folder,
+      );
+    if (exactMatch) return exactMatch;
+  }
+  return (
+    (hasExt
+      ? pickBest(
+          indexed.filter((candidate) => matchesSuffix(candidate.filePath, wantedFile)),
+          folder,
+        )
+      : undefined) ??
+    pickBest(
+      indexed.filter((candidate) => matchesSuffix(candidate.path, wanted)),
+      folder,
+    )
   );
-  return candidates[0]?.note;
 }
 
-/** Reuses path candidates when resolving many links against the same vault snapshot. */
-export function createWikiLinkResolver<T extends LinkableNote>(notes: T[]) {
-  const bySuffix = new Map<string, Array<{ note: T; path: string; folder: string }>>();
+export type WikiLinkResolver<T extends LinkableNote> = (
+  name: string,
+  fromPath?: string,
+) => T | undefined;
+
+function addSuffixes<T extends LinkableNote>(
+  index: Map<string, IndexedNote<T>[]>,
+  value: string,
+  candidate: IndexedNote<T>,
+): void {
+  const parts = value.split("/");
+  for (let i = 0; i < parts.length; i += 1) {
+    const suffix = parts.slice(i).join("/");
+    const list = index.get(suffix);
+    if (list) list.push(candidate);
+    else index.set(suffix, [candidate]);
+  }
+}
+
+export function createWikiLinkResolver<T extends LinkableNote>(notes: T[]): WikiLinkResolver<T> {
+  const byExactFile = new Map<string, IndexedNote<T>[]>();
+  const byExactPath = new Map<string, IndexedNote<T>[]>();
+  const bySuffixFile = new Map<string, IndexedNote<T>[]>();
+  const bySuffixPath = new Map<string, IndexedNote<T>[]>();
   for (const note of notes) {
-    const path = withoutExtension(noteFilePath(note)).toLocaleLowerCase();
-    const candidate = { note, path, folder: parentPath(path) };
-    const parts = path.split("/");
-    for (let index = 0; index < parts.length; index += 1) {
-      const suffix = parts.slice(index).join("/");
-      const candidates = bySuffix.get(suffix) ?? [];
-      candidates.push(candidate);
-      bySuffix.set(suffix, candidates);
-    }
+    const candidate = indexNote(note);
+    const exactFiles = byExactFile.get(candidate.filePath);
+    if (exactFiles) exactFiles.push(candidate);
+    else byExactFile.set(candidate.filePath, [candidate]);
+    const exactPaths = byExactPath.get(candidate.path);
+    if (exactPaths) exactPaths.push(candidate);
+    else byExactPath.set(candidate.path, [candidate]);
+    addSuffixes(bySuffixFile, candidate.filePath, candidate);
+    addSuffixes(bySuffixPath, candidate.path, candidate);
   }
   return (name: string, fromPath?: string): T | undefined => {
-    const wanted = withoutExtension(name.trim().replace(/^\.?\/+/, "")).toLocaleLowerCase();
+    const trimmed = name.trim();
+    const exact = trimmed.startsWith("/");
+    const stripped = trimmed.replace(/^\.?\/+/, "");
+    const hasExt = isMarkdownPath(stripped);
+    const wantedFile = stripped.toLocaleLowerCase();
+    const wanted = withoutExtension(stripped).toLocaleLowerCase();
+    if (!wanted) return;
     const folder = parentPath(fromPath ?? "").toLocaleLowerCase();
-    let best: { note: T; path: string; folder: string } | undefined;
-    for (const candidate of bySuffix.get(wanted) ?? []) {
-      if (
-        !best ||
-        Number(best.folder === folder) - Number(candidate.folder === folder) < 0 ||
-        ((best.folder === folder) === (candidate.folder === folder) &&
-          (candidate.path.length < best.path.length ||
-            (candidate.path.length === best.path.length &&
-              candidate.path.localeCompare(best.path) < 0)))
-      ) {
-        best = candidate;
-      }
+    if (exact) {
+      const exactMatch =
+        (hasExt ? pickBest(byExactFile.get(wantedFile), folder) : undefined) ??
+        pickBest(byExactPath.get(wanted), folder);
+      if (exactMatch) return exactMatch;
     }
-    return best?.note;
+    return (
+      (hasExt ? pickBest(bySuffixFile.get(wantedFile), folder) : undefined) ??
+      pickBest(bySuffixPath.get(wanted), folder)
+    );
   };
 }
 
@@ -186,18 +270,32 @@ export function rewriteMovedWikiLinks<T extends LinkableNote>(
   nextNotes: T[],
   previousPath: string,
   nextPath: string,
+  resolvePrevious: WikiLinkResolver<T> = createWikiLinkResolver(previousNotes),
+  resolveNext: WikiLinkResolver<T> = createWikiLinkResolver(nextNotes),
+  nextById?: ReadonlyMap<string, T>,
 ): string {
+  if (!markdown.includes("[[")) return markdown;
+  const targetById = nextById ?? new Map(nextNotes.map((note) => [note.id, note]));
   return mapMarkdownProse(markdown, (prose) =>
     prose.replace(WIKI_LINK, (match: string, embed: string, target: string) => {
       if (embed) return match;
       const { name } = splitWikiTarget(target);
-      const previous = resolveWikiLink(previousNotes, name, previousPath);
-      const next = nextNotes.find((note) => note.id === previous?.id);
-      if (!previous || !next || noteFilePath(previous) === noteFilePath(next)) return match;
+      const previous = resolvePrevious(name, previousPath);
+      const next = previous ? targetById.get(previous.id) : undefined;
+      if (!previous || !next) return match;
+      if (
+        noteFilePath(previous) === noteFilePath(next) &&
+        resolveNext(name, nextPath)?.id === next.id
+      ) {
+        return match;
+      }
       const path = noteFilePath(next);
       const stem = fileStem(path);
-      const replacement =
-        resolveWikiLink(nextNotes, stem, nextPath)?.id === next.id ? stem : withoutExtension(path);
+      const full = withoutExtension(path);
+      const replacement = [stem, full, `/${full}`, path, `/${path}`].find(
+        (candidate) => resolveNext(candidate, nextPath)?.id === next.id,
+      );
+      if (!replacement) return match;
       return match.replace(
         target,
         replacement + target.slice(target.indexOf("#") < 0 ? target.length : target.indexOf("#")),

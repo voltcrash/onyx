@@ -3,8 +3,7 @@
 Onyx renders Markdown close to the current GitHub.com experience, with a small
 set of Onyx-only note-taking extensions kept separate from GitHub behavior.
 This is not a claim of perfect GitHub compatibility; differences are noted
-below and covered by `src/lib/github-markdown-compat.test.ts`,
-`src/lib/gfm-fixtures.test.ts`, and `src/lib/github-compare.test.ts`.
+below and covered by `src/lib/github-markdown-compat.test.ts`.
 
 ## Architecture
 
@@ -103,17 +102,3 @@ theme in light/dark modes, CSP, note links, offline editing, and print/HTML outp
 Pass `{ dialect: "github" }` in `MarkdownRenderOptions` to disable the
 Onyx-only layer; the default `"onyx"` dialect preserves the product
 experience. There is no user-facing dialect setting.
-
-## Comparing against GitHub
-
-Run the live comparison harness explicitly (never in the normal suite):
-
-```sh
-GITHUB_MARKDOWN_COMPARE=1 \
-GITHUB_MARKDOWN_TEXT='$(cat path/to/fixture.md)' \
-GITHUB_TOKEN=ghp_optional \
-vp test run src/lib/github-compare.test.ts
-```
-
-Output is normalized before comparison, so GitHub-only classes and Onyx-only
-extensions show up as structural diffs, not failures.

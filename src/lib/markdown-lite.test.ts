@@ -32,6 +32,21 @@ describe("renderMarkdownBlocks", () => {
     ]);
   });
 
+  it("handles Unicode line and paragraph separators inside list items without looping", () => {
+    expect(renderMarkdownBlocks("- one\u2028two\n1. three\u2029four")).toEqual([
+      {
+        html: "<ul><li>one\u2028two</li></ul>",
+        element: true,
+        lines: { start: 0, end: 1 },
+      },
+      {
+        html: "<ol><li>three\u2029four</li></ol>",
+        element: true,
+        lines: { start: 1, end: 2 },
+      },
+    ]);
+  });
+
   it("keeps a list with blank lines between items in a single list", () => {
     expect(renderMarkdownBlocks("- [x] Open\n\n- [ ] Next\n- [ ] Later")).toEqual([
       {

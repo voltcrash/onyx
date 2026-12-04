@@ -26,10 +26,12 @@ import {
   type MarkdownDialect,
 } from "./markdown-extensions.js";
 
+import { codeLanguageLabel, escapeHtml } from "./markdown-lite.js";
 import { remarkLiteralSyntax } from "./markdown-source.js";
 
 export type { MarkdownDialect };
 
+export { codeLanguageLabel } from "./markdown-lite.js";
 export { resolveLocalAttachmentUrl, titleFromMarkdown } from "./markdown-utils.js";
 
 export type MarkdownTreeNode = {
@@ -50,51 +52,6 @@ export interface MarkdownRenderOptions {
   /** "github" disables Onyx-only extensions; default "onyx" keeps them. */
   dialect?: MarkdownDialect;
 }
-
-const CODE_LANGUAGE_LABELS: Record<string, string> = {
-  bash: "SH",
-  c: "C",
-  "c++": "C++",
-  csharp: "C#",
-  css: "CSS",
-  diff: "DIFF",
-  docker: "DOCKER",
-  dockerfile: "DOCKER",
-  go: "GO",
-  gql: "GQL",
-  graphql: "GQL",
-  html: "HTML",
-  java: "JAVA",
-  javascript: "JS",
-  js: "JS",
-  json: "JSON",
-  jsx: "JSX",
-  kotlin: "KT",
-  markdown: "MD",
-  md: "MD",
-  php: "PHP",
-  plaintext: "TXT",
-  "plain-text": "TXT",
-  py: "PY",
-  python: "PY",
-  rb: "RB",
-  ruby: "RB",
-  rust: "RS",
-  scss: "SCSS",
-  sh: "SH",
-  shell: "SH",
-  sql: "SQL",
-  svelte: "SVELTE",
-  swift: "SWIFT",
-  ts: "TS",
-  typescript: "TS",
-  tsx: "TSX",
-  txt: "TXT",
-  xml: "XML",
-  yaml: "YAML",
-  yml: "YAML",
-  zsh: "SH",
-};
 
 // Sanitizing strips generated ids of their prefix-free form, so anchors are re-pointed after.
 const ID_PREFIX = "user-content-";
@@ -177,16 +134,6 @@ export function renderMarkdown(
     .join("");
 }
 
-export function codeLanguageLabel(language: string): string {
-  const normalized = language.trim().split(/\s+/)[0] ?? "";
-  if (!normalized) return "";
-  return (
-    CODE_LANGUAGE_LABELS[normalized.toLowerCase()] ??
-    normalized.replace(/[-_]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase())
-  );
-}
-
-/** Highlights a fenced block and returns HTML for each code line, preserving token spans across lines. */
 export function highlightCodeLines(source: string, language: string): string[] {
   const normalizedLanguage = language.trim().split(/\s+/)[0] ?? "";
   if (!normalizedLanguage) return source.split("\n").map(escapeHtml);
@@ -280,12 +227,9 @@ function createHtmlProcessor(dialect: MarkdownDialect) {
 function markdownProcessor(dialect: MarkdownDialect = "onyx") {
   return (
     unified()
-      // Core CommonMark/GFM parsing.
       .use(remarkParse)
       .use(remarkFrontmatter, ["yaml", "toml"])
       .use(remarkGfm)
-      // GitHub writing extensions: math, alerts, diagrams, and emoji.
-      // remark-math covers `$…$`, `$$…$$`, and GitHub's ```math fences.
       .use(remarkMath)
       .use(remarkLiteralSyntax)
       .use(remarkGithubInlineMath)
@@ -294,8 +238,6 @@ function markdownProcessor(dialect: MarkdownDialect = "onyx") {
       .use(remarkTopoJSON)
       .use(remarkSTL)
       .use(remarkCallouts, { dialect })
-      // Onyx note-taking extensions: wiki links and `==highlight==` marks.
-      // GitHub-incompatible by design; keep them out of the layers above.
       .use(remarkWikiLinks, { dialect })
       .use(remarkTags, { dialect })
       .use(remarkInlineMarks, { dialect })
@@ -425,15 +367,6 @@ function splitHighlightedLines(value: string): string[] {
   appendText(value.slice(cursor));
   lines.push(line);
   return lines;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }
 
 // Sanitizing rewrites every id to avoid DOM clobbering; hash links have to follow it.

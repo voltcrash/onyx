@@ -8,3 +8,9 @@ export type TransferState = "idle" | "working" | "error";
 export type PaneLayout = "columns" | "rows";
 export type PaneOrder = "source-first" | "rendered-first";
 export type PaneEdge = "left" | "right" | "top" | "bottom";
+
+export interface ImagePreviewState {
+  id: string;
+  name: string;
+  url: string;
+}

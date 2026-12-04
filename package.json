@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#lib": "./src/lib/index.ts",
     "#lib/*": "./src/lib/*"
   },
   "scripts": {
@@ -12,10 +11,10 @@
     "dev": "vp dev",
     "build": "vp run themes:generate && vp build",
     "preview": "wrangler dev --local --infer-origin-from-routes=false",
-    "deploy": "vp run build && wrangler deploy",
+    "deploy": "vp run build && wrangler deploy --env=\"\"",
     "deploy:preview": "vp run build && wrangler deploy --env preview",
-    "deploy:check": "wrangler deploy --dry-run",
-    "prepare": "vp config && svelte-kit sync || echo ''",
+    "deploy:check": "wrangler deploy --dry-run --env=\"\"",
+    "prepare": "vp config && (svelte-kit sync || true)",
     "check": "vp run themes:check && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc --project ./src/service-worker/tsconfig.json --noEmit",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "themes:generate": "node scripts/generate-themes.mjs",

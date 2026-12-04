@@ -9,13 +9,15 @@ const { env } = (globalThis as { process?: { env: Record<string, string | undefi
 const port = Number(env.ONYX_E2E_PORT ?? "4173");
 if (!Number.isInteger(port) || port < 1024 || port > 65535)
   throw new Error("Invalid ONYX_E2E_PORT");
+const skipBuild = env.ONYX_E2E_SKIP_BUILD === "1" || env.ONYX_E2E_SKIP_BUILD === "true";
 
 export default defineConfig({
   forbidOnly: !!env.CI,
   reporter: env.CI ? [["dot"], ["github"], ["html", { open: "never" }]] : undefined,
   webServer: {
     command: [
-      "vp run build && vp exec wrangler dev --local --infer-origin-from-routes=false",
+      ...(skipBuild ? [] : ["vp run build &&"]),
+      "vp exec wrangler dev --local --infer-origin-from-routes=false",
       `--port ${port}`,
       `--var BETTER_AUTH_URL:http://localhost:${port}`,
       // Fixed placeholders exercise the real auth handler without external credentials.
@@ -25,6 +27,7 @@ export default defineConfig({
       "--var GITHUB_CLIENT_SECRET:onyx-e2e-placeholder",
     ].join(" "),
     port,
+    timeout: 120_000,
     env: { CLOUDFLARE_SEND_METRICS: "false" },
   },
   testMatch: "**/*.e2e.{ts,js}",

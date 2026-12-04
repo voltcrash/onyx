@@ -313,9 +313,11 @@
 		return `${size < 10 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
 	}
 
+	const dateTimeFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
 	function formatDate(value?: string): string {
 		if (!value) return 'Never';
-		return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+		return dateTimeFormatter.format(new Date(value));
 	}
 
 	function beginShortcutCapture(action: ShortcutAction): void {
@@ -344,6 +346,34 @@
 		recordingShortcut = undefined;
 		shortcutMessage = '';
 	}
+
+	const hintClass =
+		'settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11';
+	const errorHintClass = `${hintClass} error [.backup-notice&]:border-danger-border [.backup-notice&]:bg-danger-bg [.backup-notice&]:text-danger-strong [.settings-hint&]:text-danger [.restore-placeholder&]:text-danger-strong`;
+	const actionsClass =
+		'settings-actions [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex flex-wrap gap-2 mt-1 [.settings-storage-option_>_&]:mt-0';
+	const primaryButtonClass =
+		'settings-primary h-8 inline-flex items-center justify-center gap-1.5 py-0 px-2.75 border border-line rounded-md bg-accent [color:#fff] cursor-pointer text-ui-12 no-underline whitespace-nowrap border-accent-strong [&:hover]:bg-accent-strong [&:hover]:[color:#fff] [&:disabled]:cursor-not-allowed [&:disabled]:opacity-50 [&.disabled]:cursor-not-allowed [&.disabled]:opacity-50 [&.disabled]:pointer-events-none';
+	const secondaryButtonClass =
+		'settings-secondary flex-none h-7.5 py-0 px-2.25 border border-line rounded-md bg-surface text-ink-soft cursor-pointer text-ui-11 [&:hover]:border-line-hover [&:hover]:text-ink [@media((max-width:_700px))]:[.settings-section-heading_&]:mb-3!';
+	const fieldClass =
+		'settings-field mb-3.25 [&_label]:block [&_label]:mb-1.5 [&_label]:text-ink-soft [&_label]:text-ui-12 [&_label]:font-semibold [&_input]:w-full [&_input]:h-9 [&_input]:py-0 [&_input]:px-2.25 [&_input]:border [&_input]:border-line [&_input]:rounded-md [&_input]:bg-surface [&_input]:text-ink [&_input]:text-ui-13 [&_select]:w-full [&_select]:h-9 [&_select]:py-0 [&_select]:px-2.25 [&_select]:border [&_select]:border-line [&_select]:rounded-md [&_select]:bg-surface [&_select]:text-ink [&_select]:text-ui-13';
+	const dangerClass =
+		'settings-danger [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex items-center gap-3 mb-2.5 p-3.25 border border-line-soft rounded-lg bg-surface [&_>_div]:flex-1 [&_>_div]:min-w-0 [&_>_div]:flex [&_>_div]:items-center [&_>_div]:gap-2.75 [&_svg]:flex-none [&_svg]:text-faint [&_strong]:block [&_strong]:text-ui-13 [&_strong]:[font-weight:650] [&_small]:block [&_small]:mt-0.75 [&_small]:text-muted [&_small]:text-ui-12 [&_small]:[line-height:1.45]';
+	const storageOptionClass =
+		'settings-storage-option grid [gap:0.75rem] [margin-top:1rem] [padding:1rem] border border-line [border-radius:0.75rem] [&_>_div:first-child]:flex [&_>_div:first-child]:[gap:0.75rem] [&_>_div:first-child]:items-start [&_span]:block [&_strong]:block [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:font-semibold [&_small]:block [&_small]:[margin-top:0.2rem] [&_small]:text-muted [&_small]:text-ui-12 [&_button]:[justify-self:start]';
+	const toggleClass =
+		'settings-toggle grid [align-items:start] gap-2.5 mt-3 text-ink text-ui-13 cursor-pointer [grid-template-columns:auto_minmax(0,_1fr)] [&_input]:[accent-color:var(--accent)] [&_input]:mt-0.75 [&_input]:mx-0 [&_input]:mb-0 [&_input]:cursor-pointer [&_span]:grid [&_span]:gap-0.5 [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:font-semibold [&_small]:text-ink-soft [&_small]:text-ui-12';
+	const factsClass =
+		'settings-facts mt-0 mx-0 mb-3.5 border border-line-soft rounded-lg bg-surface [&_>_div]:flex [&_>_div]:items-center [&_>_div]:justify-between [&_>_div]:gap-3 [&_>_div]:py-2.5 [&_>_div]:px-3.25 [&_>_div]:[border-bottom:1px_solid_var(--line-soft)] [&_>_div]:text-ui-12 [&_>_div:last-child]:border-0 [&_dt]:text-muted [&_dd]:m-0 [&_dd]:text-ink [&_dd]:font-semibold [&_dd]:text-right [&_dd]:[overflow-wrap:anywhere]';
+	const groupHeadingClass =
+		'settings-group-heading [.settings-panel_h3&]:mt-7 [.settings-panel_h3&]:mx-0 [.settings-panel_h3&]:mb-2';
+	const sectionHeadingClass =
+		'settings-section-heading flex items-start justify-between gap-4.5 [&_>_div]:min-w-0 [@media((max-width:_700px))]:block!';
+	const rowClass =
+		'settings-row flex items-center gap-2 [&_input]:flex-1 [&_input]:min-w-0 [&_button]:[flex:none] [@media((max-width:_700px))]:flex-wrap!';
+	const specimenTokenClass =
+		'type-specimen-token [display:inline-block] [padding:0.08em_0.27em] rounded-sm bg-subtle-strong text-ink-strong [font:0.88em_var(--font-code)] [.type-specimen_blockquote_&]:[padding:0.04em_0.24em] [.type-specimen_blockquote_&]:[font-size:0.92em] [.type-specimen_code:not(&)]:m-0 [.type-specimen_code:not(&)]:p-0';
 </script>
 
 <Dialog.Root open onOpenChange={(open) => { if (!open && clearState !== 'clearing') onClose(); }}>
@@ -361,20 +391,20 @@
 			</nav>
 
 			<div bind:this={panel} class="settings-panel pt-5 px-5.5 pb-6 overflow-y-auto [&_h3]:mt-0 [&_h3]:mx-0 [&_h3]:mb-1 [&_h3]:[font-family:'Newsreader_Variable',_Georgia,_serif] [&_h3]:text-ui-16 [&_h3]:font-medium [&_h3]:[letter-spacing:-0.01em]">
-				{#if !isOnline && section !== 'editor' && section !== 'themes' && section !== 'shortcuts' && section !== 'storage' && section !== 'transfer' && section !== 'vault'}
+				{#if !isOnline && section === 'github'}
 					<div class="settings-banner flex items-center gap-2 mb-3.5 py-2.25 px-2.75 border border-warn-border rounded-lg bg-warn-bg text-warn-text text-ui-12"><WifiOff size={15} /><span>GitHub settings are paused until your connection returns.</span></div>
 				{/if}
 
 				{#if section === 'editor'}
-					<div class="settings-section-heading flex items-start justify-between gap-4.5 [&_>_div]:min-w-0 [@media((max-width:_700px))]:block!">
-						<div><h3>Fonts</h3><p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Set the typefaces your notes are written in</p></div>
-						{#if !fontsAreDefault}<button class="settings-secondary flex-none h-7.5 py-0 px-2.25 border border-line rounded-md bg-surface text-ink-soft cursor-pointer text-ui-11 [&:hover]:border-line-hover [&:hover]:text-ink [@media((max-width:_700px))]:[.settings-section-heading_&]:mb-3!" onclick={onResetFonts}>Restore default fonts</button>{/if}
+					<div class={sectionHeadingClass}>
+						<div><h3>Fonts</h3><p class={hintClass}>Set the typefaces your notes are written in</p></div>
+						{#if !fontsAreDefault}<button class={secondaryButtonClass} onclick={onResetFonts}>Restore default fonts</button>{/if}
 					</div>
 
 		<div class="type-specimen mb-5 pt-4.5 px-5 pb-5 border border-line-soft rounded-lg bg-paper [&_h4]:mt-0 [&_h4]:mx-0 [&_h4]:mb-4.5 [&_h4]:text-ink-strong [&_h4]:[font-family:var(--font-heading)] [&_h4]:text-ui-24 [&_h4]:font-medium [&_h4]:[letter-spacing:-0.03em] [&_h4]:[line-height:1.2] [&_blockquote]:mt-0 [&_blockquote]:mx-0 [&_blockquote]:mb-5 [&_blockquote]:pt-0.5 [&_blockquote]:pr-0 [&_blockquote]:pb-0.5 [&_blockquote]:pl-4.25 [&_blockquote]:[border-left:3px_solid_var(--line-hover)] [&_blockquote]:text-ink-body [&_blockquote]:[font-family:var(--font-content)] [&_blockquote]:text-ui-13 [&_blockquote]:[line-height:1.68]" aria-label="Typography preview">
 			<div class="type-specimen-label inline-flex mb-4 text-ink-soft text-ui-10 font-bold [letter-spacing:0.12em] uppercase">Preview</div>
-			<h4>The <code class="type-specimen-token [display:inline-block] [padding:0.08em_0.27em] rounded-sm bg-subtle-strong text-ink-strong [font:0.88em_var(--font-code)] [.type-specimen_blockquote_&]:[padding:0.04em_0.24em] [.type-specimen_blockquote_&]:[font-size:0.92em] [.type-specimen_code:not(&)]:m-0 [.type-specimen_code:not(&)]:p-0">?</code> Operator Shortcut</h4>
-			<blockquote>“This pattern of propagating errors is so common in Rust that Rust provides the question mark operator <code class="type-specimen-token [display:inline-block] [padding:0.08em_0.27em] rounded-sm bg-subtle-strong text-ink-strong [font:0.88em_var(--font-code)] [.type-specimen_blockquote_&]:[padding:0.04em_0.24em] [.type-specimen_blockquote_&]:[font-size:0.92em] [.type-specimen_code:not(&)]:m-0 [.type-specimen_code:not(&)]:p-0">?</code> to make this easier.”</blockquote>
+			<h4>The <code class={specimenTokenClass}>?</code> Operator Shortcut</h4>
+			<blockquote>“This pattern of propagating errors is so common in Rust that Rust provides the question mark operator <code class={specimenTokenClass}>?</code> to make this easier.”</blockquote>
 			<div class="type-specimen-code overflow-hidden border border-line-strong rounded-lg bg-code-bg text-code-text [&_pre]:[overflow-x:auto] [&_pre]:m-0 [&_pre]:pt-2.25 [&_pre]:px-3.5 [&_pre]:pb-3.75 [&_pre]:[font:13px_/_1.6_var(--font-code)] [&_pre]:[white-space:pre] [&_pre_code]:[font:inherit]" aria-label="Rust code example">
 				<div class="type-specimen-code-header flex items-center pt-3 px-3.5 pb-2 text-code-text [font-family:var(--font-content)] text-ui-13 [&_>_span]:inline-flex [&_>_span]:items-center [&_>_span]:gap-2">
 					<span><Code2 size={16} aria-hidden="true" /> Rust</span>
@@ -400,30 +430,30 @@
 							</div>
 						</div>
 					{/each}
-					<h3 class="settings-group-heading [.settings-panel_h3&]:mt-7 [.settings-panel_h3&]:mx-0 [.settings-panel_h3&]:mb-2">Attachments</h3>
-					<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Pasted and dropped images and files are saved to this vault folder and linked with GitHub-style Markdown. Renaming it updates the links in your notes.</p>
-					<div class="settings-field mb-3.25 [&_label]:block [&_label]:mb-1.5 [&_label]:text-ink-soft [&_label]:text-ui-12 [&_label]:font-semibold [&_input]:w-full [&_input]:h-9 [&_input]:py-0 [&_input]:px-2.25 [&_input]:border [&_input]:border-line [&_input]:rounded-md [&_input]:bg-surface [&_input]:text-ink [&_input]:text-ui-13 [&_select]:w-full [&_select]:h-9 [&_select]:py-0 [&_select]:px-2.25 [&_select]:border [&_select]:border-line [&_select]:rounded-md [&_select]:bg-surface [&_select]:text-ink [&_select]:text-ui-13">
+					<h3 class={groupHeadingClass}>Attachments</h3>
+					<p class={hintClass}>Pasted and dropped images and files are saved to this vault folder and linked with GitHub-style Markdown. Renaming it updates the links in your notes.</p>
+					<div class={fieldClass}>
 						<label for="settings-attachment-folder">Folder</label>
-						<form class="settings-row flex items-center gap-2 [&_input]:flex-1 [&_input]:min-w-0 [&_button]:[flex:none] [@media((max-width:_700px))]:flex-wrap!" onsubmit={(event) => { event.preventDefault(); void renameAttachmentFolder(); }}>
+						<form class={rowClass} onsubmit={(event) => { event.preventDefault(); void renameAttachmentFolder(); }}>
 							<input id="settings-attachment-folder" bind:value={attachmentFolderDraft} autocomplete="off" spellcheck="false" placeholder="attachments" />
-							<button class="settings-secondary flex-none h-7.5 py-0 px-2.25 border border-line rounded-md bg-surface text-ink-soft cursor-pointer text-ui-11 [&:hover]:border-line-hover [&:hover]:text-ink [@media((max-width:_700px))]:[.settings-section-heading_&]:mb-3!" type="submit" disabled={renamingAttachmentFolder || !attachmentFolderDraft.trim() || attachmentFolderDraft.trim() === attachmentFolder}>
+							<button class={secondaryButtonClass} type="submit" disabled={renamingAttachmentFolder || !attachmentFolderDraft.trim() || attachmentFolderDraft.trim() === attachmentFolder}>
 								{#if renamingAttachmentFolder}<LoaderCircle class="spin [animation:spin_0.9s_linear_infinite]" size={14} />{/if}Rename
 							</button>
 						</form>
 					</div>
-					<label class="settings-toggle grid [align-items:start] gap-2.5 mt-3 text-ink text-ui-13 cursor-pointer [grid-template-columns:auto_minmax(0,_1fr)] [&_input]:[accent-color:var(--accent)] [&_input]:mt-0.75 [&_input]:mx-0 [&_input]:mb-0 [&_input]:cursor-pointer [&_span]:grid [&_span]:gap-0.5 [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:font-semibold [&_small]:text-ink-soft [&_small]:text-ui-12">
+					<label class={toggleClass}>
 						<input type="checkbox" checked={attachmentsHidden} onchange={(event) => onAttachmentsHiddenChange(event.currentTarget.checked)} />
 						<span>Hide the attachments folder in the sidebar</span>
 					</label>
-					<h3 class="settings-group-heading [.settings-panel_h3&]:mt-7 [.settings-panel_h3&]:mx-0 [.settings-panel_h3&]:mb-2">Scrolling</h3>
-					<label class="settings-toggle grid [align-items:start] gap-2.5 mt-3 text-ink text-ui-13 cursor-pointer [grid-template-columns:auto_minmax(0,_1fr)] [&_input]:[accent-color:var(--accent)] [&_input]:mt-0.75 [&_input]:mx-0 [&_input]:mb-0 [&_input]:cursor-pointer [&_span]:grid [&_span]:gap-0.5 [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:font-semibold [&_small]:text-ink-soft [&_small]:text-ui-12">
+					<h3 class={groupHeadingClass}>Scrolling</h3>
+					<label class={toggleClass}>
 						<input type="checkbox" checked={scrollSync} onchange={onToggleScrollSync} />
 						<span><strong>Sync scrolling between panes</strong><small>Scrolling the page or the output keeps the other pane at the same part of the note.</small></span>
 					</label>
 				<NoteCreationSettings preferences={creationPreferences} onSave={onCreationPreferences} />
         {:else if section === 'themes'}
 					<h3>Themes</h3>
-					<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Choose how Onyx looks in this browser.</p>
+					<p class={hintClass}>Choose how Onyx looks in this browser.</p>
 					<div class="theme-mode-options grid [grid-template-columns:repeat(3,_minmax(0,_1fr))] gap-2.5 mb-5.5 [@media((max-width:_700px))]:[grid-template-columns:minmax(0,_1fr)]!" role="radiogroup" aria-label="Color mode">
 						{#each modeOptions as option (option.id)}
 							<button class="theme-mode-option [&_strong]:block [&_strong]:text-ui-13 [&_small]:block [&_small]:mt-0.75 [&_small]:text-muted [&_small]:text-ui-11 [&_small]:[line-height:1.4] [&_small]:[font-weight:400] flex items-start gap-2.5 min-w-0 p-3.25 border border-line rounded-lg bg-surface text-ink-soft cursor-pointer text-left [&_>_svg]:flex-none [&_>_svg]:mt-0.25 [&_>_svg]:text-muted [&:hover]:border-line-hover [&:hover]:text-ink [&:hover_>_svg]:text-accent [&.active_>_svg]:text-accent [&.active]:border-accent-border [&.active]:bg-accent-bg [&.active]:text-accent [&.active]:font-semibold" class:active={theme === option.id} role="radio" aria-checked={theme === option.id} aria-label={option.label} onclick={() => onThemeChange(option.id)}>
@@ -442,12 +472,12 @@
 						{/each}
 					</div>
 				{:else if section === 'shortcuts'}
-					<div class="settings-section-heading flex items-start justify-between gap-4.5 [&_>_div]:min-w-0 [@media((max-width:_700px))]:block!">
-						<div><h3>Keyboard shortcuts</h3><p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Select a shortcut, then press a new key combination. Your primary modifier is detected automatically.</p></div>
-						<button class="settings-secondary flex-none h-7.5 py-0 px-2.25 border border-line rounded-md bg-surface text-ink-soft cursor-pointer text-ui-11 [&:hover]:border-line-hover [&:hover]:text-ink [@media((max-width:_700px))]:[.settings-section-heading_&]:mb-3!" onclick={() => { onResetShortcuts(); recordingShortcut = undefined; shortcutMessage = ''; }}>Restore defaults</button>
+					<div class={sectionHeadingClass}>
+						<div><h3>Keyboard shortcuts</h3><p class={hintClass}>Select a shortcut, then press a new key combination. Your primary modifier is detected automatically.</p></div>
+						<button class={secondaryButtonClass} onclick={() => { onResetShortcuts(); recordingShortcut = undefined; shortcutMessage = ''; }}>Restore defaults</button>
 					</div>
-					<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">In the editor, <kbd>Tab</kbd> indents. Press <kbd>Esc</kbd> then <kbd>Tab</kbd> to move to the next control.</p>
-					{#if shortcutMessage}<p class="settings-hint error flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11 [.backup-notice&]:border-danger-border [.backup-notice&]:bg-danger-bg [.backup-notice&]:text-danger-strong [.settings-hint&]:text-danger [.restore-placeholder&]:text-danger-strong" role="alert">{shortcutMessage}</p>{/if}
+					<p class={hintClass}>In the editor, <kbd>Tab</kbd> indents. Press <kbd>Esc</kbd> then <kbd>Tab</kbd> to move to the next control.</p>
+					{#if shortcutMessage}<p class={errorHintClass} role="alert">{shortcutMessage}</p>{/if}
 					<div class="shortcut-list editable [max-height:min(52vh,_420px)] overflow-y-auto py-2.25 px-5.5 [&_>_div]:flex [&_>_div]:items-center [&_>_div]:justify-between [&_>_div]:gap-3.5 [&_>_div]:py-2.75 [&_>_div]:px-0 [&_>_div]:[border-bottom:1px_solid_var(--line-soft)] [&_>_div]:text-ink-soft [&_>_div]:text-ui-13 [&_>_div:last-child]:border-0 [&_kbd]:min-w-11 [&_kbd]:py-1.25 [&_kbd]:px-1.75 [&_kbd]:border [&_kbd]:border-line-strong [&_kbd]:[border-bottom-width:2px] [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11 [&_kbd]:text-center [&_kbd]:whitespace-nowrap [&_kbd]:[box-shadow:var(--shadow-xs)] [.settings-panel_&]:[max-height:none] [.settings-panel_&]:p-0 [.shortcut-list&_>_div]:gap-2.5">
 						{#each shortcutActions as action (action.id)}
 							{@const shortcut = shortcuts[action.id]}
@@ -481,7 +511,7 @@
 					</div>
 				{:else if section === 'github'}
 					<h3>Backup and sync with GitHub</h3>
-					<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Sign-in is optional. It enables private backups that you can restore on another device; your working vault stays on this device.</p>
+					<p class={hintClass}>Sign-in is optional. It enables private backups that you can restore on another device; your working vault stays on this device.</p>
 					{#if connected && githubUser}
 						<div class="settings-account flex items-center gap-3 p-3.25 border border-line-soft rounded-lg bg-surface [&_>_svg]:flex-none [&_>_svg]:text-faint [&_>_span]:flex-1 [&_>_span]:min-w-0 [&_strong]:block [&_strong]:text-ui-13 [&_strong]:[font-weight:650] [&_small]:block [&_small]:mt-0.5 [&_small]:text-muted [&_small]:text-ui-12 [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50">
 							<span class="github-avatar [.github-account_&]:w-5.75 [.github-account_&]:h-5.75 [.github-account_&]:grid [.github-account_&]:flex-none [.github-account_&]:place-items-center [.github-account_&]:rounded-sm [.github-account_&]:bg-accent-bg-strong [.github-account_&]:text-accent-quiet [.github-account_&]:text-ui-11 [.github-account_&]:font-bold [.github-account_&]:uppercase [.settings-account_>_&]:w-9.5 [.settings-account_>_&]:h-9.5 [.settings-account_>_&]:grid [.settings-account_>_&]:flex-none [.settings-account_>_&]:place-items-center [.settings-account_>_&]:rounded-full [.settings-account_>_&]:bg-accent-bg-strong [.settings-account_>_&]:text-accent-quiet [.settings-account_>_&]:text-ui-16 [.settings-account_>_&]:font-bold [.settings-account_>_&]:uppercase" aria-hidden="true">{githubUser.login.slice(0, 1)}</span>
@@ -489,9 +519,9 @@
 						<button disabled={!isOnline} onclick={onDisconnectGithub}><LogOut size={14} /> Disconnect</button>
 						</div>
 						{#if githubBackup}
-							<h3 class="settings-group-heading [.settings-panel_h3&]:mt-7 [.settings-panel_h3&]:mx-0 [.settings-panel_h3&]:mb-2">Sync status</h3>
+							<h3 class={groupHeadingClass}>Sync status</h3>
               <BackupEncryptionSettings enabled={Boolean(githubBackup.encryption)} busy={backupState === "backing-up"} onConfigure={onConfigureEncryption} />
-							<dl class="settings-facts mt-0 mx-0 mb-3.5 border border-line-soft rounded-lg bg-surface [&_>_div]:flex [&_>_div]:items-center [&_>_div]:justify-between [&_>_div]:gap-3 [&_>_div]:py-2.5 [&_>_div]:px-3.25 [&_>_div]:[border-bottom:1px_solid_var(--line-soft)] [&_>_div]:text-ui-12 [&_>_div:last-child]:border-0 [&_dt]:text-muted [&_dd]:m-0 [&_dd]:text-ink [&_dd]:font-semibold [&_dd]:text-right [&_dd]:[overflow-wrap:anywhere]">
+							<dl class={factsClass}>
 								<div><dt>Repository</dt><dd>{githubBackup.owner}/{githubBackup.repository}</dd></div>
 								<div><dt>GitHub account</dt><dd>@{githubBackup.githubAccountLogin || 'Needs re-selection'}</dd></div>
 								<div><dt>Branch</dt><dd>{githubBackup.branch}</dd></div>
@@ -500,13 +530,13 @@
 								<div><dt>Last commit</dt><dd>{githubBackup.lastCommitSha ? githubBackup.lastCommitSha.slice(0, 7) : 'None yet'}</dd></div>
 								<div><dt>Pending changes</dt><dd>{pendingBackupCount === 0 ? 'Up to date' : `${pendingBackupCount} ${pendingBackupCount === 1 ? 'change' : 'changes'}`}</dd></div>
 							</dl>
-							<label class="settings-toggle grid [align-items:start] gap-2.5 mt-3 text-ink text-ui-13 cursor-pointer [grid-template-columns:auto_minmax(0,_1fr)] [&_input]:[accent-color:var(--accent)] [&_input]:mt-0.75 [&_input]:mx-0 [&_input]:mb-0 [&_input]:cursor-pointer [&_span]:grid [&_span]:gap-0.5 [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:font-semibold [&_small]:text-ink-soft [&_small]:text-ui-12">
+							<label class={toggleClass}>
 								<input type="checkbox" checked={githubBackup.autoBackup === true} disabled={!vault} onchange={(event) => onAutoBackupChange(event.currentTarget.checked)} />
 								<span><strong>Back up automatically</strong><small>Commits pending changes two minutes after editing stops, whenever this device is online.</small></span>
 							</label>
 						{/if}
-						<div class="settings-actions [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex flex-wrap gap-2 mt-1 [.settings-storage-option_>_&]:mt-0">
-							<button class="settings-primary h-8 inline-flex items-center justify-center gap-1.5 py-0 px-2.75 border border-line rounded-md bg-accent [color:#fff] cursor-pointer text-ui-12 no-underline whitespace-nowrap border-accent-strong [&:hover]:bg-accent-strong [&:hover]:[color:#fff] [&:disabled]:cursor-not-allowed [&:disabled]:opacity-50 [&.disabled]:cursor-not-allowed [&.disabled]:opacity-50 [&.disabled]:pointer-events-none" disabled={!isOnline || !vault || backupState === 'backing-up'} onclick={onBackup}>
+						<div class={actionsClass}>
+							<button class={primaryButtonClass} disabled={!isOnline || !vault || backupState === 'backing-up'} onclick={onBackup}>
 								{#if backupState === 'backing-up'}<LoaderCircle class="spin [animation:spin_0.9s_linear_infinite]" size={14} />{:else}<CloudUpload size={14} />{/if} Back up now
 							</button>
 							<button disabled={!isOnline || !vault} onclick={onRestore}><CloudDownload size={14} /> Restore a commit</button>
@@ -517,11 +547,11 @@
 								{#if backupCommitUrl}<a href={backupCommitUrl} target="_blank" rel="noreferrer">View commit <ExternalLink size={12} /></a>{/if}
 							</p>
 						{/if}
-						<h3 class="settings-group-heading [.settings-panel_h3&]:mt-7 [.settings-panel_h3&]:mx-0 [.settings-panel_h3&]:mb-2">Sync repository</h3>
-						<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">“{vaultName}” backs up on its own. Only private repositories with write access can be used, and notes are written under the directory below.</p>
-						<div class="settings-field mb-3.25 [&_label]:block [&_label]:mb-1.5 [&_label]:text-ink-soft [&_label]:text-ui-12 [&_label]:font-semibold [&_input]:w-full [&_input]:h-9 [&_input]:py-0 [&_input]:px-2.25 [&_input]:border [&_input]:border-line [&_input]:rounded-md [&_input]:bg-surface [&_input]:text-ink [&_input]:text-ui-13 [&_select]:w-full [&_select]:h-9 [&_select]:py-0 [&_select]:px-2.25 [&_select]:border [&_select]:border-line [&_select]:rounded-md [&_select]:bg-surface [&_select]:text-ink [&_select]:text-ui-13">
+						<h3 class={groupHeadingClass}>Sync repository</h3>
+						<p class={hintClass}>“{vaultName}” backs up on its own. Only private repositories with write access can be used, and notes are written under the directory below.</p>
+						<div class={fieldClass}>
 							<label for="settings-repository">Repository</label>
-							<div class="settings-row flex items-center gap-2 [&_input]:flex-1 [&_input]:min-w-0 [&_button]:[flex:none] [@media((max-width:_700px))]:flex-wrap!">
+							<div class={rowClass}>
 								<select id="settings-repository" bind:value={selectedRepository} disabled={repositoryState === 'loading' || repositories.length === 0}>
 									<option value="" disabled>Select a repository</option>
 									{#each repositories as repository (`${repository.owner}/${repository.name}`)}
@@ -534,73 +564,73 @@
 							</div>
 						</div>
 						<div class="settings-grid grid [grid-template-columns:1fr_1fr] gap-3 [@media((max-width:_700px))]:[grid-template-columns:minmax(0,_1fr)]!">
-							<div class="settings-field mb-3.25 [&_label]:block [&_label]:mb-1.5 [&_label]:text-ink-soft [&_label]:text-ui-12 [&_label]:font-semibold [&_input]:w-full [&_input]:h-9 [&_input]:py-0 [&_input]:px-2.25 [&_input]:border [&_input]:border-line [&_input]:rounded-md [&_input]:bg-surface [&_input]:text-ink [&_input]:text-ui-13 [&_select]:w-full [&_select]:h-9 [&_select]:py-0 [&_select]:px-2.25 [&_select]:border [&_select]:border-line [&_select]:rounded-md [&_select]:bg-surface [&_select]:text-ink [&_select]:text-ui-13"><label for="settings-branch">Branch</label><input id="settings-branch" bind:value={branch} autocomplete="off" /></div>
-							<div class="settings-field mb-3.25 [&_label]:block [&_label]:mb-1.5 [&_label]:text-ink-soft [&_label]:text-ui-12 [&_label]:font-semibold [&_input]:w-full [&_input]:h-9 [&_input]:py-0 [&_input]:px-2.25 [&_input]:border [&_input]:border-line [&_input]:rounded-md [&_input]:bg-surface [&_input]:text-ink [&_input]:text-ui-13 [&_select]:w-full [&_select]:h-9 [&_select]:py-0 [&_select]:px-2.25 [&_select]:border [&_select]:border-line [&_select]:rounded-md [&_select]:bg-surface [&_select]:text-ink [&_select]:text-ui-13"><label for="settings-directory">Directory</label><input id="settings-directory" bind:value={directory} autocomplete="off" placeholder="vault" /></div>
+							<div class={fieldClass}><label for="settings-branch">Branch</label><input id="settings-branch" bind:value={branch} autocomplete="off" /></div>
+							<div class={fieldClass}><label for="settings-directory">Directory</label><input id="settings-directory" bind:value={directory} autocomplete="off" placeholder="vault" /></div>
 						</div>
-						{#if repositoryMessage}<p class="settings-hint error flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11 [.backup-notice&]:border-danger-border [.backup-notice&]:bg-danger-bg [.backup-notice&]:text-danger-strong [.settings-hint&]:text-danger [.restore-placeholder&]:text-danger-strong">{repositoryMessage}</p>{/if}
-						<div class="settings-actions [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex flex-wrap gap-2 mt-1 [.settings-storage-option_>_&]:mt-0">
-							<button class="settings-primary h-8 inline-flex items-center justify-center gap-1.5 py-0 px-2.75 border border-line rounded-md bg-accent [color:#fff] cursor-pointer text-ui-12 no-underline whitespace-nowrap border-accent-strong [&:hover]:bg-accent-strong [&:hover]:[color:#fff] [&:disabled]:cursor-not-allowed [&:disabled]:opacity-50 [&.disabled]:cursor-not-allowed [&.disabled]:opacity-50 [&.disabled]:pointer-events-none" disabled={!isOnline || !selectedRepository || applyingRepository} onclick={applyRepository}>Use this repository</button>
+						{#if repositoryMessage}<p class={errorHintClass}>{repositoryMessage}</p>{/if}
+						<div class={actionsClass}>
+							<button class={primaryButtonClass} disabled={!isOnline || !selectedRepository || applyingRepository} onclick={applyRepository}>Use this repository</button>
 						</div>
-                        <p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Create a private repository on <a href="https://github.com/new" target="_blank" rel="noreferrer">GitHub</a>, then <a href="/api/github/install" target="_blank" rel="noreferrer">install the Onyx GitHub App</a> on it, or update your <a href="https://github.com/settings/installations" target="_blank" rel="noreferrer">GitHub App installations</a> and reload repositories. Onyx only needs contents access; it cannot create repositories.</p>
+                        <p class={hintClass}>Create a private repository on <a href="https://github.com/new" target="_blank" rel="noreferrer">GitHub</a>, then <a href="/api/github/install" target="_blank" rel="noreferrer">install the Onyx GitHub App</a> on it, or update your <a href="https://github.com/settings/installations" target="_blank" rel="noreferrer">GitHub App installations</a> and reload repositories. Onyx only needs contents access; it cannot create repositories.</p>
 					{:else}
 						<div class="settings-account empty flex items-center gap-3 p-3.25 border border-line-soft rounded-lg bg-surface [&_>_svg]:flex-none [&_>_svg]:text-faint [&_>_span]:flex-1 [&_>_span]:min-w-0 [&_strong]:block [&_strong]:text-ui-13 [&_strong]:[font-weight:650] [&_small]:block [&_small]:mt-0.5 [&_small]:text-muted [&_small]:text-ui-12 [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50">
 							<CloudOff size={22} />
 							<span><strong>Local only</strong><small>{githubMessage || 'Sign in with the Onyx GitHub App to enable backup. If you used the old sign-in, authorize the App and install it on your existing backup repository. Your saved repository, notes and backup history are kept.'}</small></span>
-							<button class="settings-primary h-8 inline-flex items-center justify-center gap-1.5 py-0 px-2.75 border border-line rounded-md bg-accent [color:#fff] cursor-pointer text-ui-12 no-underline whitespace-nowrap border-accent-strong [&:hover]:bg-accent-strong [&:hover]:[color:#fff] [&:disabled]:cursor-not-allowed [&:disabled]:opacity-50 [&.disabled]:cursor-not-allowed [&.disabled]:opacity-50 [&.disabled]:pointer-events-none" disabled={!isOnline || githubState === 'loading'} onclick={onConnectGithub}>
+							<button class={primaryButtonClass} disabled={!isOnline || githubState === 'loading'} onclick={onConnectGithub}>
 								{#if githubState === 'loading'}<LoaderCircle class="spin [animation:spin_0.9s_linear_infinite]" size={14} />{:else}<GithubIcon size={14} />{/if} Sign in with GitHub
 							</button>
 						</div>
 					{/if}
 				{:else if section === 'storage'}
 					<h3>Storage choices</h3>
-					<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Onyx always keeps a working vault on this device. Add a folder for accessible local files or GitHub for an off-device backup you can restore elsewhere.</p>
+					<p class={hintClass}>Onyx always keeps a working vault on this device. Add a folder for accessible local files or GitHub for an off-device backup you can restore elsewhere.</p>
 					{#if usageState === 'loading' && !usage}
-						<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11"><LoaderCircle class="spin [animation:spin_0.9s_linear_infinite]" size={14} /> Measuring vault storage…</p>
+						<p class={hintClass}><LoaderCircle class="spin [animation:spin_0.9s_linear_infinite]" size={14} /> Measuring vault storage…</p>
 					{:else if usage}
 						<div class="settings-meter h-2 overflow-hidden mb-2.5 rounded-3xl bg-line-soft [&_>_div]:h-full [&_>_div]:rounded-3xl [&_>_div]:bg-accent" aria-label="Browser storage used">
 							<div style={`width: ${Math.max(2, Math.round(usedFraction * 100))}%`}></div>
 						</div>
-						<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">{formatBytes(usage.usage)} used{usage.quota ? ` of about ${formatBytes(usage.quota)} available to this site` : ''}.</p>
-						<dl class="settings-facts mt-0 mx-0 mb-3.5 border border-line-soft rounded-lg bg-surface [&_>_div]:flex [&_>_div]:items-center [&_>_div]:justify-between [&_>_div]:gap-3 [&_>_div]:py-2.5 [&_>_div]:px-3.25 [&_>_div]:[border-bottom:1px_solid_var(--line-soft)] [&_>_div]:text-ui-12 [&_>_div:last-child]:border-0 [&_dt]:text-muted [&_dd]:m-0 [&_dd]:text-ink [&_dd]:font-semibold [&_dd]:text-right [&_dd]:[overflow-wrap:anywhere]">
+						<p class={hintClass}>{formatBytes(usage.usage)} used{usage.quota ? ` of about ${formatBytes(usage.quota)} available to this site` : ''}.</p>
+						<dl class={factsClass}>
 							<div><dt>Notes</dt><dd>{usage.noteCount} {usage.noteCount === 1 ? 'note' : 'notes'} · {formatBytes(usage.noteBytes)}</dd></div>
 							<div><dt>Attachments</dt><dd>{usage.attachmentCount} {usage.attachmentCount === 1 ? 'file' : 'files'} · {formatBytes(usage.attachmentBytes)}</dd></div>
 							<div><dt>Persistent storage</dt><dd>{usage.persistent ? 'Granted' : usage.persistentStorageAvailable ? 'Not granted' : 'Unavailable in this browser'}</dd></div>
 							<div><dt>File storage</dt><dd>{usage.fileStorage.mode === 'native-directory' ? usage.fileStorage.nativeDirectoryName : 'Private browser storage (OPFS)'}</dd></div>
 						</dl>
-						<section class="settings-storage-option grid [gap:0.75rem] [margin-top:1rem] [padding:1rem] border border-line [border-radius:0.75rem] [&_>_div:first-child]:flex [&_>_div:first-child]:[gap:0.75rem] [&_>_div:first-child]:items-start [&_span]:block [&_strong]:block [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:font-semibold [&_small]:block [&_small]:[margin-top:0.2rem] [&_small]:text-muted [&_small]:text-ui-12 [&_button]:[justify-self:start]">
+						<section class={storageOptionClass}>
 							<div><Database size={18} /><span><strong>Private browser storage</strong><small>The default for every vault. It works offline and does not need an account.</small></span></div>
-							<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">{usage.persistent ? 'This browser has granted protection from automatic storage cleanup.' : usage.persistentStorageAvailable ? 'The browser may remove this data when space is low unless persistent storage is granted.' : 'This browser cannot protect the vault from automatic storage cleanup.'}</p>
+							<p class={hintClass}>{usage.persistent ? 'This browser has granted protection from automatic storage cleanup.' : usage.persistentStorageAvailable ? 'The browser may remove this data when space is low unless persistent storage is granted.' : 'This browser cannot protect the vault from automatic storage cleanup.'}</p>
 							{#if !usage.persistent && usage.persistentStorageAvailable}
-								<div class="settings-actions [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex flex-wrap gap-2 mt-1 [.settings-storage-option_>_&]:mt-0"><button class="settings-primary h-8 inline-flex items-center justify-center gap-1.5 py-0 px-2.75 border border-line rounded-md bg-accent [color:#fff] cursor-pointer text-ui-12 no-underline whitespace-nowrap border-accent-strong [&:hover]:bg-accent-strong [&:hover]:[color:#fff] [&:disabled]:cursor-not-allowed [&:disabled]:opacity-50 [&.disabled]:cursor-not-allowed [&.disabled]:opacity-50 [&.disabled]:pointer-events-none" disabled={persistState === 'requesting'} onclick={() => void requestPersistence()}><ShieldCheck size={14} /> Request persistent storage</button></div>
+								<div class={actionsClass}><button class={primaryButtonClass} disabled={persistState === 'requesting'} onclick={() => void requestPersistence()}><ShieldCheck size={14} /> Request persistent storage</button></div>
 							{/if}
 						</section>
-						<section class="settings-storage-option grid [gap:0.75rem] [margin-top:1rem] [padding:1rem] border border-line [border-radius:0.75rem] [&_>_div:first-child]:flex [&_>_div:first-child]:[gap:0.75rem] [&_>_div:first-child]:items-start [&_span]:block [&_strong]:block [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:font-semibold [&_small]:block [&_small]:[margin-top:0.2rem] [&_small]:text-muted [&_small]:text-ui-12 [&_button]:[justify-self:start]">
+						<section class={storageOptionClass}>
 							<div><HardDrive size={18} /><span><strong>User-selected folder</strong><small>OPFS remains the fallback. Onyx mirrors notes and attachments into a folder you choose.</small></span></div>
 							{#if usage.fileStorage.nativeDirectoryAvailable}
 								{#if usage.fileStorage.nativeDirectoryPermission === 'granted'}
-									<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Connected to <strong>{usage.fileStorage.nativeDirectoryName}</strong>. Disconnecting leaves its files in place and continues in OPFS.</p>
-									<div class="settings-actions [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex flex-wrap gap-2 mt-1 [.settings-storage-option_>_&]:mt-0"><button disabled={nativeStorageState !== 'idle'} onclick={() => void disconnectNativeDirectory()}>Disconnect folder</button></div>
+									<p class={hintClass}>Connected to <strong>{usage.fileStorage.nativeDirectoryName}</strong>. Disconnecting leaves its files in place and continues in OPFS.</p>
+									<div class={actionsClass}><button disabled={nativeStorageState !== 'idle'} onclick={() => void disconnectNativeDirectory()}>Disconnect folder</button></div>
 								{:else}
-									<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">{usage.fileStorage.nativeDirectoryName ? usage.fileStorage.nativeDirectoryPermission === 'error' ? `${usage.fileStorage.nativeDirectoryName} could not be updated. Onyx continues in OPFS; reconnect the folder to try again.` : `Access to ${usage.fileStorage.nativeDirectoryName} needs permission again. Until then, Onyx continues in OPFS.` : 'Choose a dedicated folder to keep accessible copies of this vault on your device.'}</p>
-									<div class="settings-actions [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex flex-wrap gap-2 mt-1 [.settings-storage-option_>_&]:mt-0"><button class="settings-primary h-8 inline-flex items-center justify-center gap-1.5 py-0 px-2.75 border border-line rounded-md bg-accent [color:#fff] cursor-pointer text-ui-12 no-underline whitespace-nowrap border-accent-strong [&:hover]:bg-accent-strong [&:hover]:[color:#fff] [&:disabled]:cursor-not-allowed [&:disabled]:opacity-50 [&.disabled]:cursor-not-allowed [&.disabled]:opacity-50 [&.disabled]:pointer-events-none" disabled={nativeStorageState !== 'idle'} onclick={() => void connectNativeDirectory()}>{nativeStorageState === 'connecting' ? 'Connecting…' : usage.fileStorage.nativeDirectoryName ? 'Reconnect folder' : 'Choose folder'}</button></div>
+									<p class={hintClass}>{usage.fileStorage.nativeDirectoryName ? usage.fileStorage.nativeDirectoryPermission === 'error' ? `${usage.fileStorage.nativeDirectoryName} could not be updated. Onyx continues in OPFS; reconnect the folder to try again.` : `Access to ${usage.fileStorage.nativeDirectoryName} needs permission again. Until then, Onyx continues in OPFS.` : 'Choose a dedicated folder to keep accessible copies of this vault on your device.'}</p>
+									<div class={actionsClass}><button class={primaryButtonClass} disabled={nativeStorageState !== 'idle'} onclick={() => void connectNativeDirectory()}>{nativeStorageState === 'connecting' ? 'Connecting…' : usage.fileStorage.nativeDirectoryName ? 'Reconnect folder' : 'Choose folder'}</button></div>
 								{/if}
 							{:else}
-								<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">This browser does not expose a persistent user-selected folder. Use OPFS with Import & export or upload/download workflows.</p>
+								<p class={hintClass}>This browser does not expose a persistent user-selected folder. Use OPFS with Import & export or upload/download workflows.</p>
 							{/if}
 						</section>
-						<section class="settings-storage-option grid [gap:0.75rem] [margin-top:1rem] [padding:1rem] border border-line [border-radius:0.75rem] [&_>_div:first-child]:flex [&_>_div:first-child]:[gap:0.75rem] [&_>_div:first-child]:items-start [&_span]:block [&_strong]:block [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:font-semibold [&_small]:block [&_small]:[margin-top:0.2rem] [&_small]:text-muted [&_small]:text-ui-12 [&_button]:[justify-self:start]">
+						<section class={storageOptionClass}>
 							<div><CloudUpload size={18} /><span><strong>GitHub backup and sync</strong><small>Optional off-device history for restoring this vault on another device.</small></span></div>
-							<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">{connected ? githubBackup ? `Backing up to ${githubBackup.owner}/${githubBackup.repository}.` : 'Signed in. Choose a private repository to finish setup.' : 'Not enabled. Your local vault continues to work normally.'}</p>
-							<div class="settings-actions [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex flex-wrap gap-2 mt-1 [.settings-storage-option_>_&]:mt-0"><button onclick={() => (section = 'github')}>{connected ? 'View backup & sync' : 'Learn about GitHub sync'}</button></div>
+							<p class={hintClass}>{connected ? githubBackup ? `Backing up to ${githubBackup.owner}/${githubBackup.repository}.` : 'Signed in. Choose a private repository to finish setup.' : 'Not enabled. Your local vault continues to work normally.'}</p>
+							<div class={actionsClass}><button onclick={() => (section = 'github')}>{connected ? 'View backup & sync' : 'Learn about GitHub sync'}</button></div>
 						</section>
-						<div class="settings-actions [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex flex-wrap gap-2 mt-1 [.settings-storage-option_>_&]:mt-0">
+						<div class={actionsClass}>
 							<button disabled={usageState === 'loading'} onclick={() => void loadUsage()}><RefreshCw size={14} /> Refresh</button>
 						</div>
 					{/if}
-					{#if usageMessage}<p class="settings-hint error flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11 [.backup-notice&]:border-danger-border [.backup-notice&]:bg-danger-bg [.backup-notice&]:text-danger-strong [.settings-hint&]:text-danger [.restore-placeholder&]:text-danger-strong">{usageMessage}</p>{/if}
+					{#if usageMessage}<p class={errorHintClass}>{usageMessage}</p>{/if}
 				{:else if section === 'transfer'}
 					<h3>Import & export</h3>
-					<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">Existing notes stay in your vault. Imported paths are retained for the next folder or ZIP export.</p>
+					<p class={hintClass}>Existing notes stay in your vault. Imported paths are retained for the next folder or ZIP export.</p>
 					<div class="transfer-options [.settings-panel_&]:p-0 grid gap-2.5 py-4.5 px-5.5 [&_section]:flex [&_section]:items-center [&_section]:gap-3 [&_section]:p-3 [&_section]:border [&_section]:border-line-soft [&_section]:rounded-lg [&_section]:bg-surface [&_section_>_svg]:flex-none [&_section_>_svg]:text-accent [&_section_>_div]:min-w-0 [&_section_>_div]:flex [&_section_>_div]:items-center [&_section_>_div]:gap-3 [&_section_>_div]:flex-1 [&_section_span]:block [&_strong]:block [&_strong]:text-ink [&_strong]:text-ui-13 [&_strong]:[font-weight:650] [&_small]:block [&_small]:mt-0.75 [&_small]:text-muted [&_small]:text-ui-12 [&_small]:[line-height:1.4] [&_button]:flex-none [&_button]:h-8 [&_button]:py-0 [&_button]:px-2.5 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-wait [&_button:disabled]:opacity-55">
 						<section><div><FolderInput size={20} /><span><strong>Import folder</strong><small>Add every Markdown file and its attachments.</small></span></div><button disabled={!vault || transferState === 'working'} onclick={onImportFolder}>Choose folder</button></section>
 						<section><div><FileArchive size={20} /><span><strong>Import ZIP</strong><small>Unpack a Markdown archive without flattening paths.</small></span></div><button disabled={!vault || transferState === 'working'} onclick={onImportZip}>Choose ZIP</button></section>
@@ -609,7 +639,7 @@
 					</div>
 				{:else}
 					<h3>Vault management</h3>
-					<div class="settings-danger [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex items-center gap-3 mb-2.5 p-3.25 border border-line-soft rounded-lg bg-surface [&_>_div]:flex-1 [&_>_div]:min-w-0 [&_>_div]:flex [&_>_div]:items-center [&_>_div]:gap-2.75 [&_svg]:flex-none [&_svg]:text-faint [&_strong]:block [&_strong]:text-ui-13 [&_strong]:[font-weight:650] [&_small]:block [&_small]:mt-0.75 [&_small]:text-muted [&_small]:text-ui-12 [&_small]:[line-height:1.45]">
+					<div class={dangerClass}>
 						<div><Database size={18} /><span><strong>Forget the backup repository</strong><small>Onyx stops targeting {githubBackup ? `${githubBackup.owner}/${githubBackup.repository}` : 'any repository'}. Nothing on GitHub is deleted.</small></span></div>
 						<button disabled={!githubBackup} onclick={onForgetRepository}>Forget</button>
 					</div>
@@ -620,9 +650,9 @@
 							{clearState === 'preparing' ? 'Checking changes…' : clearState === 'confirming' ? 'Click to confirm' : 'Delete all notes'}
 						</button>
 					</div>
-					{#if clearState === 'confirming'}<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11">{pendingBackupCount > 0 ? `${pendingBackupCount} pending ${pendingBackupCount === 1 ? 'change has' : 'changes have'} not been backed up to GitHub. ` : ''}This cannot be undone. Export a ZIP first if you want a copy.</p>{/if}
-					{#if clearMessage}<p class="settings-hint error flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11 [.backup-notice&]:border-danger-border [.backup-notice&]:bg-danger-bg [.backup-notice&]:text-danger-strong [.settings-hint&]:text-danger [.restore-placeholder&]:text-danger-strong">{clearMessage}</p>{/if}
-					<div class="settings-danger [&_button]:h-8 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface-soft [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-12 [&_button]:no-underline [&_button]:whitespace-nowrap [&_button:hover]:border-line-hover [&_button:hover]:text-ink [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 flex items-center gap-3 mb-2.5 p-3.25 border border-line-soft rounded-lg bg-surface [&_>_div]:flex-1 [&_>_div]:min-w-0 [&_>_div]:flex [&_>_div]:items-center [&_>_div]:gap-2.75 [&_svg]:flex-none [&_svg]:text-faint [&_strong]:block [&_strong]:text-ui-13 [&_strong]:[font-weight:650] [&_small]:block [&_small]:mt-0.75 [&_small]:text-muted [&_small]:text-ui-12 [&_small]:[line-height:1.45]">
+					{#if clearState === 'confirming'}<p class={hintClass}>{pendingBackupCount > 0 ? `${pendingBackupCount} pending ${pendingBackupCount === 1 ? 'change has' : 'changes have'} not been backed up to GitHub. ` : ''}This cannot be undone. Export a ZIP first if you want a copy.</p>{/if}
+					{#if clearMessage}<p class={errorHintClass}>{clearMessage}</p>{/if}
+					<div class={dangerClass}>
 						<div><HardDrive size={18} /><span><strong>Local-first by design</strong><small>Everything above happens on this device. Onyx never uploads notes anywhere except the repository you choose.</small></span></div>
 					</div>
 				{/if}
