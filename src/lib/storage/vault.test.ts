@@ -13,7 +13,11 @@ describe("Vault saves", () => {
         .fn()
         .mockRejectedValue(new DOMException("Storage quota exceeded", "QuotaExceededError")),
     };
-    const vault = Reflect.construct(Vault, [database, filesystem]) as Vault;
+    const vault = Reflect.construct(Vault, [
+      database,
+      filesystem,
+      { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+    ]) as Vault;
 
     await expect(vault.saveNote({ title: "Draft", markdown: "kept text" })).resolves.toMatchObject({
       markdown: "kept text",
@@ -182,7 +186,7 @@ describe("Restore identity", () => {
     const replace = vi.fn();
     const coordination = { runExclusive: <T>(task: () => Promise<T>) => task() };
     const vault = Reflect.construct(Vault, [
-      { getVaultVersion: async () => 2 },
+      { getNotes: async () => [], getVaultVersion: async () => 2 },
       { replace },
       coordination,
     ]) as Vault;
@@ -199,7 +203,7 @@ describe("Restore identity", () => {
     const replaceVault = vi.fn();
     const coordination = { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() };
     const vault = Reflect.construct(Vault, [
-      { getVaultVersion: async () => 1, replaceVault },
+      { getNotes: async () => [], getVaultVersion: async () => 1, replaceVault },
       {
         replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
           commit("restored"),
@@ -437,18 +441,17 @@ it.each([false, true])(
       filesystem,
       { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
     ]) as Vault;
-    await vault.restoreBackup(
-      collision ? [{ path: trash.path, contents: new Blob(["remote"]) }] : [],
-      {
-        manifest: {
-          version: 1,
-          notes: collision ? [{ ...trash, deletedAt: undefined }] : [],
-          attachments: [],
-        },
-        restoredAt: "now",
-        preserveTrash: true,
+    const inputFiles = collision ? [{ path: trash.path, contents: new Blob(["remote"]) }] : [];
+    await vault.restoreBackup(inputFiles, {
+      manifest: {
+        version: 1,
+        notes: collision ? [{ ...trash, deletedAt: undefined }] : [],
+        attachments: [],
       },
-    );
+      restoredAt: "now",
+      preserveTrash: true,
+    });
+    expect(inputFiles).toHaveLength(collision ? 1 : 0);
     const notes = replaceVault.mock.calls[0][0];
     expect(notes.filter((note: { deletedAt?: string }) => note.deletedAt)).toEqual([trash]);
     if (collision) {
@@ -570,3 +573,83 @@ it.each(["notes", "attachments", "files"] as const)(
     expect(replace).not.toHaveBeenCalled();
   },
 );
+
+it("bumps restored note revision when replacing an existing note with changed content", async () => {
+  const existing = {
+    id: "n",
+    path: "notes/n.md",
+    title: "Note",
+    sourcePath: "Note.md",
+    tags: [],
+    revision: 3,
+    size: 5,
+    createdAt: "",
+    updatedAt: "",
+  };
+  const replaceVault = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => [existing],
+      getNoteMarkdown: async () => "local",
+      getVaultVersion: async () => 1,
+      replaceVault,
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("restored"),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.restoreBackup([{ path: existing.path, contents: new Blob(["restored"]) }], {
+    manifest: { version: 1, notes: [{ ...existing, revision: 3 }], attachments: [] },
+    restoredAt: "now",
+  });
+  expect(replaceVault.mock.calls[0][0][0].revision).toBe(4);
+});
+
+it("rejects moving a note when a rebased attachment collides with an existing attachment", async () => {
+  const metadata = { revision: 1, size: 0, tags: [], createdAt: "", updatedAt: "" };
+  const notes = [
+    { id: "a", path: "notes/a.md", title: "A", sourcePath: "one/A.md", ...metadata },
+    { id: "b", path: "notes/b.md", title: "B", sourcePath: "two/B.md", ...metadata },
+  ];
+  const attachments = [
+    {
+      id: "att-1",
+      noteId: "a",
+      path: "attachments/a/att-1",
+      sourcePath: "one/pic.png",
+      name: "pic.png",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+    {
+      id: "att-2",
+      noteId: "b",
+      path: "attachments/b/att-2",
+      sourcePath: "two/PIC.PNG",
+      name: "PIC.PNG",
+      type: "image/png",
+      size: 1,
+      createdAt: "",
+      updatedAt: "",
+    },
+  ];
+  const replace = vi.fn();
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => notes,
+      getFileFolders: async () => [],
+      getAttachments: async () => attachments,
+      getNoteMarkdown: async () => "",
+    },
+    { replace },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await expect(vault.moveNote("a", "two/A.md", "attachments")).rejects.toThrow(
+    "An attachment already uses that path",
+  );
+  expect(replace).not.toHaveBeenCalled();
+});

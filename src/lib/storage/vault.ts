@@ -66,11 +66,8 @@ export class Vault {
   private constructor(
     database: VaultDatabase,
     filesystem: MirroredVaultFilesystem,
-    coordination = new VaultCoordination(DEFAULT_DATABASE_NAME, DEFAULT_DIRECTORY_NAME),
-    backupCoordination = new VaultCoordination(
-      DEFAULT_DATABASE_NAME,
-      `${DEFAULT_DIRECTORY_NAME}:backups`,
-    ),
+    coordination: VaultCoordination,
+    backupCoordination: VaultCoordination,
   ) {
     this.#database = database;
     this.#filesystem = filesystem;
@@ -104,15 +101,15 @@ export class Vault {
         { cause },
       );
     }
+    let vault: Vault | undefined;
     try {
       const opfs = await VaultFilesystem.open(options.directoryName ?? DEFAULT_DIRECTORY_NAME);
       const coordination = new VaultCoordination(
         options.databaseName ?? DEFAULT_DATABASE_NAME,
         options.directoryName ?? DEFAULT_DIRECTORY_NAME,
       );
-      let vault: Vault;
       const filesystem = new MirroredVaultFilesystem(opfs, (reason) => {
-        vault.#nativeDirectoryPermission = reason === "permission" ? "prompt" : "error";
+        if (vault) vault.#nativeDirectoryPermission = reason === "permission" ? "prompt" : "error";
       });
       vault = new Vault(
         database,
@@ -128,6 +125,10 @@ export class Vault {
       await vault.#deriveMissingTags().catch(() => undefined);
       return vault;
     } catch (cause) {
+      if (vault) {
+        await vault.close().catch(() => undefined);
+        throw cause;
+      }
       database.close();
       throw new Error(
         "Origin private file storage (OPFS) could not be opened. Check this site's browser storage permissions or leave private mode, then reload.",
@@ -838,26 +839,31 @@ export class Vault {
       }
       note.sourcePath = nextPath;
       paths.set(previousPath, nextPath);
-      for (const linkingNote of tree.notes) {
-        if (linkingNote.deletedAt) continue;
+      for (const attachment of tree.attachments) {
+        if (attachment.sourcePath && paths.has(attachment.sourcePath))
+          attachment.sourcePath = paths.get(attachment.sourcePath);
+      }
+      assertUniqueAttachmentPaths(tree.attachments);
+      const nextNotes = tree.notes.filter((candidate) => !candidate.deletedAt);
+      const resolvePrevious = createWikiLinkResolver(previousNotes);
+      const resolveNext = createWikiLinkResolver(nextNotes);
+      for (const linkingNote of nextNotes) {
         const oldPath = linkingNote.id === noteId ? previousPath : noteFilePath(linkingNote);
         const newPath = noteFilePath(linkingNote);
         linkingNote.markdown = rewriteLocalLinks(
           rewriteMovedWikiLinks(
             linkingNote.markdown,
             previousNotes,
-            tree.notes.filter((note) => !note.deletedAt),
+            nextNotes,
             oldPath,
             newPath,
+            resolvePrevious,
+            resolveNext,
           ),
           oldPath,
           newPath,
           (path) => paths.get(path) ?? path,
         );
-      }
-      for (const attachment of tree.attachments) {
-        if (attachment.sourcePath && paths.has(attachment.sourcePath))
-          attachment.sourcePath = paths.get(attachment.sourcePath);
       }
     });
   }
@@ -913,11 +919,9 @@ export class Vault {
           attachment.sourcePath = next;
         }
       }
-      const attachmentPaths = tree.attachments.flatMap((attachment) =>
-        attachment.sourcePath ? [attachment.sourcePath.toLocaleLowerCase()] : [],
-      );
-      if (new Set(attachmentPaths).size !== attachmentPaths.length)
-        throw new Error("An attachment already uses that path");
+      assertUniqueAttachmentPaths(tree.attachments);
+      const resolvePrevious = createWikiLinkResolver(previousNotes);
+      const resolveNext = createWikiLinkResolver(nextNotes);
       for (const note of tree.notes) {
         if (note.deletedAt) continue;
         const previousPath = noteFilePath(note);
@@ -925,7 +929,15 @@ export class Vault {
           ? movePath(previousPath, from, to)
           : previousPath;
         note.markdown = rewriteLocalLinks(
-          rewriteMovedWikiLinks(note.markdown, previousNotes, nextNotes, previousPath, nextPath),
+          rewriteMovedWikiLinks(
+            note.markdown,
+            previousNotes,
+            nextNotes,
+            previousPath,
+            nextPath,
+            resolvePrevious,
+            resolveNext,
+          ),
           previousPath,
           nextPath,
           (path) =>
@@ -1564,18 +1576,20 @@ export class Vault {
     },
   ): Promise<VaultRestoreResult> {
     return this.#withLock(async () => {
-      const filesByPath = new Map(files.map((file) => [file.path, file]));
-      if (filesByPath.size !== files.length)
+      const workingFiles = [...files];
+      const filesByPath = new Map(workingFiles.map((file) => [file.path, file]));
+      if (filesByPath.size !== workingFiles.length)
         throw new Error("The backup contains duplicate file paths");
       const notes = options.manifest
         ? validateManifestNotes(options.manifest.notes, filesByPath)
-        : await inferNotes(files, options.restoredAt);
+        : await inferNotes(workingFiles, options.restoredAt);
       const noteIds = new Set(notes.map((note) => note.id));
       const attachments = options.manifest
         ? validateManifestAttachments(options.manifest.attachments, filesByPath, noteIds)
-        : inferAttachments(files, noteIds, options.restoredAt);
+        : inferAttachments(workingFiles, noteIds, options.restoredAt);
+      const existingNotes = await this.#database.getNotes();
       if (options.preserveTrash) {
-        const trash = trashedNotes(await this.#database.getNotes());
+        const trash = trashedNotes(existingNotes);
         const trashIds = new Set(trash.map((note) => note.id));
         const trashAttachments = (await this.#database.getAttachments()).filter((attachment) =>
           trashIds.has(attachment.noteId),
@@ -1586,24 +1600,24 @@ export class Vault {
           const previousPath = note.path;
           note.id = crypto.randomUUID();
           note.path = `notes/${note.id}.md`;
-          files.push({ path: note.path, contents: filesByPath.get(previousPath)!.contents });
+          workingFiles.push({ path: note.path, contents: filesByPath.get(previousPath)!.contents });
           for (const attachment of attachments) {
             if (attachment.noteId !== previousId) continue;
             const contents = filesByPath.get(attachment.path)!.contents;
             attachment.noteId = note.id;
             attachment.id = crypto.randomUUID();
             attachment.path = `attachments/${note.id}/${attachment.id}`;
-            files.push({ path: attachment.path, contents });
+            workingFiles.push({ path: attachment.path, contents });
           }
         }
         for (const note of trash) {
           const markdown =
             (await this.#database.getNoteMarkdown(note.id)) ??
             (await this.#filesystem.readText(note.path));
-          files.push({ path: note.path, contents: new Blob([markdown]) });
+          workingFiles.push({ path: note.path, contents: new Blob([markdown]) });
         }
         for (const attachment of trashAttachments)
-          files.push({
+          workingFiles.push({
             path: attachment.path,
             contents: await this.#filesystem.read(attachment.path),
           });
@@ -1614,9 +1628,9 @@ export class Vault {
         ...notes.map((note) => note.path),
         ...attachments.map((attachment) => attachment.path),
       ]);
-      const restoredFiles = [...new Map(files.map((file) => [file.path, file])).values()].filter(
-        (file) => acceptedPaths.has(file.path),
-      );
+      const restoredFiles = [
+        ...new Map(workingFiles.map((file) => [file.path, file])).values(),
+      ].filter((file) => acceptedPaths.has(file.path));
       const markdownByPath = new Map(
         await Promise.all(
           restoredFiles
@@ -1624,7 +1638,23 @@ export class Vault {
             .map(async (file) => [file.path, await file.contents.text()] as const),
         ),
       );
-      for (const note of notes) note.tags = extractTags(markdownByPath.get(note.path) ?? "");
+      const existingById = new Map(existingNotes.map((note) => [note.id, note]));
+      for (const note of notes) {
+        const nextMarkdown = markdownByPath.get(note.path) ?? "";
+        note.tags = extractTags(nextMarkdown);
+        const existing = existingById.get(note.id);
+        if (!existing || note.deletedAt || note.revision > existing.revision) continue;
+        const existingMarkdown =
+          (await this.#database.getNoteMarkdown(existing.id)) ??
+          (await this.#filesystem.readText(existing.path).catch(() => undefined));
+        if (
+          existingMarkdown !== nextMarkdown ||
+          existing.title !== note.title ||
+          existing.sourcePath !== note.sourcePath
+        ) {
+          note.revision = existing.revision + 1;
+        }
+      }
       const documents = notes.map((note) =>
         toSearchDocument(note, markdownByPath.get(note.path) ?? ""),
       );
@@ -1999,6 +2029,16 @@ function intersectPostingNoteIds(groups: SearchPosting[][]): string[] {
 
 function tokenize(value: string): string[] {
   return [...new Set(value.match(/[\p{L}\p{M}\p{N}]+(?:['’_-][\p{L}\p{M}\p{N}]+)*/gu) ?? [])];
+}
+
+function assertUniqueAttachmentPaths(attachments: AttachmentMetadata[]): void {
+  const seen = new Set<string>();
+  for (const attachment of attachments) {
+    if (!attachment.sourcePath) continue;
+    const normalized = attachment.sourcePath.toLocaleLowerCase();
+    if (seen.has(normalized)) throw new Error("An attachment already uses that path");
+    seen.add(normalized);
+  }
 }
 
 function excerpt(body: string, term: string): string {
