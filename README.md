@@ -251,38 +251,40 @@ them.
 ## Continuous integration
 
 [GitHub Actions](https://github.com/voltcrash/onyx/actions/workflows/ci.yml) runs on pull requests
-and pushes to `main`, and can also be started manually. Two independent Ubuntu validation jobs
-run in parallel:
+and pushes to `main`, and can also be started manually. Validation runs across four Ubuntu jobs:
 
-| Job                                | Validation                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Lint, types and unit tests         | `vp check`, `vp run check`, and `vp test`                                                               |
-| Production build and browser tests | `vp run test:e2e` builds once, then runs the browser suites; `vp run deploy:check` validates its bundle |
+| Job                               | Validation                                                                                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Lint, types and unit tests        | `vp check`, `vp run check`, and `vp test`                                                                                                |
+| Production build and deploy check | `vp run build` and `vp run deploy:check`, uploading the production Worker bundle as an artifact                                          |
+| Browser tests (Chromium 1/3–3/3)  | Downloads the production build, runs `playwright test --project=chromium --shard=<n>/3` with `ONYX_E2E_SKIP_BUILD=1` across three shards |
+| Browser tests (Firefox & WebKit)  | Downloads the production build and runs the offline ZIP smoke test on Firefox and WebKit with `ONYX_E2E_SKIP_BUILD=1`                    |
 
 All jobs use `setup-vp` to select Node.js from `package.json`, Vite+ from the workspace catalog,
 and pnpm from `packageManager`. Dependencies are installed through `vp` with a frozen lockfile;
-the pnpm download store is cached by platform and lockfile. Browser binaries and test results
-are not cached. Only the browser job installs browsers and their system dependencies.
+the pnpm download store is cached by platform and lockfile. Browser jobs cache Playwright browser
+binaries by OS and `@playwright/test` version, installing OS system dependencies on cache hits.
 
-Checks have a ten-minute timeout; the build and browser tests have twenty minutes. New commits
+Check and build jobs have a ten-minute timeout; browser test jobs have fifteen minutes. New commits
 cancel older runs on the same pull request. Pushes to `main` do not cancel an in-progress run.
 The workflow has read-only repository permissions and does not persist checkout credentials.
-Actions are pinned to release commits, with grouped weekly Dependabot updates.
+Actions are pinned to release commits, with grouped weekly Dependabot updates for GitHub Actions
+and npm dependencies.
 
-The browser job keeps Playwright's single worker to avoid starving the preview server. Playwright
-starts a fresh production build, so a separate build job would duplicate that work. Focused tests
+Each browser shard keeps Playwright's single worker to avoid starving the preview server, while
+reusing the prebuilt production Worker bundle via `ONYX_E2E_SKIP_BUILD=1`. Focused tests
 (`test.only`) fail CI. Failures produce GitHub annotations, an HTML report, screenshots, and traces;
-reports and `test-results/` are uploaded for seven days. Download the `playwright-failures` artifact
-from the failed run to inspect them. Validation jobs need no real GitHub App credentials or
-deployment. Auth handler tests use
-fixed placeholders, and GitHub API calls in the browser tests are intercepted locally.
+reports and `test-results/` are uploaded for seven days. Download the
+`playwright-failures-chromium-<n>` or `playwright-failures-cross-browser` artifact from the failed
+run to inspect them. Validation jobs need no real GitHub App credentials or deployment. Auth handler
+tests use fixed placeholders, and GitHub API calls in the browser tests are intercepted locally.
 Playwright serves the production build through Wrangler and the local Workers runtime.
 
-After both jobs pass on a push to the current `main` commit, a deployment job publishes the
-Worker and assets with Wrangler. Production deployments are serialized. Pull requests never
-deploy production. Configure the repository secret `CLOUDFLARE_API_TOKEN` and variable
-`CLOUDFLARE_ACCOUNT_ID`; keep GitHub App credentials in Worker secrets. See
-[deployment](docs/deployment.md) for the CLI setup and first cutover.
+After CI passes on a push to the current `main` commit, a deployment job publishes the Worker and
+assets with Wrangler. Production deployments are serialized. Pull requests never deploy production.
+Configure the repository secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID`; keep
+GitHub App credentials in Worker secrets. See [deployment](docs/deployment.md) for the CLI setup and
+first cutover.
 
 To reproduce CI locally on Ubuntu:
 
