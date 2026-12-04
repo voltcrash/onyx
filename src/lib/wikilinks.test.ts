@@ -131,6 +131,26 @@ describe("rewriteMovedWikiLinks", () => {
       rewriteMovedWikiLinks("[[a/Old#Heading|label]]", before, after, "b/Index.md", "b/Index.md"),
     ).toBe("[[a/New#Heading|label]]");
   });
+
+  it("qualifies links when moving a source note into a folder with a duplicate basename", () => {
+    const before = [
+      { id: "index", title: "Index", sourcePath: "a/Index.md" },
+      { id: "plan-a", title: "Plan", sourcePath: "a/Plan.md" },
+      { id: "plan-b", title: "Plan", sourcePath: "b/Plan.md" },
+    ];
+    const after = before.map((note) =>
+      note.id === "index" ? { ...note, sourcePath: "b/Index.md" } : note,
+    );
+    expect(
+      rewriteMovedWikiLinks(
+        "See [[Plan]] and [[Plan#Scope|scope]]",
+        before,
+        after,
+        "a/Index.md",
+        "b/Index.md",
+      ),
+    ).toBe("See [[a/Plan]] and [[a/Plan#Scope|scope]]");
+  });
 });
 
 describe("indexed wiki link targets", () => {

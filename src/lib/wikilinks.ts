@@ -73,8 +73,12 @@ export function resolveWikiLink<T extends LinkableNote>(
   return candidates[0]?.note;
 }
 
-/** Reuses path candidates when resolving many links against the same vault snapshot. */
-export function createWikiLinkResolver<T extends LinkableNote>(notes: T[]) {
+export type WikiLinkResolver<T extends LinkableNote> = (
+  name: string,
+  fromPath?: string,
+) => T | undefined;
+
+export function createWikiLinkResolver<T extends LinkableNote>(notes: T[]): WikiLinkResolver<T> {
   const bySuffix = new Map<string, Array<{ note: T; path: string; folder: string }>>();
   for (const note of notes) {
     const path = withoutExtension(noteFilePath(note)).toLocaleLowerCase();
@@ -186,18 +190,27 @@ export function rewriteMovedWikiLinks<T extends LinkableNote>(
   nextNotes: T[],
   previousPath: string,
   nextPath: string,
+  resolvePrevious: WikiLinkResolver<T> = createWikiLinkResolver(previousNotes),
+  resolveNext: WikiLinkResolver<T> = createWikiLinkResolver(nextNotes),
 ): string {
+  const nextById = new Map(nextNotes.map((note) => [note.id, note]));
   return mapMarkdownProse(markdown, (prose) =>
     prose.replace(WIKI_LINK, (match: string, embed: string, target: string) => {
       if (embed) return match;
       const { name } = splitWikiTarget(target);
-      const previous = resolveWikiLink(previousNotes, name, previousPath);
-      const next = nextNotes.find((note) => note.id === previous?.id);
-      if (!previous || !next || noteFilePath(previous) === noteFilePath(next)) return match;
+      const previous = resolvePrevious(name, previousPath);
+      const next = previous ? nextById.get(previous.id) : undefined;
+      if (!previous || !next) return match;
+      if (
+        noteFilePath(previous) === noteFilePath(next) &&
+        resolveNext(name, nextPath)?.id === next.id
+      ) {
+        return match;
+      }
       const path = noteFilePath(next);
       const stem = fileStem(path);
       const replacement =
-        resolveWikiLink(nextNotes, stem, nextPath)?.id === next.id ? stem : withoutExtension(path);
+        resolveNext(stem, nextPath)?.id === next.id ? stem : withoutExtension(path);
       return match.replace(
         target,
         replacement + target.slice(target.indexOf("#") < 0 ? target.length : target.indexOf("#")),
