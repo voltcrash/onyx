@@ -1508,6 +1508,15 @@ export class Vault {
         ? validateManifestAttachments(options.manifest.attachments, filesByPath, noteIds)
         : inferAttachments(workingFiles, noteIds, options.restoredAt);
       const existingNotes = await this.#database.getNotes();
+      const existingNoteContents =
+        existingNotes.length > 0
+          ? new Map(
+              (await this.#database.getNoteContents()).map(({ noteId, markdown }) => [
+                noteId,
+                markdown,
+              ]),
+            )
+          : new Map<string, string>();
       if (options.preserveTrash) {
         const trash = trashedNotes(existingNotes);
         const trashIds = new Set(trash.map((note) => note.id));
@@ -1532,8 +1541,7 @@ export class Vault {
         }
         for (const note of trash) {
           const markdown =
-            (await this.#database.getNoteMarkdown(note.id)) ??
-            (await this.#filesystem.readText(note.path));
+            existingNoteContents.get(note.id) ?? (await this.#filesystem.readText(note.path));
           workingFiles.push({ path: note.path, contents: new Blob([markdown]) });
         }
         for (const attachment of trashAttachments)
@@ -1565,15 +1573,15 @@ export class Vault {
         const existing = existingById.get(note.id);
         if (!existing || note.deletedAt || note.revision > existing.revision) continue;
         const existingMarkdown =
-          (await this.#database.getNoteMarkdown(existing.id)) ??
+          existingNoteContents.get(existing.id) ??
           (await this.#filesystem.readText(existing.path).catch(() => undefined));
-        if (
-          existingMarkdown !== nextMarkdown ||
-          existing.title !== note.title ||
-          existing.sourcePath !== note.sourcePath
-        ) {
-          note.revision = existing.revision + 1;
-        }
+        const unchanged =
+          existingMarkdown === nextMarkdown &&
+          existing.title === note.title &&
+          existing.path === note.path &&
+          existing.sourcePath === note.sourcePath &&
+          !existing.deletedAt;
+        note.revision = unchanged ? existing.revision : existing.revision + 1;
       }
       const documents = notes.map((note) =>
         toSearchDocument(note, markdownByPath.get(note.path) ?? ""),

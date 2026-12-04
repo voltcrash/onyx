@@ -486,7 +486,7 @@ it.each([false, true])(
       {
         getNotes: async () => [trash],
         getAttachments: async () => [attachment],
-        getNoteMarkdown: async () => "kept",
+        getNoteContents: async () => [{ noteId: trash.id, markdown: "kept" }],
         getVaultVersion: async () => 1,
         replaceVault,
       },
@@ -642,7 +642,7 @@ it("bumps restored note revision when replacing an existing note with changed co
   const vault = Reflect.construct(Vault, [
     {
       getNotes: async () => [existing],
-      getNoteMarkdown: async () => "local",
+      getNoteContents: async () => [{ noteId: existing.id, markdown: "local" }],
       getVaultVersion: async () => 1,
       replaceVault,
     },
@@ -657,6 +657,49 @@ it("bumps restored note revision when replacing an existing note with changed co
     restoredAt: "now",
   });
   expect(replaceVault.mock.calls[0][0][0].revision).toBe(4);
+});
+
+it("keeps the current revision when restoring an identical older note and blocks stale saves", async () => {
+  let storedNote = {
+    id: "n",
+    path: "notes/n.md",
+    title: "Note",
+    sourcePath: "Note.md",
+    tags: [] as string[],
+    revision: 5,
+    size: 5,
+    createdAt: "",
+    updatedAt: "",
+  };
+  const vault = Reflect.construct(Vault, [
+    {
+      getNotes: async () => [storedNote],
+      getNote: async (id: string) => (id === storedNote.id ? storedNote : undefined),
+      getNoteContents: async () => [{ noteId: storedNote.id, markdown: "same!" }],
+      getVaultVersion: async () => 1,
+      replaceVault: async (nextNotes: Array<typeof storedNote>) => {
+        storedNote = nextNotes[0]!;
+      },
+    },
+    {
+      replace: async (_files: unknown, commit: (generation: string) => Promise<void>) =>
+        commit("restored"),
+    },
+    { runExclusive: <T>(task: () => Promise<T>) => task(), publish: vi.fn() },
+  ]) as Vault;
+  await vault.restoreBackup([{ path: storedNote.path, contents: new Blob(["same!"]) }], {
+    manifest: { version: 1, notes: [{ ...storedNote, revision: 2 }], attachments: [] },
+    restoredAt: "now",
+  });
+  expect(storedNote.revision).toBe(5);
+  await expect(
+    vault.saveNote({
+      id: "n",
+      title: "Note",
+      markdown: "stale tab edit",
+      expectedRevision: 2,
+    }),
+  ).rejects.toThrow("changed in another tab");
 });
 
 it("rejects moving a note when a rebased attachment collides with an existing attachment", async () => {
