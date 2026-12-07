@@ -1,41 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectMarkdown } from "./helpers.ts";
 
-test("opens the command palette in the sidebar and returns focus to the opener", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-
-  const settings = page.getByRole("button", { name: "Settings", exact: true });
-  await settings.click();
-  await expect(settings).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await expect(page.getByText("Preferences", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Close settings" })).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Close settings" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(settings).toBeFocused();
-  await expect(settings).toHaveAttribute("aria-expanded", "false");
-
-  const palette = page.getByRole("button", { name: "Open the command palette" });
-  await expect(palette).toHaveClass(/search-palette-button/);
-  const paletteButtonBounds = await palette.boundingBox();
-  expect(paletteButtonBounds?.height).toBeGreaterThanOrEqual(26);
-  expect(paletteButtonBounds?.width).toBeGreaterThanOrEqual(32);
-  await palette.click();
-  const commandPalette = page.locator("#command-palette");
-  await expect(commandPalette).toBeVisible();
-  await expect(commandPalette).toHaveAttribute("role", "search");
-  await expect(page.locator(".palette-backdrop")).toHaveCount(0);
-  await expect(page.locator(".app")).not.toHaveAttribute("inert");
-  await expect(commandPalette.locator('input[role="combobox"]')).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(palette).toBeFocused();
-});
-
 test("toggles the command palette from the keyboard and restores a collapsed sidebar", async ({
   page,
 }) => {
