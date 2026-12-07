@@ -34,6 +34,8 @@ test("persists a color theme and reconciles it across open tabs", async ({ page,
   const second = await context.newPage();
   await second.goto("/");
   await expect(second.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
+  await expect(page.locator("html")).toHaveAttribute("data-color-theme", "ember");
+  await expect(second.locator("html")).toHaveAttribute("data-color-theme", "ember");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Themes", exact: true }).click();
   await page
