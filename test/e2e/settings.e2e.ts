@@ -47,6 +47,7 @@ test("persists a color theme and reconciles it across open tabs", async ({ page,
   await expect(second.locator("html")).toHaveAttribute("data-color-theme", "ocean");
   await second.close();
   await page.reload();
+  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
   await expect(page.locator("html")).toHaveAttribute("data-color-theme", "ocean");
 });
 
