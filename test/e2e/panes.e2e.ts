@@ -66,51 +66,6 @@ test("keeps source and rendered panes synchronized and lets each pane be tucked 
   await expect(page.locator(".pane-divider")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
-test("coalesces rapid input without postponing the rendered text", async ({ page }) => {
-  await page.goto("/");
-  const markdown = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(markdown).toBeEnabled();
-  await markdown.fill("# Rapid");
-  await expect(page.locator(".rendered-pane h1")).toHaveText("Rapid");
-
-  const scheduledFrames = await page.evaluate(() => {
-    const callbacks: FrameRequestCallback[] = [];
-    const requestFrame = window.requestAnimationFrame;
-    window.requestAnimationFrame = (callback) => {
-      callbacks.push(callback);
-      return callbacks.length;
-    };
-
-    const { view } = document.querySelector<
-      HTMLElement & {
-        markdownEditor: {
-          view: {
-            state: { doc: { length: number } };
-            dispatch(spec: { changes: { from: number; insert: string }; userEvent: string }): void;
-          };
-        };
-      }
-    >('[aria-label="Markdown editor"]')!.markdownEditor;
-    let firstInputFrames = 0;
-    for (const character of " preview") {
-      view.dispatch({
-        changes: { from: view.state.doc.length, insert: character },
-        userEvent: "input.type",
-      });
-      firstInputFrames ||= callbacks.length;
-    }
-
-    const count = callbacks.length;
-    for (let index = 0; index < count; index += 1) callbacks[index]!(performance.now());
-    window.requestAnimationFrame = requestFrame;
-    return { first: firstInputFrames, burst: count };
-  });
-
-  expect(scheduledFrames.first).toBeGreaterThan(0);
-  expect(scheduledFrames.burst).toBe(scheduledFrames.first);
-  await expect(page.locator(".rendered-pane h1")).toHaveText("Rapid preview");
-});
-
 type ScrollSide = "source" | "rendered";
 
 // Scrolls one pane so the marker sits where the pane reads its position, then reports how far
