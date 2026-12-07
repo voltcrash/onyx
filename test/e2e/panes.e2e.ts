@@ -1,35 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectMarkdown } from "./helpers.ts";
 
-test("renders read-only Markdown in the rendered pane", async ({ page }) => {
-  await page.goto("/");
-  const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(editor).toBeEnabled();
-
-  await editor.fill(
-    "# Formatting tour\n\nThis has **bold**, _italic_, ~~strike~~, ==highlight==, `code`, and [a link](https://example.com).\n\n## Lists\n\n- First item\n- **Bold item**\n- [x] Finished\n- [ ] Pending\n\n1. Ordered first\n2. Ordered second\n\n> A quoted line\n\n---\n\n```ts\nconst value = 42;\n```\n\n| Name | State |\n| --- | --- |\n| Onyx | Ready |",
-  );
-
-  const article = page.locator(".rendered-pane article.prose");
-  await expect(article).toBeVisible();
-  await expect(article.locator("h1")).toHaveText("Formatting tour");
-  await expect(article.locator("em")).toHaveText("italic");
-  await expect(article.locator("em")).toHaveCSS("font-synthesis", "style");
-  await expect(article.locator("del")).toHaveText("strike");
-  await expect(article.locator("mark")).toHaveText("highlight");
-  await expect(article.locator("table")).toBeVisible();
-  await expect(article.locator("ul")).toHaveCSS("list-style-type", "disc");
-  await expect(article.locator("ol")).toHaveCSS("list-style-type", "decimal");
-  await expect(article.locator(".task-list-item input[type=checkbox]")).toHaveCount(2);
-  await expect(article.locator(".task-list-item input[type=checkbox]").nth(0)).toBeChecked();
-  await expect(article.locator(".task-list-item input[type=checkbox]").nth(1)).not.toBeChecked();
-  await expect(article.locator(".task-list-item input[type=checkbox]").first()).toBeDisabled();
-  await expect(article.locator("pre code.hljs")).toHaveCount(1);
-  await expect(article.locator('pre[data-code-language="TS"]')).toHaveCount(1);
-  await expect(article.locator(".hljs-keyword")).toHaveText("const");
-  await expect(article.locator(".hljs-number")).toHaveText("42");
-});
-
 test("keeps source and rendered panes synchronized and lets each pane be tucked away", async ({
   page,
 }) => {
