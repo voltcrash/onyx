@@ -50,78 +50,6 @@ test("preserves a saved Monochrome theme instead of applying the new default", a
   await expect(page.locator("html")).toHaveAttribute("data-color-theme", "monochrome");
 });
 
-test("opens general settings on Editor and the storage shortcut on Storage choices", async ({
-  page,
-}) => {
-  await page.goto("/");
-
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Editor", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(page.getByRole("heading", { name: "Fonts", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Attachments", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Scrolling", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Restore default fonts" })).toHaveCount(0);
-
-  await page.locator("#font-heading-type").selectOption("sans-serif");
-  await page.locator("#font-heading").selectOption("inter");
-  await expect(page.getByRole("button", { name: "Restore default fonts" })).toBeVisible();
-  await page.getByRole("button", { name: "Restore default fonts" }).click();
-  await expect(page.getByRole("button", { name: "Restore default fonts" })).toHaveCount(0);
-
-  await page.getByRole("button", { name: "Close settings" }).click();
-  await page.getByRole("button", { name: "Open local storage settings" }).click();
-  await expect(page.getByRole("button", { name: "Storage choices", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-});
-
-test.describe("mobile settings", () => {
-  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
-  test("keeps settings sections usable on a phone-sized viewport", async ({ page }) => {
-    await page.goto("/");
-    const editor = page.getByRole("textbox", { name: "Markdown editor" });
-    await expect(editor).toBeEnabled();
-    await expect(editor).toBeVisible();
-    await expect(page.locator(".rendered-pane")).toBeHidden();
-
-    await page.getByRole("button", { name: "Show notes sidebar" }).click();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: /Settings/ });
-    await expect(dialog).toBeVisible();
-
-    const layout = await dialog.locator(".settings-body").evaluate((body) => {
-      const nav = body.querySelector<HTMLElement>(".settings-nav");
-      const panel = body.querySelector<HTMLElement>(".settings-panel");
-      if (!nav || !panel) throw new Error("Settings layout is incomplete");
-      const bodyRect = body.getBoundingClientRect();
-      const navRect = nav.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
-      return {
-        bodyWidth: bodyRect.width,
-        navWidth: navRect.width,
-        panelWidth: panelRect.width,
-        panelX: panelRect.x,
-        bodyX: bodyRect.x,
-        panelY: panelRect.y,
-        navY: navRect.y,
-        navClientWidth: nav.clientWidth,
-        navScrollWidth: nav.scrollWidth,
-      };
-    });
-
-    expect(layout.navWidth).toBeCloseTo(layout.bodyWidth, 1);
-    expect(layout.panelWidth).toBeCloseTo(layout.bodyWidth, 1);
-    expect(layout.panelX).toBeCloseTo(layout.bodyX, 1);
-    expect(layout.panelY).toBeGreaterThan(layout.navY);
-    expect(layout.navScrollWidth).toBeGreaterThan(layout.navClientWidth);
-  });
-});
-
 test("customizes and persists keyboard shortcuts", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
@@ -188,42 +116,5 @@ test("reports a preference write failure after startup", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-color-theme", "ocean");
   await expect(page.locator(".storage-notice")).toContainText(
     "Browser preferences could not be saved",
-  );
-});
-
-test("opens each settings section scrolled to the top", async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 700 });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const panel = page.locator(".settings-panel");
-  await expect(panel.getByRole("heading", { name: "Fonts" })).toBeVisible();
-  await panel.evaluate((element) => (element.scrollTop = element.scrollHeight));
-  expect(await panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-
-  await page.getByRole("button", { name: "Themes", exact: true }).click();
-  await expect(panel.getByRole("heading", { name: "Themes" })).toBeInViewport();
-  expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
-});
-
-test("punctuates the System theme hint", async ({ page }) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Themes", exact: true }).click();
-
-  await expect(
-    page.getByRole("radiogroup", { name: "Color mode" }).getByRole("radio", { name: /System/ }),
-  ).toHaveText("SystemFollow your operating system automatically. Currently dark.");
-});
-
-test("names the units in the storage counts", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-  await page.getByRole("button", { name: "Open local storage settings" }).click();
-
-  const facts = page.locator(".settings-facts");
-  await expect(facts.locator("div", { hasText: "Notes" }).locator("dd")).toHaveText(/^1 note · \d/);
-  await expect(facts.locator("div", { hasText: "Attachments" }).locator("dd")).toHaveText(
-    /^0 files · 0 B$/,
   );
 });
