@@ -108,9 +108,12 @@ test("resizes the split by dragging the divider and snaps to an exact 50/50 spli
   await expect.poll(split).toBeGreaterThan(50);
   await moveTo(bounds.width / 2 - 8);
   await expect.poll(split).toBe(50);
+  await moveTo(bounds.width * 0.35);
+  await expect.poll(split).toBeLessThan(50);
   await page.mouse.up();
+  const saved = await split();
   await page.reload();
-  await expect.poll(split).toBe(50);
+  await expect.poll(split).toBeCloseTo(saved, 1);
 });
 
 test("scrolls each pane along with the other", async ({ page }) => {
