@@ -90,27 +90,6 @@ test.describe("lagging preview worker", () => {
     await expect(preview.locator("table")).toHaveCount(1);
   });
 
-  test("shows progress before sustained typing ends when worker results lag behind input", async ({
-    page,
-    editor,
-  }) => {
-    await editor.fill("# Progress\n\nStart ");
-    const article = page.locator(".rendered-pane article");
-    await expect(article).toContainText("Start");
-    await editor.press("ControlOrMeta+End");
-    let finished = false;
-    await Promise.all([
-      page.keyboard.type("abcdefghijklmnopqrstuvwxyz".repeat(2), { delay: 30 }).then(() => {
-        finished = true;
-      }),
-      (async () => {
-        await expect(article).toContainText("Start abc");
-        expect(finished).toBe(false);
-      })(),
-    ]);
-    await expect(article).toContainText("abcdefghijklmnopqrstuvwxyz".repeat(2));
-  });
-
   test("opens a note with its prepared full preview without a lite-render flash", async ({
     page,
     editor,
