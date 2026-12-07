@@ -87,7 +87,17 @@ test("exports diagrams as standalone SVG and prints the complete unzoomed diagra
   page,
 }, testInfo) => {
   await page.goto("/");
-  await writeDiagram(page, "flowchart LR\n A[Draft] --> B[Published]");
+  // Wide enough that the live preview mounts zoom controls, which print must leave out.
+  await writeDiagram(
+    page,
+    "sequenceDiagram\n participant P0 as Draft\n" +
+      Array.from(
+        { length: 9 },
+        (_, index) => ` participant P${index + 1} as Writer ${index + 1}`,
+      ).join("\n") +
+      "\n P0->>P9: Publish",
+  );
+  await expect(page.locator(`${preview} .pele-zoom-in`)).toBeAttached();
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: async (html: string) => Reflect.set(window, "onyxDiagramHtml", html) },
@@ -131,6 +141,8 @@ test("exports diagrams as standalone SVG and prints the complete unzoomed diagra
   await download.saveAs(path);
   await page.goto(`file://${path}`);
   await expect(page.locator(".diagram-mermaid > svg")).toBeVisible();
-  await expect(page.locator(".diagram-mermaid svg text").first()).toHaveText("Draft");
+  await expect(
+    page.locator(".diagram-mermaid svg text", { hasText: "Draft" }).first(),
+  ).toBeVisible();
   await expect(page.locator("script")).toHaveCount(0);
 });
