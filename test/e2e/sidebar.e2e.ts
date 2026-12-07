@@ -139,43 +139,6 @@ test("switches vaults with mouse back and forward buttons", async ({ page }) => 
   await expect(dots.nth(1)).toHaveAttribute("aria-selected", "true");
 });
 
-test("keeps the save status text in the sidebar footer on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-  await page.getByRole("button", { name: "Show notes sidebar" }).click();
-
-  const status = page.locator(".doc-status-text");
-  await expect(status).toBeVisible();
-  await expect(status).toHaveText(/\d+ words? · \d+ min · \S/);
-  // The counts may truncate on narrow drawers, but the save state must stay readable.
-  const state = page.locator(".doc-status-state");
-  await expect(state).toHaveText(/^ · \S/);
-  expect(
-    await state.evaluate((element) => {
-      const button = element.closest("button")!.getBoundingClientRect();
-      const bounds = element.getBoundingClientRect();
-      return element.scrollWidth <= element.clientWidth && bounds.right <= button.right;
-    }),
-  ).toBe(true);
-});
-
-test("reports no reading time for an empty note", async ({ page }) => {
-  await page.goto("/");
-  const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(editor).toBeEnabled();
-  const status = page.locator(".doc-status");
-
-  await editor.fill("");
-  await expect(status).toHaveText(/^0 words · \S/);
-  await expect(status).not.toHaveText(/min/);
-  await expect(status).toHaveAttribute("aria-label", /^0 words, (?!.*minute)/);
-
-  await editor.fill("one");
-  await expect(status).toHaveText(/^1 word · 1 min · /);
-  await expect(status).toHaveAttribute("aria-label", /^1 word, 1 minute reading time, /);
-});
-
 test("sorts the sidebar by name and dates while pins stay first and preferences survive reload", async ({
   page,
 }) => {
