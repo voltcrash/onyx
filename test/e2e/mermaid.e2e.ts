@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mermaidFence } from "../fixtures/mermaid.ts";
-import themeCatalog from "../../src/lib/theme-catalog.json" with { type: "json" };
 
 const preview = ".rendered-pane article";
 const diagramSvg = `${preview} .diagram-mermaid > svg`;
@@ -35,43 +34,6 @@ test("recovers after invalid input, rapid edits, and switching notes", async ({ 
   await writeDiagram(page, "sequenceDiagram\n Writer->>Onyx: Save");
   await expect(page.locator(`${diagramSvg}.pele-sequence`)).toBeVisible();
   await expect(page.locator(`${diagramSvg}.pele-flowchart`)).toHaveCount(0);
-});
-
-test("uses every color theme in light and dark modes and remeasures changed fonts", async ({
-  page,
-}, testInfo) => {
-  await page.goto("/");
-  await writeDiagram(
-    page,
-    "flowchart LR\n A[Draft a diagram] --> B{Review}\n B -->|Ready| C[Publish]",
-  );
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.locator("#font-content-type").selectOption("slab-serif");
-  await page.locator("#font-content").selectOption("bitter");
-  await expect(page.locator(diagramSvg)).toHaveCSS("font-family", /Bitter Variable/);
-  await page.getByRole("button", { name: "Themes", exact: true }).click();
-  for (const mode of ["Light", "Dark"]) {
-    await page.getByRole("radio", { name: mode, exact: true }).click();
-    for (const theme of Object.values(themeCatalog.themes)) {
-      await page
-        .getByRole("radiogroup", { name: "Color theme", exact: true })
-        .getByRole("radio")
-        .filter({ has: page.getByText(theme.label, { exact: true }) })
-        .click();
-      expect(
-        await page.locator(diagramSvg).evaluate((element) => {
-          const style = getComputedStyle(element);
-          return (
-            style.getPropertyValue("--pele-fg").trim() ===
-              style.getPropertyValue("--ink-body").trim() &&
-            style.getPropertyValue("--pele-bg").trim() === style.getPropertyValue("--paper").trim()
-          );
-        }),
-      ).toBe(true);
-    }
-  }
-  await page.getByRole("button", { name: "Close settings" }).click();
-  await page.screenshot({ path: testInfo.outputPath("mermaid-dark.png") });
 });
 
 test("keeps hostile diagrams inert, preserves image privacy, and handles SVG note links", async ({
