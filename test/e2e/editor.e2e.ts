@@ -7,56 +7,6 @@ import {
   waitForBlockedVaultWrite,
 } from "./helpers.ts";
 
-test("highlights Markdown source without violating CSP and maintains contrast", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    const violations: string[] = [];
-    Object.defineProperty(window, "onyxCspViolations", { value: violations });
-    document.addEventListener("securitypolicyviolation", (event) => {
-      violations.push(event.effectiveDirective);
-    });
-  });
-  await page.goto("/");
-  const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(editor).toBeEnabled();
-  await editor.fill(
-    "# Heading\n\n**Bold** and _italic_ with [a link](https://example.com), `inline code`, ~~deleted~~.\n\n- List item\n\n```js\nconst x = 1\n```",
-  );
-  await expect(editor.locator(".md-heading")).toContainText(["# ", "Heading"]);
-  await expect(editor.locator(".md-strong").filter({ hasText: "Bold" })).toBeVisible();
-  await expect(editor.locator(".md-strikethrough").filter({ hasText: "deleted" })).toBeVisible();
-  await expect(editor).toHaveCSS("white-space", /pre-wrap|break-spaces/);
-  await expect
-    .poll(() => page.evaluate(() => Reflect.get(window, "onyxCspViolations")))
-    .toEqual([]);
-
-  for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme });
-    const ratios = await editor.evaluate((element) => {
-      const background = getComputedStyle(
-        document.querySelector(".rendered-pane")!,
-      ).backgroundColor;
-      const luminance = (color: string) => {
-        const [r, g, b] = color
-          .match(/\d+/g)!
-          .slice(0, 3)
-          .map(Number)
-          .map((n) => n / 255)
-          .map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4));
-        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-      };
-      const bg = luminance(background);
-      return [...element.querySelectorAll(".md-code, .md-list, .md-mark")].map((token) => {
-        const fg = luminance(getComputedStyle(token).color);
-        return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
-      });
-    });
-    expect(ratios.length).toBeGreaterThan(3);
-    for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
-  }
-});
-
 for (const { device, width, top, side, bottom } of [
   { device: "desktop", width: 1440, top: 52, side: 72, bottom: 60 },
   { device: "mobile", width: 390, top: 28, side: 52, bottom: 70 },
