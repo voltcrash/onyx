@@ -82,3 +82,33 @@ test("moves a pane by dragging its grip beside the divider or with the arrow key
   await page.reload();
   await expect(shell).toHaveClass(/panes-swapped/);
 });
+
+test("resizes the split by dragging the divider and snaps to an exact 50/50 split", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
+
+  const shell = page.locator(".editor-shell");
+  const bounds = await shell.boundingBox();
+  const resizeBounds = await page.locator(".pane-resize").boundingBox();
+  if (!bounds || !resizeBounds) throw new Error("The pane divider is not laid out");
+  const y = bounds.y + bounds.height / 4;
+  const moveTo = (offset: number) => page.mouse.move(bounds.x + offset, y);
+  const split = () =>
+    shell.evaluate((element) => Number.parseFloat(element.style.getPropertyValue("--split")));
+
+  await page.mouse.move(resizeBounds.x + resizeBounds.width / 2, y);
+  await page.mouse.down();
+  await moveTo(bounds.width * 0.3);
+  await expect.poll(split).toBeLessThan(50);
+  await moveTo(bounds.width / 2 + 8);
+  await expect.poll(split).toBe(50);
+  await moveTo(bounds.width / 2 + 20);
+  await expect.poll(split).toBeGreaterThan(50);
+  await moveTo(bounds.width / 2 - 8);
+  await expect.poll(split).toBe(50);
+  await page.mouse.up();
+  await page.reload();
+  await expect.poll(split).toBe(50);
+});
