@@ -79,10 +79,9 @@ integration; do not add a CSS-in-JS runtime or runtime animation stylesheet.
 Tailwind is compiled at build time. The trimmed widget components do not depend
 on Tailwind Typography, tailwind-variants, or tw-animate-css.
 
-Run `vp run ci`. The browser suites cover responsive layout, resizing and drag
-and drop, dialogs, menus, keyboard commands, and startup behavior.
-`chrome.e2e.ts` additionally checks lazy widget loading, focus, all theme variants,
-and production CSP violations.
+Run `vp run ci`. The browser suites cover resizing and drag and drop, dialogs, menus, keyboard commands, and startup behavior.
+`chrome.e2e.ts` additionally checks lazy widget loading, focus, and production CSP
+violations.
 
 Let the dialog primitive capture focus and block background interaction. Do not
 make its opener inert before the lazy component mounts: that clears browser
