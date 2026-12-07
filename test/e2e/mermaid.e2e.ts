@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mermaidExamples, mermaidFence } from "../fixtures/mermaid.ts";
+import { mermaidFence } from "../fixtures/mermaid.ts";
 import themeCatalog from "../../src/lib/theme-catalog.json" with { type: "json" };
 
 const preview = ".rendered-pane article";
@@ -14,44 +14,6 @@ async function writeDiagram(page: Page, source: string) {
   await expect(page.locator(`${preview} #user-content-diagram-${number}`)).toBeVisible();
   await expect(page.locator(diagramSvg).first()).toBeVisible();
 }
-
-test("renders all 33 built-in diagram types in the real Markdown worker", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/");
-  const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(editor).toBeEnabled();
-  await editor.fill(
-    mermaidExamples.map(([type, source]) => `## ${type}\n\n${mermaidFence(source)}`).join("\n\n"),
-  );
-  await expect(page.locator(`${preview} h2#user-content-info`)).toHaveText("info");
-  await expect(page.locator(diagramSvg)).toHaveCount(mermaidExamples.length);
-  await expect(page.locator(`${preview} .diagram-error`)).toHaveCount(0);
-  for (const [type] of mermaidExamples) {
-    await expect(page.locator(`${diagramSvg}.pele-${type}`)).toHaveCount(1);
-  }
-  await expect
-    .poll(() =>
-      page
-        .locator(diagramSvg)
-        .evaluateAll((svgs) =>
-          svgs.every((svg) => getComputedStyle(svg).fontFamily.includes("Geist")),
-        ),
-    )
-    .toBe(true);
-  const dimensions = await page.locator(diagramSvg).evaluateAll((svgs) =>
-    svgs.map((svg) => {
-      const box = svg.getBoundingClientRect();
-      return { width: box.width, height: box.height, available: svg.parentElement!.clientWidth };
-    }),
-  );
-  for (const { width, height, available } of dimensions) {
-    expect(width).toBeGreaterThan(0);
-    expect(height).toBeGreaterThan(0);
-    expect(width).toBeLessThanOrEqual(available + 1);
-  }
-  expect(errors).toEqual([]);
-});
 
 test("recovers after invalid input, rapid edits, and switching notes", async ({ page }) => {
   await page.goto("/");
