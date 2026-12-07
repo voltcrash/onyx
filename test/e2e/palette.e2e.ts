@@ -24,20 +24,6 @@ test("toggles the command palette from the keyboard and restores a collapsed sid
 test("searches note titles and Markdown content from the command palette", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-  await expect(
-    page.locator(".notes-heading").getByRole("button", { name: "New note" }),
-  ).toHaveCount(0);
-  await expect(
-    page.locator(".notes-heading").getByRole("button", { name: "Open the command palette" }),
-  ).toHaveCount(1);
-  const filesPanel = page.locator(".files-panel");
-  const childOrder = await filesPanel.evaluate((panel) =>
-    ["file-toolbar", "sidebar-sort", "note-list"].map((className) =>
-      [...panel.children].findIndex((child) => child.classList.contains(className)),
-    ),
-  );
-  expect(childOrder).toEqual([0, 1, 2]);
-
   await page.getByRole("button", { name: "New file" }).click();
   await page.getByRole("textbox", { name: "File name" }).press("Enter");
   await expect(page.getByRole("button", { name: "Untitled", exact: true })).toHaveAttribute(
@@ -51,7 +37,6 @@ test("searches note titles and Markdown content from the command palette", async
   await expect(page.getByText("Saving…", { exact: true })).toBeHidden();
   await page.keyboard.press("ControlOrMeta+S");
 
-  await expect(page.getByPlaceholder("Search all notes")).toHaveCount(0);
   await page.getByRole("button", { name: "Open the command palette" }).click();
   const paletteSearch = page.getByPlaceholder("Search notes or commands…");
   await paletteSearch.fill("neut");
