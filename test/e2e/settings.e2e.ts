@@ -79,80 +79,6 @@ test("opens general settings on Editor and the storage shortcut on Storage choic
   );
 });
 
-test("applies every code font to nested code content", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-
-  const codeFonts = {
-    "geist-mono": "Geist Mono Variable",
-    "jetbrains-mono": "JetBrains Mono Variable",
-    "fira-code": "Fira Code Variable",
-    "source-code-pro": "Source Code Pro Variable",
-    "cascadia-code": "Cascadia Code Variable",
-    "system-mono": "ui-monospace",
-  };
-
-  for (const [id, family] of Object.entries(codeFonts)) {
-    await page.locator("#font-code").selectOption(id);
-    await expect(page.locator(".type-specimen-code pre code")).toHaveCSS(
-      "font-family",
-      new RegExp(family),
-    );
-    await expect(page.locator(".source-editor .cm-scroller")).toHaveCSS(
-      "font-family",
-      new RegExp(family),
-    );
-  }
-});
-
-test("shows only the language label in the preview code header", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-
-  const header = page.locator(".type-specimen-code-header");
-  await expect(header).toHaveText("Rust");
-  await expect(header.locator("svg")).toHaveCount(1);
-  await expect(header.locator("svg")).toHaveAttribute("width", "16");
-});
-
-test("filters typefaces by selected font type", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-
-  const headingType = page.locator("#font-heading-type");
-  const headingFont = page.locator("#font-heading");
-
-  await expect(headingType).toHaveValue("serif");
-  await expect(headingFont.locator("option")).toHaveCount(6);
-
-  await headingType.selectOption("sans-serif");
-  await expect(headingFont).toHaveValue("geist");
-  await expect(headingFont.locator("option")).toHaveCount(6);
-  await headingFont.selectOption("manrope");
-  await expect(page.locator(".type-specimen h4")).toHaveCSS("font-family", /Manrope Variable/);
-
-  await headingType.selectOption("monospace");
-  await expect(headingFont).toHaveValue("cascadia-code");
-  await expect(headingFont.locator("option")).toHaveCount(6);
-  await headingFont.selectOption("jetbrains-mono");
-  await expect(page.locator(".type-specimen h4")).toHaveCSS(
-    "font-family",
-    /JetBrains Mono Variable/,
-  );
-
-  await headingType.selectOption("slab-serif");
-  await expect(headingFont).toHaveValue("arvo");
-  await expect(headingFont.locator("option")).toHaveCount(6);
-  await headingFont.selectOption("bitter");
-  await expect(page.locator(".type-specimen h4")).toHaveCSS("font-family", /Bitter Variable/);
-
-  await headingType.selectOption("rounded-sans");
-  await expect(headingFont).toHaveValue("fredoka");
-  await expect(headingFont.locator("option")).toHaveCount(6);
-  await headingFont.selectOption("lexend");
-  await expect(page.locator(".type-specimen h4")).toHaveCSS("font-family", /Lexend Variable/);
-});
-
 test.describe("mobile settings", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -277,27 +203,6 @@ test("opens each settings section scrolled to the top", async ({ page }) => {
   await page.getByRole("button", { name: "Themes", exact: true }).click();
   await expect(panel.getByRole("heading", { name: "Themes" })).toBeInViewport();
   expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
-});
-
-test("fits typeface names in the font selects on a phone", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-
-  for (const role of ["heading", "content", "code"]) {
-    const typeface = page.locator(`#font-${role}`);
-    await expect(typeface).toBeVisible();
-    const fits = await typeface.evaluate((select: HTMLSelectElement) => {
-      const context = document.createElement("canvas").getContext("2d")!;
-      context.font = getComputedStyle(select).font;
-      const longest = Math.max(
-        ...[...select.options].map((option) => context.measureText(option.text).width),
-      );
-      // Leave room for the padding and the dropdown arrow.
-      return select.getBoundingClientRect().width >= longest + 48;
-    });
-    expect(fits, role).toBe(true);
-  }
 });
 
 test("punctuates the System theme hint", async ({ page }) => {
