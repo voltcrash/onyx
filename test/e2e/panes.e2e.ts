@@ -120,10 +120,18 @@ test("scrolls each pane along with the other", async ({ page }) => {
   await page.goto("/");
   const markdown = page.getByRole("textbox", { name: "Markdown editor" });
   await expect(markdown).toBeEnabled();
+  // Uneven sections, so a proportional scroll would drift away from the matching heading.
   await markdown.fill(
-    Array.from({ length: 60 }, (_, index) => `## Part ${index}\n\nLine of part ${index}.`).join(
-      "\n\n",
-    ),
+    Array.from({ length: 60 }, (_, index) =>
+      [
+        `## Part ${index}`,
+        "",
+        `Line of part ${index}.`,
+        ...(index % 3 === 0
+          ? ["", "```", ...Array.from({ length: 14 }, (_, line) => `code ${line}`), "```"]
+          : []),
+      ].join("\n"),
+    ).join("\n\n"),
   );
   await expect(page.locator(".rendered-pane")).toContainText("Part 59");
 
@@ -148,4 +156,12 @@ test("scrolls each pane along with the other", async ({ page }) => {
   await expect.poll(() => scrollTop(".source-editor .cm-scroller")).toBeLessThan(1);
   await scrollPane(".rendered-pane", "bottom");
   await expect.poll(() => scrollTop(".source-editor .cm-scroller")).toBeGreaterThan(0);
+
+  await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(".rendered-pane")!;
+    pane.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+    pane.querySelector("#user-content-part-31")!.scrollIntoView({ block: "start" });
+    pane.dispatchEvent(new Event("scroll", { bubbles: true }));
+  });
+  await expect(page.locator(".source-editor .cm-line", { hasText: "## Part 31" })).toBeInViewport();
 });
