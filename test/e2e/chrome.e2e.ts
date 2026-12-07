@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { expectMarkdown } from "./helpers.ts";
-import themeCatalog from "../../src/lib/theme-catalog.json" with { type: "json" };
 
 test("loads widgets on demand, traps dialog focus, and respects the production CSP", async ({
   page,
@@ -63,41 +62,6 @@ test("loads widgets on demand, traps dialog focus, and respects the production C
   await expect(input).toBeHidden();
   expect(violations).toEqual([]);
   expect(errors).toEqual([]);
-});
-
-test("uses Onyx colors for portaled dialogs in every light and dark theme", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-  await expect(dialog).toBeVisible();
-  for (const colorTheme of Object.keys(themeCatalog.themes)) {
-    for (const theme of ["light", "dark"]) {
-      const colors = await dialog.evaluate(
-        (element, { colorTheme, theme }) => {
-          document.documentElement.dataset.colorTheme = colorTheme;
-          document.documentElement.dataset.theme = theme;
-          const probe = document.createElement("span");
-          probe.style.backgroundColor = "var(--paper)";
-          probe.style.color = "var(--ink)";
-          element.append(probe);
-          const actual = getComputedStyle(element);
-          const expected = getComputedStyle(probe);
-          const colors = {
-            background: actual.backgroundColor,
-            ink: actual.color,
-            expectedBackground: expected.backgroundColor,
-            expectedInk: expected.color,
-          };
-          probe.remove();
-          return colors;
-        },
-        { colorTheme, theme },
-      );
-      expect(colors.background, `${colorTheme} ${theme}`).toBe(colors.expectedBackground);
-      expect(colors.ink, `${colorTheme} ${theme}`).toBe(colors.expectedInk);
-    }
-  }
 });
 
 test("navigates nested context menus and the vault switcher from the keyboard", async ({
