@@ -133,7 +133,8 @@ test("scrolls each pane along with the other", async ({ page }) => {
       ].join("\n"),
     ).join("\n\n"),
   );
-  await expect(page.locator(".rendered-pane")).toContainText("Part 59");
+  // Lite first-paint headings have no ids, so wait for the worker's full render.
+  await expect(page.locator(".rendered-pane #user-content-part-59")).toBeAttached();
 
   const scrollPane = (selector: string, to: "top" | "bottom") =>
     page.evaluate(
