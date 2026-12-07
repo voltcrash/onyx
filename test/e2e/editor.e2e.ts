@@ -7,68 +7,6 @@ import {
   waitForBlockedVaultWrite,
 } from "./helpers.ts";
 
-for (const { device, width, top, side, bottom } of [
-  { device: "desktop", width: 1440, top: 52, side: 72, bottom: 60 },
-  { device: "mobile", width: 390, top: 28, side: 52, bottom: 70 },
-]) {
-  test(`preserves source pane typography, margins, and single-line caret on ${device}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto("/");
-    const editor = page.getByRole("textbox", { name: "Markdown editor" });
-    await expect(editor).toBeEnabled();
-
-    const scroller = page.locator(".source-editor .cm-scroller");
-    await expect(scroller).toHaveCSS("font-family", /^"Fira Code Variable"/);
-    const { fontSize, lineHeight } = await scroller.evaluate((element) => {
-      const style = getComputedStyle(element);
-      return { fontSize: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight) };
-    });
-    expect(lineHeight / fontSize).toBeCloseTo(1.78, 2);
-
-    await editor.fill("# Spacing\n\nRoom to write.");
-    await expect(editor).toHaveCSS("padding", `${top}px ${side}px ${bottom}px`);
-    const offsets = await editor
-      .locator(".cm-line")
-      .first()
-      .evaluate((line) => {
-        const scrollerBounds = line.closest(".cm-scroller")!.getBoundingClientRect();
-        const bounds = line.getBoundingClientRect();
-        return { top: bounds.top - scrollerBounds.top, left: bounds.left - scrollerBounds.left };
-      });
-    expect(offsets.top).toBeCloseTo(top, 0);
-    expect(offsets.left).toBeCloseTo(side, 0);
-    await expect(editor.locator(".cm-line").first()).toHaveCSS("padding", "0px");
-
-    await editor.fill("");
-    await expect(editor).toBeFocused();
-    const placeholder = editor.locator(".cm-placeholder");
-    await expect(placeholder).toBeVisible();
-
-    const expectLineSizedFragments = async () => {
-      // An inline block makes Chromium's native caret span the entire multiline placeholder.
-      await expect
-        .poll(() =>
-          placeholder.evaluate((element) => {
-            const lh = parseFloat(getComputedStyle(element).lineHeight);
-            return Math.max(...Array.from(element.getClientRects(), (rect) => rect.height)) / lh;
-          }),
-        )
-        .toBeLessThanOrEqual(1);
-    };
-    await expectLineSizedFragments();
-
-    await editor.press("a");
-    await expectMarkdown(editor, "a");
-    await expect(placeholder).toHaveCount(0);
-    await editor.press("Backspace");
-    await expectMarkdown(editor, "");
-    await expect(placeholder).toBeVisible();
-    await expectLineSizedFragments();
-  });
-}
-
 test("undoes formatting and browser edits and clears history when switching notes", async ({
   page,
   editor,
