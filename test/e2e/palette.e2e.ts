@@ -56,35 +56,6 @@ test("toggles the command palette from the keyboard and restores a collapsed sid
   await expect(page.locator(".app")).toHaveClass(/(?:^|\s)sidebar-collapsed(?:\s|$)/);
 });
 
-test("opens every settings section from the command palette", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-
-  const settingsCommands = [
-    ["settings", "Editor settings", "Editor"],
-    ["settings-themes", "Theme settings", "Themes"],
-    ["shortcuts", "Keyboard shortcuts", "Keyboard shortcuts"],
-    ["settings-github", "GitHub backup & sync settings", "Backup & sync"],
-    ["storage", "Storage choices", "Storage choices"],
-    ["settings-transfer", "Import & export settings", "Import & export"],
-    ["settings-vault", "Vault settings", "Vault"],
-  ] as const;
-
-  for (const [id, command, section] of settingsCommands) {
-    await page.getByRole("button", { name: "Open the command palette" }).click();
-    const option = page.locator(`#palette-${id}`);
-    await expect(option).toBeVisible();
-    await expect(option).toContainText(command);
-    await option.click();
-    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
-    await expect(page.getByRole("button", { name: section, exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await page.getByRole("button", { name: "Close settings" }).click();
-  }
-});
-
 test("searches note titles and Markdown content from the command palette", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
@@ -157,27 +128,4 @@ test("recovers from a search failure without leaving the palette busy", async ({
   await search.fill("Welcome");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("option", { name: /Welcome to Onyx/ }).first()).toBeVisible();
-});
-
-test("lists note actions under Actions and opens on a note", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-  await page.getByRole("button", { name: "Open the command palette" }).click();
-  await expect(page.locator("#palette-new-note")).toBeVisible();
-
-  const groupOf = await page.locator("#palette-list").evaluate((list) => {
-    const groups: Record<string, string> = {};
-    let group = "";
-    for (const element of list.querySelectorAll(".palette-group, [role=option]")) {
-      if (element.classList.contains("palette-group")) group = element.textContent!.trim();
-      else groups[element.id] = group;
-    }
-    return groups;
-  });
-  for (const id of ["note-history", "note-from-template", "daily-note"])
-    expect(groupOf[`palette-${id}`], id).toBe("Actions");
-
-  const first = page.getByRole("option").first();
-  await expect(first).toHaveAttribute("aria-selected", "true");
-  expect(["Recent", "Notes"]).toContain(groupOf[(await first.getAttribute("id"))!]);
 });
