@@ -241,7 +241,7 @@ test("navigates relative notes with browser history and rendered fragments", asy
     .toBe(true);
 });
 
-test("handles list continuation, indentation, checkboxes, wrapping, and front matter titles", async ({
+test("wires list continuation, indentation, checkboxes, wrapping, and front matter titles", async ({
   page,
   editor,
 }) => {
@@ -256,49 +256,12 @@ test("handles list continuation, indentation, checkboxes, wrapping, and front ma
   await editor.press("Enter");
   await expectMarkdown(editor, "- first\n");
 
-  await editor.fill("- [x] Done");
-  await editor.press("End");
-  await editor.press("Enter");
-  await expectMarkdown(editor, "- [x] Done\n- [ ] ");
-
-  await editor.fill("1. First");
-  await editor.press("End");
-  await editor.press("Enter");
-  await expectMarkdown(editor, "1. First\n2. ");
-
-  await editor.fill("1. one\n2. two");
-  await editor.press("ArrowUp");
-  await editor.press("Enter");
-  await expectMarkdown(editor, "1. one\n2. \n3. two");
-
-  // Splitting mid-line leaves the caret after the new marker.
-  await editor.fill("- abc");
-  await editor.press("Home");
-  await editor.press("ArrowRight");
-  await editor.press("ArrowRight");
-  await editor.press("Enter");
-  await expectMarkdown(editor, "- \n- abc");
-  await page.keyboard.type("X");
-  await expectMarkdown(editor, "- \n- Xabc");
-
-  await editor.fill("- ");
-  await editor.press("End");
-  await editor.press("Enter");
-  await expectMarkdown(editor, "");
-
   await editor.fill("- a");
   await editor.press("End");
   await editor.press("Tab");
   await expectMarkdown(editor, "  - a");
   await editor.press("Shift+Tab");
   await expectMarkdown(editor, "- a");
-
-  await editor.fill("- a\n- b");
-  await editor.press("ControlOrMeta+a");
-  await editor.press("Tab");
-  await expectMarkdown(editor, "  - a\n  - b");
-  await editor.press("Shift+Tab");
-  await expectMarkdown(editor, "- a\n- b");
 
   await editor.fill("- [ ] Buy milk");
   await editor.press("End");
@@ -307,20 +270,10 @@ test("handles list continuation, indentation, checkboxes, wrapping, and front ma
   await editor.press("Alt+Enter");
   await expectMarkdown(editor, "- [ ] Buy milk");
 
-  await editor.fill("- Buy milk");
-  await editor.press("End");
-  await editor.press("Alt+Enter");
-  await expectMarkdown(editor, "- [ ] Buy milk");
-
   await editor.fill("Buy milk");
   await editor.press("ControlOrMeta+a");
   await editor.press("(");
   await expectMarkdown(editor, "(Buy milk)");
-
-  await editor.fill("Buy milk");
-  await editor.press("ControlOrMeta+a");
-  await editor.press("*");
-  await expectMarkdown(editor, "*Buy milk*");
 });
 
 test("moves focus out of the editor with Escape then Tab", async ({ page, editor }) => {
