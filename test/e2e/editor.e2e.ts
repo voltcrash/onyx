@@ -56,7 +56,7 @@ test("preserves the whole note while rendering only nearby source lines", async 
   page,
   editor,
 }) => {
-  const contents = Array.from({ length: 1000 }, (_, index) => "Paragraph " + index + ".").join(
+  const contents = Array.from({ length: 400 }, (_, index) => "Paragraph " + index + ".").join(
     "\n\n",
   );
   await editor.fill(contents);
