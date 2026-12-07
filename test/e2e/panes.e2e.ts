@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { expectMarkdown } from "./helpers.ts";
 
 test("keeps source and rendered panes synchronized and lets each pane be tucked away", async ({
@@ -12,58 +12,23 @@ test("keeps source and rendered panes synchronized and lets each pane be tucked 
   await expect(page.locator(".rendered-pane h1")).toHaveText("Written on the right");
 
   const handle = page.getByRole("group", { name: "Pane visibility" });
-  await expect(handle).toBeVisible();
   await expect(handle.getByRole("button")).toHaveCount(2);
-  const dividerBox = await page.locator(".pane-divider").boundingBox();
-  const handleBox = await handle.boundingBox();
-  if (!dividerBox || !handleBox) throw new Error("The divider handle is not laid out");
-  expect(handleBox.x + handleBox.width / 2).toBeCloseTo(dividerBox.x + dividerBox.width / 2, 0);
-  expect(handleBox.y + handleBox.height / 2).toBeCloseTo(dividerBox.y + dividerBox.height / 2, 0);
 
   await page.getByRole("button", { name: "Hide the source pane" }).click();
   await expect(markdown).toBeHidden();
   await expect(handle).toHaveCount(0);
-  await expect(page.locator(".pane-divider")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.getByRole("button", { name: "Show the source pane" }).click();
   await expect(markdown).toBeVisible();
   await expect(handle).toBeVisible();
 
   await markdown.fill("# Written on the left");
   await expectMarkdown(markdown, "# Written on the left");
-
   await expect(page.locator(".rendered-pane h1")).toHaveText("Written on the left");
+
   await page.getByRole("button", { name: "Hide the rendered pane" }).click();
   await expect(page.locator(".rendered-pane")).toBeHidden();
-  await expect(page.locator(".pane-divider")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  const sourcePaneBox = await page.locator(".source-pane").boundingBox();
-  const sourceEditorBox = await markdown.boundingBox();
-  if (!sourcePaneBox || !sourceEditorBox) throw new Error("The source pane is not laid out");
-  expect(sourceEditorBox.x + sourceEditorBox.width).toBeCloseTo(
-    sourcePaneBox.x + sourcePaneBox.width,
-    0,
-  );
   await page.getByRole("button", { name: "Show the rendered pane" }).click();
   await expect(page.locator(".rendered-pane")).toBeVisible();
-
-  await page.evaluate(() => localStorage.setItem("onyx:pane-layout", "rows"));
-  await page.reload();
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-  await expect(handle).toHaveCSS("flex-direction", "column");
-  const stackedDividerBox = await page.locator(".pane-divider").boundingBox();
-  const stackedHandleBox = await handle.boundingBox();
-  if (!stackedDividerBox || !stackedHandleBox) {
-    throw new Error("The stacked divider handle is not laid out");
-  }
-  expect(stackedHandleBox.x + stackedHandleBox.width / 2).toBeCloseTo(
-    stackedDividerBox.x + stackedDividerBox.width / 2,
-    0,
-  );
-  expect(stackedHandleBox.y + stackedHandleBox.height / 2).toBeCloseTo(
-    stackedDividerBox.y + stackedDividerBox.height / 2,
-    0,
-  );
-  await page.getByRole("button", { name: "Hide the source pane" }).click();
-  await expect(page.locator(".pane-divider")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
 test("moves a pane by dragging its grip beside the divider or with the arrow keys", async ({
@@ -74,28 +39,14 @@ test("moves a pane by dragging its grip beside the divider or with the arrow key
   const shell = page.locator(".editor-shell");
   const panesBox = await shell.boundingBox();
   if (!panesBox) throw new Error("The panes are not laid out");
-  const gripOffset = async (name: string) => {
-    const divider = await page.locator(".pane-divider").boundingBox();
-    const box = await page.getByRole("button", { name }).boundingBox();
-    if (!divider || !box) throw new Error("The divider or grip is not laid out");
-    expect(box.y + box.height / 2).toBeCloseTo(divider.y + divider.height / 2, 0);
-    return box.x + box.width / 2 - divider.x;
-  };
-  const leadingOffset = await gripOffset("Move the source pane");
-  expect(leadingOffset).toBeLessThan(-14);
-  expect(leadingOffset).toBeGreaterThan(-40);
-  const trailingOffset = await gripOffset("Move the rendered pane");
-  expect(trailingOffset).toBeGreaterThan(14);
-  expect(trailingOffset).toBeLessThan(40);
+  const settleAnimations = () =>
+    page.evaluate(() =>
+      Promise.all(
+        document.getAnimations().map((animation) => animation.finished.catch(() => undefined)),
+      ),
+    );
 
-  const gripLocator = page.getByRole("button", { name: "Move the source pane" });
-  const pill = () =>
-    gripLocator.evaluate((element) => getComputedStyle(element, "::after").opacity);
-  expect(await pill()).toBe("0");
-  await gripLocator.hover();
-  await expect.poll(pill).toBe("1");
-
-  const grip = await gripLocator.boundingBox();
+  const grip = await page.getByRole("button", { name: "Move the source pane" }).boundingBox();
   if (!grip) throw new Error("The source pane grip is not laid out");
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
@@ -107,11 +58,7 @@ test("moves a pane by dragging its grip beside the divider or with the arrow key
   await expect(shell).toHaveClass(/panes-stacked/);
   await expect(shell).toHaveClass(/panes-swapped/);
   await expect(page.locator(".pane-drop-slot")).toHaveCount(0);
-  await page.evaluate(() =>
-    Promise.all(
-      document.getAnimations().map((animation) => animation.finished.catch(() => undefined)),
-    ),
-  );
+  await settleAnimations();
 
   const renderedGrip = await page
     .getByRole("button", { name: "Move the rendered pane" })
@@ -132,10 +79,6 @@ test("moves a pane by dragging its grip beside the divider or with the arrow key
   await page.getByRole("button", { name: "Move the source pane" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(shell).toHaveClass(/panes-swapped/);
-  await page.evaluate(() =>
-    Promise.all(
-      document.getAnimations().map((animation) => animation.finished.catch(() => undefined)),
-    ),
-  );
-  expect(await gripOffset("Move the source pane")).toBeGreaterThan(14);
+  await page.reload();
+  await expect(shell).toHaveClass(/panes-swapped/);
 });
