@@ -10,7 +10,7 @@ async function useFileMenu(page: Page, submenu: "Export as" | "Copy as", format:
     .click();
 }
 
-test("copies and exports a note as Markdown, plain text, rich text, HTML and PDF from the file menu", async ({
+test("copies and downloads a note in each text format and prints it as PDF from the file menu", async ({
   page,
 }) => {
   await page.goto("/");
