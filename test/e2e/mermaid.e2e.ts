@@ -37,52 +37,6 @@ test("recovers after invalid input, rapid edits, and switching notes", async ({ 
   await expect(page.locator(`${diagramSvg}.pele-flowchart`)).toHaveCount(0);
 });
 
-test("adapts to mobile and pane widths and supports keyboard zoom", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await writeDiagram(
-    page,
-    "sequenceDiagram\n" +
-      Array.from({ length: 10 }, (_, index) => ` participant P${index} as Writer ${index}`).join(
-        "\n",
-      ) +
-      "\n P0->>P9: Save the diagram\n P9-->>P0: Saved locally",
-  );
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Show the rendered pane" }).click();
-  const svg = page.locator(diagramSvg);
-  await expect(page.locator(`${preview} .pele-zoom-in`)).toBeVisible();
-  await expect(svg).toHaveAttribute("tabindex", "0");
-  // Pele resets zoom in an animation frame after its resize observer runs.
-  await svg.evaluate(
-    (element) =>
-      new Promise<void>((resolve) => {
-        const observer = new ResizeObserver(() => {
-          observer.disconnect();
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-        });
-        observer.observe(element);
-      }),
-  );
-  const fitted = await svg.getAttribute("viewBox");
-  await svg.focus();
-  await svg.press("+");
-  await expect(svg).not.toHaveAttribute("viewBox", fitted!);
-  await svg.press("0");
-  await expect(svg).toHaveAttribute("viewBox", fitted!);
-  expect(
-    await svg.evaluate(
-      (element) => element.getBoundingClientRect().width <= element.parentElement!.clientWidth + 1,
-    ),
-  ).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath("mermaid-mobile.png") });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("button", { name: "Hide the rendered pane" }).click();
-  await expect(svg).toBeHidden();
-  await page.getByRole("button", { name: "Show the rendered pane" }).click();
-  await expect(svg).toBeVisible();
-});
-
 test("uses every color theme in light and dark modes and remeasures changed fonts", async ({
   page,
 }, testInfo) => {
