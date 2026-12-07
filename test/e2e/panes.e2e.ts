@@ -112,3 +112,37 @@ test("resizes the split by dragging the divider and snaps to an exact 50/50 spli
   await page.reload();
   await expect.poll(split).toBe(50);
 });
+
+test("scrolls each pane along with the other", async ({ page }) => {
+  await page.goto("/");
+  const markdown = page.getByRole("textbox", { name: "Markdown editor" });
+  await expect(markdown).toBeEnabled();
+  await markdown.fill(
+    Array.from({ length: 60 }, (_, index) => `## Part ${index}\n\nLine of part ${index}.`).join(
+      "\n\n",
+    ),
+  );
+  await expect(page.locator(".rendered-pane")).toContainText("Part 59");
+
+  const scrollPane = (selector: string, to: "top" | "bottom") =>
+    page.evaluate(
+      ({ selector, to }) => {
+        const scroller = document.querySelector<HTMLElement>(selector)!;
+        scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+        scroller.scrollTop = to === "top" ? 0 : scroller.scrollHeight;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+      },
+      { selector, to },
+    );
+  const scrollTop = (selector: string) =>
+    page.evaluate((selector) => document.querySelector<HTMLElement>(selector)!.scrollTop, selector);
+
+  // Each check starts with the following pane scrolled to the opposite end.
+  await scrollPane(".rendered-pane", "bottom");
+  await expect.poll(() => scrollTop(".rendered-pane")).toBeGreaterThan(0);
+  await scrollPane(".source-editor .cm-scroller", "top");
+  await expect.poll(() => scrollTop(".rendered-pane")).toBeLessThan(1);
+  await expect.poll(() => scrollTop(".source-editor .cm-scroller")).toBeLessThan(1);
+  await scrollPane(".rendered-pane", "bottom");
+  await expect.poll(() => scrollTop(".source-editor .cm-scroller")).toBeGreaterThan(0);
+});
