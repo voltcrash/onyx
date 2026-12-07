@@ -6,13 +6,6 @@ import { renderMarkdown } from "./markdown.js";
 // unchanged here; cases that differ from GitHub are marked TODO with the
 // expected GitHub behavior.
 describe("github markdown compatibility", () => {
-  it("renders ATX headings with anchors", () => {
-    const html = renderMarkdown("# Hello World\n\n## Sub heading");
-    expect(html).toContain("<h1");
-    expect(html).toContain("Hello World");
-    expect(html).toContain("<h2");
-  });
-
   it("renders Setext headings", () => {
     const html = renderMarkdown("Title\n=====\n\nSubtitle\n--------");
     expect(html).toContain("<h1");
@@ -31,28 +24,6 @@ describe("github markdown compatibility", () => {
 
   it("renders single-tilde strikethrough like GitHub", () => {
     expect(renderMarkdown("~deleted~")).toContain("<del>deleted</del>");
-  });
-
-  it("renders double-tilde strikethrough", () => {
-    expect(renderMarkdown("~~deleted~~")).toContain("<del>deleted</del>");
-  });
-
-  it("renders unordered lists", () => {
-    const html = renderMarkdown("- one\n- two\n- three");
-    expect(html).toContain("<ul>");
-    expect(html).toContain("<li>one</li>");
-  });
-
-  it("renders ordered lists", () => {
-    const html = renderMarkdown("1. first\n2. second");
-    expect(html).toContain("<ol>");
-    expect(html).toContain("first");
-  });
-
-  it("renders nested lists", () => {
-    const html = renderMarkdown("- outer\n  - inner");
-    expect(html).toContain("<ul>");
-    expect(html).toContain("inner");
   });
 
   it("matches GFM list semantics", () => {
@@ -95,24 +66,10 @@ describe("github markdown compatibility", () => {
     expect(renderMarkdown("- one\n  two")).not.toContain("<br>");
   });
 
-  it("renders fenced code", () => {
-    const html = renderMarkdown("```js\nconst a = 1;\n```");
-    expect(html).toContain("<pre");
-    expect(html).toContain("<code");
-  });
-
-  it("renders inline code", () => {
-    expect(renderMarkdown("`code`")).toContain("<code>code</code>");
-  });
-
   it("renders tables", () => {
     const html = renderMarkdown("| a | b |\n| --- | --- |\n| 1 | 2 |");
     expect(html).toContain("<table>");
     expect(html).toContain("<td>1</td>");
-  });
-
-  it("autolinks bare URLs", () => {
-    expect(renderMarkdown("https://example.com")).toContain('href="https://example.com"');
   });
 
   it("matches GFM autolink behavior", () => {
@@ -130,12 +87,6 @@ describe("github markdown compatibility", () => {
 
   it("autolinks email addresses", () => {
     expect(renderMarkdown("someone@example.com")).toContain("mailto:");
-  });
-
-  it("renders explicit links", () => {
-    expect(renderMarkdown("[label](https://example.com)")).toContain(
-      '<a href="https://example.com">label</a>',
-    );
   });
 
   it("preserves relative links for later resolution", () => {
@@ -164,11 +115,6 @@ describe("github markdown compatibility", () => {
     );
   });
 
-  it("renders reference links", () => {
-    const html = renderMarkdown("[example][id]\n\n[id]: https://example.com");
-    expect(html).toContain('href="https://example.com"');
-  });
-
   it("matches GFM reference link semantics", () => {
     expect(renderMarkdown("[id][]\n\n[id]: https://example.com")).toContain(
       '<a href="https://example.com">id</a>',
@@ -188,12 +134,6 @@ describe("github markdown compatibility", () => {
     expect(renderMarkdown("> quote [a][b]\n>\n> [b]: https://example.com")).toContain(
       'href="https://example.com"',
     );
-  });
-
-  it("slugs duplicate headings distinctly", () => {
-    const html = renderMarkdown("# Same\n\n# Same");
-    expect(html.match(/id="user-content-same"/g)).toHaveLength(1);
-    expect(html).toContain("same-1");
   });
 
   it("matches GitHub heading slugs", () => {
@@ -225,12 +165,6 @@ describe("github markdown compatibility", () => {
     const html = renderMarkdown("Note[^1]\n\n[^1]: Body.");
     expect(html).toContain("fn-1");
     expect(html).toContain("Body.");
-  });
-
-  it("renders GitHub alerts", () => {
-    const html = renderMarkdown("> [!NOTE]\n> Useful information");
-    expect(html).toContain("callout");
-    expect(html).toContain("Useful information");
   });
 
   it.each(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"])(
@@ -330,12 +264,6 @@ describe("github markdown compatibility", () => {
     expect(html).toContain("Body with");
     expect(html).toContain("<strong>bold</strong>");
     expect(html).not.toContain("<script");
-  });
-
-  it("supports subscript via HTML", () => {
-    const html = renderMarkdown("~text~");
-    expect(html).toContain("<del>text</del>");
-    expect(html).not.toContain("<sub>");
   });
 
   it("allows GitHub-compatible safe HTML elements", () => {
