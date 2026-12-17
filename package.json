@@ -85,7 +85,7 @@
     "@typescript/native": "npm:typescript@latest",
     "bits-ui": "^2.21.0",
     "clsx": "^2.1.1",
-    "shadcn-svelte": "^1.8.0",
+    "shadcn-svelte": "^1.8.2",
     "svelte": "^5.57.3",
     "svelte-check": "^4.7.8",
     "tailwind-merge": "^3.7.3",
