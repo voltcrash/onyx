@@ -325,8 +325,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/source-code-pro':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^5.3.2
+        version: 5.3.2
       '@fontsource-variable/source-serif-4':
         specifier: ^5.3.1
         version: 5.3.1
@@ -801,8 +801,8 @@ packages:
   '@fontsource-variable/rubik@5.3.1':
     resolution: {integrity: sha512-PfzyMlMNqx6JblIFiSv8p3YqDWubKu3HlriB5fy9R+GxsOJw7hUkxoDXxvewPhPmHW6DhIEVLvP+tJyk+cvCIA==}
 
-  '@fontsource-variable/source-code-pro@5.3.1':
-    resolution: {integrity: sha512-N0nZDizh8CQ19+AHHA8Ssb1i/aQf4N2lpRl3qZVH4/9f1yNgWzTkBFpc26v+QQr2hm4By4aiv597BCoEg2SDQg==}
+  '@fontsource-variable/source-code-pro@5.3.2':
+    resolution: {integrity: sha512-d5aBcYiBCGDznB0+IHHCr21nhSBNM21BlhP4oD4Bu1h9TotB2Cwma4YYC3kKp8tAZXh/siMZ/sseOBvTOGMBAQ==}
 
   '@fontsource-variable/source-serif-4@5.3.1':
     resolution: {integrity: sha512-4Rtay22SC4lMvw11r/+9kxANB6P3M0X8s1NudBC2v0J1KU2y3DcMoNcT3lBoZ/CqLirzf+StlO6UlJilyrvaUg==}
@@ -3267,7 +3267,7 @@ snapshots:
 
   '@fontsource-variable/rubik@5.3.1': {}
 
-  '@fontsource-variable/source-code-pro@5.3.1': {}
+  '@fontsource-variable/source-code-pro@5.3.2': {}
 
   '@fontsource-variable/source-serif-4@5.3.1': {}
 
