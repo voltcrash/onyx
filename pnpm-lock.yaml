@@ -274,8 +274,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/fira-code':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/fraunces':
         specifier: ^5.3.0
         version: 5.3.0
@@ -750,8 +750,8 @@ packages:
   '@fontsource-variable/eb-garamond@5.3.1':
     resolution: {integrity: sha512-OY6UVQUBqX74jfIQaqS2uIYBEd7Qu1nubjHhh8nuZsXrYDNZYwd3yrXCue2t/0P79RgEDZkPGHLYjOmeaU2BRA==}
 
-  '@fontsource-variable/fira-code@5.3.0':
-    resolution: {integrity: sha512-ZhvHeknlicraKVSJBa1NrJnXDVByUkC407zwgELYfmnx3p9g8vwIPfQCxx8YD3K7dAeCdLuHJOHlpMfRsIcApQ==}
+  '@fontsource-variable/fira-code@5.3.1':
+    resolution: {integrity: sha512-oAo260uOuppbU9jM3fHISk7EFMiV2Rl9s1Lfd5NGVS9yJIUAjdtraTTz1iCL/glrum7T8oWOuiqj2MnoSdBIrg==}
 
   '@fontsource-variable/fraunces@5.3.0':
     resolution: {integrity: sha512-9BYGySn4AHEJdgp9Z28tQ3X+laJMEOITXkQarZXeloWQZDq5oOvXJ3kDA8c7MGIfpogIaZfjrQBqmda8POOCKA==}
@@ -3233,7 +3233,7 @@ snapshots:
 
   '@fontsource-variable/eb-garamond@5.3.1': {}
 
-  '@fontsource-variable/fira-code@5.3.0': {}
+  '@fontsource-variable/fira-code@5.3.1': {}
 
   '@fontsource-variable/fraunces@5.3.0': {}
 
