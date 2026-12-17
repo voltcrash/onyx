@@ -83,7 +83,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@typescript/native": "npm:typescript@latest",
-    "bits-ui": "^2.21.0",
+    "bits-ui": "^2.24.1",
     "clsx": "^2.1.1",
     "shadcn-svelte": "^1.8.2",
     "svelte": "^5.61.1",
