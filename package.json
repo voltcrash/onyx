@@ -80,7 +80,7 @@
     "@playwright/test": "^1.66.0",
     "@sveltejs/adapter-cloudflare": "^8.0.2",
     "@sveltejs/kit": "^3.1.1",
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@typescript/native": "npm:typescript@latest",
     "bits-ui": "^2.21.0",
