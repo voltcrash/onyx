@@ -268,8 +268,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/cascadia-code':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/eb-garamond':
         specifier: ^5.3.0
         version: 5.3.0
@@ -744,8 +744,8 @@ packages:
   '@fontsource-variable/bitter@5.3.1':
     resolution: {integrity: sha512-vfzg0lU7f3WKKNyFxFKFu9ScZqGUOmHoHr5hlZ4r5VrxDwAir8DHK73xEiFHoJ+ntag3EAW5Z16U81jDMEe6Jw==}
 
-  '@fontsource-variable/cascadia-code@5.3.0':
-    resolution: {integrity: sha512-6I6M029Lum62MGmP0o+rXRrIBiIiptNDC4slPKLPUJiSB7NHZTLb+Ihk9G7jLvUfWziGXHJLjJPJLBzlEPjS1g==}
+  '@fontsource-variable/cascadia-code@5.3.1':
+    resolution: {integrity: sha512-wIUiVHLbQOMmTrM+rWaiKhIGDA9zlAEKSAjgVabgrJxDESTO8bv3pfkD2yc1nFyyKsOtkZlstE6AVDfpRiKfAg==}
 
   '@fontsource-variable/eb-garamond@5.3.0':
     resolution: {integrity: sha512-656OJsA9Vv24yhqRZFEzXnzS2AYgKdEILLgHJYLzzXndgcWFKfSXFqzbRI5/6Yk1Yt7UfWrUeppE5nRQPQMwlQ==}
@@ -3229,7 +3229,7 @@ snapshots:
 
   '@fontsource-variable/bitter@5.3.1': {}
 
-  '@fontsource-variable/cascadia-code@5.3.0': {}
+  '@fontsource-variable/cascadia-code@5.3.1': {}
 
   '@fontsource-variable/eb-garamond@5.3.0': {}
 
