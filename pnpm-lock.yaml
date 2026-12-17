@@ -343,8 +343,8 @@ importers:
         specifier: ^3.12.4
         version: 3.12.4
       '@lucide/svelte':
-        specifier: ^1.72.0
-        version: 1.72.0(svelte@5.61.1)
+        specifier: ^1.93.0
+        version: 1.93.0(svelte@5.61.1)
       '@playwright/test':
         specifier: ^1.66.0
         version: 1.66.0
@@ -1033,8 +1033,8 @@ packages:
   '@lezer/markdown@1.8.1':
     resolution: {integrity: sha512-M5YmEcKWO4mJ45Y1hECwqyu8cLv25EiXOK554PVOvDOWOP0olwelHHQUWr9sjF+d1bENVhy0nfJ8E57XZUTiXg==}
 
-  '@lucide/svelte@1.72.0':
-    resolution: {integrity: sha512-DRwtZ5p/m5ZRsNlfCzELJRDzd2z19mc76eMs8rwllx/JWfvykmLoTFs3RyzFN519ldQxHt8Jxum/LKukgzuTLQ==}
+  '@lucide/svelte@1.93.0':
+    resolution: {integrity: sha512-d/K7R6//kDaGUKm/SP4rr5tExkt+2NuFGev/wFeCoN77VfHCJIiXPm+IalDZwwG+MwiUHrBdgqsPV1XTgJdz+g==}
     peerDependencies:
       svelte: ^5
 
@@ -3625,7 +3625,7 @@ snapshots:
       '@lezer/common': 1.5.5
       '@lezer/highlight': 1.2.5
 
-  '@lucide/svelte@1.72.0(svelte@5.61.1)':
+  '@lucide/svelte@1.93.0(svelte@5.61.1)':
     dependencies:
       svelte: 5.61.1
 
