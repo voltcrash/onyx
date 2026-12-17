@@ -328,8 +328,8 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@fontsource-variable/source-serif-4':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^5.3.2
+        version: 5.3.2
       '@fontsource-variable/space-grotesk':
         specifier: ^5.3.0
         version: 5.3.0
@@ -804,8 +804,8 @@ packages:
   '@fontsource-variable/source-code-pro@5.3.2':
     resolution: {integrity: sha512-d5aBcYiBCGDznB0+IHHCr21nhSBNM21BlhP4oD4Bu1h9TotB2Cwma4YYC3kKp8tAZXh/siMZ/sseOBvTOGMBAQ==}
 
-  '@fontsource-variable/source-serif-4@5.3.1':
-    resolution: {integrity: sha512-4Rtay22SC4lMvw11r/+9kxANB6P3M0X8s1NudBC2v0J1KU2y3DcMoNcT3lBoZ/CqLirzf+StlO6UlJilyrvaUg==}
+  '@fontsource-variable/source-serif-4@5.3.2':
+    resolution: {integrity: sha512-Ln8jJcT7PsLnzDs2t3VdebJxi6VLGaRdHSpeuKq5rAj3i4hBLloJtC66t087eMi3SolETmmXKEh8XsmdmLopAg==}
 
   '@fontsource-variable/space-grotesk@5.3.0':
     resolution: {integrity: sha512-2IxmvfB08i9vnGB3Ym/AXvhRE+8XOjWMXIyDum03c+tPwH0FUoMNQfGpU8NXPxjbws0Vvss3AH0Zqt4oJBBAdw==}
@@ -3269,7 +3269,7 @@ snapshots:
 
   '@fontsource-variable/source-code-pro@5.3.2': {}
 
-  '@fontsource-variable/source-serif-4@5.3.1': {}
+  '@fontsource-variable/source-serif-4@5.3.2': {}
 
   '@fontsource-variable/space-grotesk@5.3.0': {}
 
