@@ -364,8 +364,8 @@ importers:
         specifier: npm:typescript@latest
         version: typescript@7.0.2
       bits-ui:
-        specifier: ^2.21.0
-        version: 2.21.0(@internationalized/date@3.12.4)(@sveltejs/kit@3.1.1(@sveltejs/vite-plugin-svelte@7.3.3(@voidzero-dev/vite-plus-core@1.5.0(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(@typescript/typescript6@6.0.2)(@voidzero-dev/vite-plus-core@1.5.0(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(svelte@5.61.1)
+        specifier: ^2.24.1
+        version: 2.24.1(@internationalized/date@3.12.4)(@sveltejs/kit@3.1.1(@sveltejs/vite-plugin-svelte@7.3.3(@voidzero-dev/vite-plus-core@1.5.0(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(@typescript/typescript6@6.0.2)(@voidzero-dev/vite-plus-core@1.5.0(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(svelte@5.61.1)
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -1983,8 +1983,8 @@ packages:
       zod:
         optional: true
 
-  bits-ui@2.21.0:
-    resolution: {integrity: sha512-kfJonux4r+XOnqGCBQaqFfhRUvDbuZQgyjXADfk0/QJGc8LlQchkrGc6rCd+ldo1EixCJEXlM7znKVIUtuf7OQ==}
+  bits-ui@2.24.1:
+    resolution: {integrity: sha512-K6ELwdhmiI3Xyk+hsOl1TjCLjxXYAyLihb2awDSk/proa88SPBJeXgfSiXrRwySbKnMEZVTWhihUVT0rjokC6A==}
     engines: {node: '>=20'}
     peerDependencies:
       '@internationalized/date': ^3.8.1
@@ -4036,7 +4036,7 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  bits-ui@2.21.0(@internationalized/date@3.12.4)(@sveltejs/kit@3.1.1(@sveltejs/vite-plugin-svelte@7.3.3(@voidzero-dev/vite-plus-core@1.5.0(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(@typescript/typescript6@6.0.2)(@voidzero-dev/vite-plus-core@1.5.0(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(svelte@5.61.1):
+  bits-ui@2.24.1(@internationalized/date@3.12.4)(@sveltejs/kit@3.1.1(@sveltejs/vite-plugin-svelte@7.3.3(@voidzero-dev/vite-plus-core@1.5.0(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(@typescript/typescript6@6.0.2)(@voidzero-dev/vite-plus-core@1.5.0(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(svelte@5.61.1):
     dependencies:
       '@floating-ui/core': 1.8.0
       '@floating-ui/dom': 1.8.0
