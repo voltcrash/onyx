@@ -319,8 +319,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/rokkitt':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/rubik':
         specifier: ^5.3.0
         version: 5.3.0
@@ -795,8 +795,8 @@ packages:
   '@fontsource-variable/roboto-slab@5.3.1':
     resolution: {integrity: sha512-W9QZZGzQsa+mcyrW46G3E40JefYtyqxIkIFnLO5NZknFKK4W6XrBCWaH4r8vADf0rNPhRXyy4zzZJulD+FVArw==}
 
-  '@fontsource-variable/rokkitt@5.3.0':
-    resolution: {integrity: sha512-2IFboxeeIE9va/Jm5kYfMhKjPsm4VYxamP8rvFnY4pn04vn8zG0MQAqCCDhxKihwGLWXXpBv8OC3xCxaw2wSjg==}
+  '@fontsource-variable/rokkitt@5.3.1':
+    resolution: {integrity: sha512-yhPYnSAZWNPpYQh4txacXpkjvCuhfoppiOzYWg5g2fVNhGNeHnIhVB5GBGcPwMfAY2C4I7jnY8LcrWylQ7hvjQ==}
 
   '@fontsource-variable/rubik@5.3.0':
     resolution: {integrity: sha512-yQUf8qle24MJYA+EuauyF+cqjjN6I715nGjitt3sGmwZA0XfA4fWJcLq1C/diREZl4Qzn1E80nLMc0ipC/a4Lg==}
@@ -3263,7 +3263,7 @@ snapshots:
 
   '@fontsource-variable/roboto-slab@5.3.1': {}
 
-  '@fontsource-variable/rokkitt@5.3.0': {}
+  '@fontsource-variable/rokkitt@5.3.1': {}
 
   '@fontsource-variable/rubik@5.3.0': {}
 
