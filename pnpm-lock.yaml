@@ -2911,8 +2911,8 @@ packages:
     resolution: {integrity: sha512-2YU/U7NOZETqZwyug2CM/tGF361yMEq6XwRvs1pArKGUixpLTbPKUN8oFuDi26Vtzj0QDuullT3NEAuRW4j0FQ==}
     engines: {node: '>=18'}
 
-  tabbable@6.5.1:
-    resolution: {integrity: sha512-dMCuwDUY6Noz3zVKLefBC4wq+aJV20yc7vWmM7uTNGwtQSFF5kX7OUIUsxuVajz/bdt5Xqdah3/0NLjth+cM5A==}
+  tabbable@6.5.3:
+    resolution: {integrity: sha512-j4SIctxVKG30ZFqT+NETm1f6NS5fiE6WGCXvwvwnUTKB1GptoRzY1oHbBroG2B7aAalbCOVwXZouUXqgbwnEAQ==}
 
   tailwind-merge@3.7.3:
     resolution: {integrity: sha512-mso1nJGehpi+6B8vjy21KqSBRiH07O2gTohSaf7TjbNTYRtT8CHqKJ+6IykDEhfE8e1UpKX7Cx5WjL3QI7jbrQ==}
@@ -4337,7 +4337,7 @@ snapshots:
       runed: 0.35.1(@sveltejs/kit@3.5.3(@sveltejs/vite-plugin-svelte@7.3.3(@voidzero-dev/vite-plus-core@8.4.4000(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(@typescript/typescript6@6.0.2)(@voidzero-dev/vite-plus-core@8.4.4000(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(svelte@5.61.1)
       svelte: 5.61.1
       svelte-toolbelt: 0.10.7(@sveltejs/kit@3.5.3(@sveltejs/vite-plugin-svelte@7.3.3(@voidzero-dev/vite-plus-core@8.4.4000(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(@typescript/typescript6@6.0.2)(@voidzero-dev/vite-plus-core@8.4.4000(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(jiti@2.7.0))(svelte@5.61.1))(svelte@5.61.1)
-      tabbable: 6.5.1
+      tabbable: 6.5.3
     transitivePeerDependencies:
       - '@sveltejs/kit'
 
@@ -5529,7 +5529,7 @@ snapshots:
     transitivePeerDependencies:
       - '@typescript-eslint/types'
 
-  tabbable@6.5.1: {}
+  tabbable@6.5.3: {}
 
   tailwind-merge@3.7.3: {}
 
