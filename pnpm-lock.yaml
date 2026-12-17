@@ -322,8 +322,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/rubik':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/source-code-pro':
         specifier: ^5.3.1
         version: 5.3.1
@@ -798,8 +798,8 @@ packages:
   '@fontsource-variable/rokkitt@5.3.1':
     resolution: {integrity: sha512-yhPYnSAZWNPpYQh4txacXpkjvCuhfoppiOzYWg5g2fVNhGNeHnIhVB5GBGcPwMfAY2C4I7jnY8LcrWylQ7hvjQ==}
 
-  '@fontsource-variable/rubik@5.3.0':
-    resolution: {integrity: sha512-yQUf8qle24MJYA+EuauyF+cqjjN6I715nGjitt3sGmwZA0XfA4fWJcLq1C/diREZl4Qzn1E80nLMc0ipC/a4Lg==}
+  '@fontsource-variable/rubik@5.3.1':
+    resolution: {integrity: sha512-PfzyMlMNqx6JblIFiSv8p3YqDWubKu3HlriB5fy9R+GxsOJw7hUkxoDXxvewPhPmHW6DhIEVLvP+tJyk+cvCIA==}
 
   '@fontsource-variable/source-code-pro@5.3.1':
     resolution: {integrity: sha512-N0nZDizh8CQ19+AHHA8Ssb1i/aQf4N2lpRl3qZVH4/9f1yNgWzTkBFpc26v+QQr2hm4By4aiv597BCoEg2SDQg==}
@@ -3265,7 +3265,7 @@ snapshots:
 
   '@fontsource-variable/rokkitt@5.3.1': {}
 
-  '@fontsource-variable/rubik@5.3.0': {}
+  '@fontsource-variable/rubik@5.3.1': {}
 
   '@fontsource-variable/source-code-pro@5.3.1': {}
 
