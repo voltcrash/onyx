@@ -82,8 +82,8 @@ is a payload comparison, not a latency benchmark or a claim of zero byte growth.
 
 The production browser tests verify that the editor opens without widget styles,
 then that opening Settings loads dialog CSS. They also exercise focus trapping
-and restoration, nested menu navigation, page-sized palette navigation, all
-24 color/mode combinations, and CSP enforcement. The existing delayed-preview
+and restoration, nested menu navigation, page-sized palette navigation, and CSP
+enforcement. The existing delayed-preview
 and offline startup tests continue to apply. Desktop and phone screenshots of
 the editor and Settings were compared against the previous chrome; menus and
 confirmation dialogs were also checked in the running production build.

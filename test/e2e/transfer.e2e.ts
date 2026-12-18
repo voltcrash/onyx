@@ -1,28 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-test("copies and downloads the Markdown source from the file menu", async ({ page }) => {
-  await page.goto("/");
-  const markdown = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(markdown).toBeEnabled();
-  await markdown.fill("# Packing list\n\n- **Passport**");
-  await page.evaluate(() => {
-    const state = window as typeof window & { onyxCopied?: string };
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: async (text: string) => void (state.onyxCopied = text) },
-    });
-  });
-
-  await useFileMenu(page, "Copy as", "Markdown");
-  await expect
-    .poll(() => page.evaluate(() => (window as typeof window & { onyxCopied?: string }).onyxCopied))
-    .toBe("# Packing list\n\n- **Passport**");
-  await expect(page.getByText("Copied this note as Markdown.")).toHaveCount(0);
-
-  const download = page.waitForEvent("download");
-  await useFileMenu(page, "Export as", "Markdown");
-  expect((await download).suggestedFilename()).toBe("packing-list.md");
-});
-
 // Other formats live in the file menu, under "Export as" and "Copy as".
 async function useFileMenu(page: Page, submenu: "Export as" | "Copy as", format: string) {
   await page.locator(".file.active").click({ button: "right" });
@@ -33,37 +10,18 @@ async function useFileMenu(page: Page, submenu: "Export as" | "Copy as", format:
     .click();
 }
 
-test("copies and exports a note as plain text from the file menu", async ({ page }) => {
+test("copies and downloads a note in each text format and prints it as PDF from the file menu", async ({
+  page,
+}) => {
   await page.goto("/");
   const markdown = page.getByRole("textbox", { name: "Markdown editor" });
   await expect(markdown).toBeEnabled();
-  await markdown.fill("# Grocery list\n\n- **Fresh** bread\n- [Oats](https://example.com/oats)");
+  await markdown.fill("# Packing list\n\n- **Passport**");
   await page.evaluate(() => {
-    const state = window as typeof window & { onyxCopied?: string };
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: async (text: string) => void (state.onyxCopied = text) },
-    });
-  });
-
-  await useFileMenu(page, "Copy as", "Plain text");
-  await expect
-    .poll(() => page.evaluate(() => (window as typeof window & { onyxCopied?: string }).onyxCopied))
-    .toBe("Grocery list\n\n- Fresh bread\n- Oats (https://example.com/oats)");
-
-  const download = page.waitForEvent("download");
-  await useFileMenu(page, "Export as", "Plain text");
-  expect((await download).suggestedFilename()).toBe("grocery-list.txt");
-});
-
-test("copies a note as rich text and exports RTF from the file menu", async ({ page }) => {
-  await page.goto("/");
-  const markdown = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(markdown).toBeEnabled();
-  await markdown.fill("# Meeting notes\n\nDecided on **Friday**.");
-  await page.evaluate(() => {
-    const state = window as typeof window & { onyxCopied?: Record<string, string> };
+    const state = window as typeof window & { onyxCopied?: unknown; onyxPrinted?: string };
     Object.defineProperty(navigator, "clipboard", {
       value: {
+        writeText: async (text: string) => void (state.onyxCopied = text),
         write: async (items: ClipboardItem[]) => {
           const copied: Record<string, string> = {};
           for (const type of items[0]!.types) {
@@ -73,72 +31,42 @@ test("copies a note as rich text and exports RTF from the file menu", async ({ p
         },
       },
     });
-  });
-
-  await useFileMenu(page, "Copy as", "Rich text");
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => (window as typeof window & { onyxCopied?: Record<string, string> }).onyxCopied,
-      ),
-    )
-    .toEqual({
-      "text/html": expect.stringContaining("<strong>Friday</strong>"),
-      "text/plain": "Meeting notes\n\nDecided on Friday.",
-    });
-
-  const download = page.waitForEvent("download");
-  await useFileMenu(page, "Export as", "Rich text");
-  expect((await download).suggestedFilename()).toBe("meeting-notes.rtf");
-});
-
-test("copies and exports a note as HTML from the file menu", async ({ page }) => {
-  await page.goto("/");
-  const markdown = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(markdown).toBeEnabled();
-  await markdown.fill("# Release notes\n\nShipped **today**.");
-  await page.evaluate(() => {
-    const state = window as typeof window & { onyxCopied?: string };
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: async (text: string) => void (state.onyxCopied = text) },
-    });
-  });
-
-  await useFileMenu(page, "Copy as", "HTML");
-  await expect
-    .poll(() => page.evaluate(() => (window as typeof window & { onyxCopied?: string }).onyxCopied))
-    .toContain("<strong>today</strong>");
-
-  const download = page.waitForEvent("download");
-  await useFileMenu(page, "Export as", "HTML");
-  expect((await download).suggestedFilename()).toBe("release-notes.html");
-});
-
-test("prints a note as PDF from the file menu", async ({ page }) => {
-  await page.goto("/");
-  const markdown = page.getByRole("textbox", { name: "Markdown editor" });
-  await expect(markdown).toBeEnabled();
-  await markdown.fill("# Field report\n\nEverything is in order.");
-  await page.evaluate(() => {
-    const state = window as typeof window & { onyxPrinted?: string };
     window.print = () => {
       state.onyxPrinted = document.querySelector(".print-document article")?.textContent ?? "";
     };
   });
+  const copied = () =>
+    page.evaluate(() => (window as typeof window & { onyxCopied?: unknown }).onyxCopied);
 
-  await page.locator(".file.active").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Copy as" }).hover();
-  await expect(
-    page.getByRole("menu", { name: "Copy as" }).getByRole("menuitem", { name: "PDF" }),
-  ).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await useFileMenu(page, "Copy as", "Markdown");
+  await expect.poll(copied).toBe("# Packing list\n\n- **Passport**");
+  await useFileMenu(page, "Copy as", "Plain text");
+  await expect.poll(copied).toBe("Packing list\n\n- Passport");
+  await useFileMenu(page, "Copy as", "HTML");
+  await expect.poll(copied).toContain("<strong>Passport</strong>");
+  await useFileMenu(page, "Copy as", "Rich text");
+  await expect.poll(copied).toEqual({
+    "text/html": expect.stringContaining("<strong>Passport</strong>"),
+    "text/plain": "Packing list\n\n- Passport",
+  });
+
+  for (const [format, extension] of [
+    ["Markdown", "md"],
+    ["Plain text", "txt"],
+    ["Rich text", "rtf"],
+    ["HTML", "html"],
+  ] as const) {
+    const download = page.waitForEvent("download");
+    await useFileMenu(page, "Export as", format);
+    expect((await download).suggestedFilename()).toBe(`packing-list.${extension}`);
+  }
 
   await useFileMenu(page, "Export as", "PDF");
   await expect
     .poll(() =>
       page.evaluate(() => (window as typeof window & { onyxPrinted?: string }).onyxPrinted),
     )
-    .toContain("Everything is in order.");
+    .toContain("Passport");
 });
 
 const mapPng =

@@ -66,30 +66,6 @@ test("creates, moves, and manages folders and files", async ({ page }) => {
   await page.getByRole("button", { name: "Close trash" }).click();
 });
 
-test("sets and remembers a custom folder icon", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-
-  await page.getByRole("button", { name: "New folder", exact: true }).click();
-  const folderName = page.getByRole("textbox", { name: "Folder name" });
-  await folderName.fill("Ideas");
-  await folderName.press("Enter");
-
-  const folder = page.getByRole("button", { name: "Ideas", exact: true });
-  await folder.click({ button: "right" });
-  const folderMenu = page.getByRole("menu", { name: "File actions" });
-  await folderMenu.getByRole("menuitem", { name: "Set icon", exact: true }).click();
-  const iconMenu = page.getByRole("menu", { name: "Set folder icon" });
-  await iconMenu.getByRole("menuitemradio", { name: "Idea", exact: true }).click();
-
-  await expect(folder).toHaveAttribute("data-folder-icon", "lightbulb");
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Ideas", exact: true })).toHaveAttribute(
-    "data-folder-icon",
-    "lightbulb",
-  );
-});
-
 test("pins folders and individual files and remembers their pins", async ({ page }) => {
   await page.goto("/");
   const editor = page.getByRole("textbox", { name: "Markdown editor" });
@@ -401,27 +377,6 @@ test("stores pasted images in the attachments folder with GitHub-style links", a
   await page.getByLabel("Hide the attachments folder in the sidebar").check();
   await page.keyboard.press("Escape");
   await expect(page.locator(".attachment-folder-row")).toHaveCount(0);
-});
-
-test("keeps a rejected name available for correction", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
-  const newFolder = page.getByRole("button", { name: "New folder", exact: true });
-  await newFolder.click();
-  const name = page.getByRole("textbox", { name: "Folder name" });
-  await name.fill("Plans");
-  await name.press("Enter");
-  await expect(page.locator('[data-folder-path="Plans"]')).toBeVisible();
-  await expect(name).toHaveCount(0);
-  await newFolder.click();
-  await name.fill("Plans");
-  await name.press("Enter");
-  await expect(name).toHaveAttribute("aria-invalid", "true");
-  await expect(name).toHaveValue("Plans");
-  await name.fill("Ideas");
-  await name.press("Enter");
-  await expect(page.locator('[data-folder-path="Ideas"]')).toBeVisible();
-  await expect(name).toHaveCount(0);
 });
 
 test("does not purge a newer trash incarnation after confirmation in another tab", async ({

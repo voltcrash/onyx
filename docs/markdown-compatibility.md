@@ -86,8 +86,8 @@ of the note continues rendering.
 
 `src/lib/mermaid.test.ts` covers every built-in family, aliases, source preservation,
 accessibility, error isolation, safe URLs, and exports. `test/e2e/mermaid.e2e.ts`
-checks the actual worker and browser behavior, mobile zoom, fonts, every color
-theme in light/dark modes, CSP, note links, offline editing, and print/HTML output.
+checks the actual worker and browser behavior, error recovery, CSP, note links, offline
+editing, and print/HTML output.
 
 ## 3. Onyx-only extensions — intentionally different
 
