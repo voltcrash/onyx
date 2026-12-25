@@ -93,17 +93,7 @@
 {#if page.confirmation.request}
 	{#await import('#lib/components/confirm-dialog.svelte') then { default: ConfirmDialog }}
 		{#key page.confirmation.request.id}
-			<ConfirmDialog
-				eyebrow={page.confirmation.request.eyebrow}
-				title={page.confirmation.request.title}
-				message={page.confirmation.request.message}
-				confirmLabel={page.confirmation.request.confirmLabel}
-				danger={page.confirmation.request.danger}
-				backupPreview={page.confirmation.request.backupPreview}
-				alternatives={page.confirmation.request.alternatives}
-				onConfirm={page.confirmation.confirm}
-				onCancel={page.confirmation.cancel}
-			/>
+			<ConfirmDialog {...page.confirmation.request} onConfirm={page.confirmation.confirm} onCancel={page.confirmation.cancel} />
 		{/key}
 	{/await}
 {/if}
