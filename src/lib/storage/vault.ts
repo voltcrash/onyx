@@ -299,7 +299,7 @@ export class Vault {
 
   async #restoreNativeDirectory(): Promise<void> {
     await this.#withLock(async () => {
-      await this.#filesystem.fallback.recover(await this.#database.getFileGeneration());
+      await this.#filesystem.fallback.recover(() => this.#database.getFileGeneration());
       await this.#syncNativeDirectory();
       this.#storageReady = true;
     });
@@ -816,10 +816,7 @@ export class Vault {
       const documents = tree.notes.map((note) => toSearchDocument(note, note.markdown));
       await this.#filesystem.replace(files, (generation) =>
         this.#database.replaceVault(
-          tree.notes.map(({ markdown, ...note }) => {
-            void markdown;
-            return note;
-          }),
+          tree.notes.map(({ markdown: _markdown, ...note }) => note),
           tree.notes.map((note) => ({ noteId: note.id, markdown: note.markdown })),
           tree.attachments,
           documents,
@@ -1622,7 +1619,7 @@ export class Vault {
       this.#activeOperation = operation;
       try {
         if (this.#storageReady) {
-          await this.#filesystem.fallback.recover(await this.#database.getFileGeneration());
+          await this.#filesystem.fallback.recover(() => this.#database.getFileGeneration());
           await this.#syncNativeDirectory();
         }
         return await task(operation);

@@ -104,7 +104,8 @@ export class VaultFilesystem implements VaultFileStorage {
     await this.#finishReplacement().catch(() => undefined);
   }
 
-  async recover(committedGeneration?: string): Promise<void> {
+  /** Finishes or undoes an interrupted replacement. The commit is looked up only if there is one. */
+  async recover(committedGeneration?: () => Promise<string | undefined>): Promise<void> {
     let generation: string;
     try {
       const record = JSON.parse(await this.readText(".onyx-replacement.json")) as {
@@ -116,7 +117,7 @@ export class VaultFilesystem implements VaultFileStorage {
       if (error instanceof DOMException && error.name === "NotFoundError") return;
       throw error;
     }
-    if (generation !== committedGeneration) {
+    if (generation !== (await committedGeneration?.())) {
       const root = await this.#root.getDirectoryHandle(".onyx-recovery");
       await this.#replaceFiles(await new VaultFilesystem(root).listFiles());
     }
