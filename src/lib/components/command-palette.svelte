@@ -35,7 +35,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { nextEnabledIndex } from '#lib/palette-navigation.js';
-	import * as Command from '#lib/components/ui/command/index.js';
+	import { Command } from 'bits-ui';
 	import { LoaderCircle, Search } from '@lucide/svelte';
 
 	interface Props {
@@ -212,6 +212,7 @@
 		</div>
 
 		<Command.List bind:ref={listRef} class="palette-list flex-1 min-h-0 overflow-y-auto pt-1.25 px-0 pb-0 [scrollbar-width:thin]" id="palette-list" aria-label="Results" onpointermove={() => { userSelected = true; }}>
+			<Command.Viewport>
 			{#if error}<div class="palette-empty flex flex-col items-center gap-1.5 py-11 px-5 text-faint text-center [&_strong]:text-muted [&_strong]:text-ui-13 [&_span]:text-ui-11 [&_span]:[line-height:1.5]" role="alert">Search failed: {error}</div>{/if}
 			{#each groups as group (group.name)}
 				<div class="palette-group pt-2.5 px-1.75 pb-1.25 text-faint text-ui-10 [font-weight:650] [letter-spacing:0.1em] uppercase">{group.name}</div>
@@ -227,7 +228,7 @@
 						</div>
 					{:else}
 						<Command.Item
-							class="palette-item w-full flex items-center gap-2 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&[data-disabled]]:cursor-not-allowed [&[data-disabled]]:opacity-45 [&_>_svg]:flex-none [&_>_svg]:text-muted [&[data-selected]]:bg-selected [&[data-selected]]:text-ink [&[data-selected]_>_svg]:text-accent [&_>_span]:min-w-0 [&_>_span]:flex-1 [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-13 [&_strong]:[font-weight:550] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.5 [&_small]:text-faint [&_small]:text-ui-11 [&_mark]:[color:inherit] [&_mark]:[background:color-mix(in_srgb,_var(--accent)_24%,_transparent)] [&_mark]:rounded-sm [&_mark]:py-0 [&_mark]:px-0.25 [&_kbd]:flex-none [&_kbd]:py-0.75 [&_kbd]:px-1.5 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-10 [&_kbd]:whitespace-nowrap" value={item.id}
+							class="palette-item w-full flex items-center gap-2 py-2.25 px-2.5 border-0 rounded-md bg-transparent cursor-pointer text-ui-13 text-left [&[data-disabled]]:cursor-not-allowed [&[data-disabled]]:opacity-45 [&_>_svg]:flex-none [&_>_svg]:text-muted [&[data-selected]]:bg-selected [&[data-selected]]:text-ink [&[data-selected]_>_svg]:text-accent [&_>_span]:min-w-0 [&_>_span]:flex-1 [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-13 [&_strong]:[font-weight:550] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.5 [&_small]:text-ui-11 [&_mark]:[color:inherit] [&_mark]:[background:color-mix(in_srgb,_var(--accent)_24%,_transparent)] [&_mark]:rounded-sm [&_mark]:py-0 [&_mark]:px-0.25 [&_kbd]:flex-none [&_kbd]:py-0.75 [&_kbd]:px-1.5 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-ui-10 [&_kbd]:whitespace-nowrap" value={item.id}
 							id={`palette-${item.id}`}
 							role="option"
 							disabled={item.disabled}
@@ -253,6 +254,7 @@
 					<span>Search note titles and Markdown content, or try a command such as “new note”, “dark”, or “export”.</span>
 				</div>
 			{/if}
+			</Command.Viewport>
 		</Command.List>
     {#if notePageCount > 1}
       <nav class="flex items-center justify-between gap-2 px-2 py-2 text-ui-11 text-muted" aria-label="Palette note pages">
