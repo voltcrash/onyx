@@ -16,7 +16,6 @@ import { createPreferencesController } from "./preferences-controller.svelte.ts"
 import { createTransferController } from "./transfer-controller.svelte.ts";
 import { createGithubController } from "./github-controller.svelte.ts";
 import { createLazyResource } from "#lib/lazy-resource.ts";
-import { FileText } from "@lucide/svelte";
 import type {
   ImagePreviewState,
   PaneEdge,
@@ -49,14 +48,8 @@ import {
   readLocalStorage,
   writeLocalStorage,
 } from "#lib/browser-storage.ts";
-import { defaultFontChoices, type FontRole } from "#lib/fonts.ts";
 
-import {
-  defaultKeyboardShortcuts,
-  shortcutsEqual,
-  shortcutMatchesEvent,
-  type ShortcutAction,
-} from "#lib/keyboard-shortcuts.ts";
+import { shortcutMatchesEvent, type ShortcutAction } from "#lib/keyboard-shortcuts.ts";
 import {
   createVaultDescriptor,
   isDefaultVault,
@@ -78,7 +71,6 @@ import { createFindReplace } from "./find-replace.svelte.ts";
 import { createPreviewRenderer } from "./preview-renderer.svelte.ts";
 import { createConfirmation } from "./confirmation.svelte.ts";
 import { createWikiLinkResolver, splitWikiTarget } from "#lib/wikilinks.ts";
-import { paletteCommands, type PaletteActions, type PaletteCommand } from "./palette-commands.ts";
 
 import { basename, decodePath, fileStem, isPathWithin, parentPath } from "#lib/paths.ts";
 
@@ -166,6 +158,8 @@ class PageState {
     | { status: "pending" | "ready"; query: string }
     | { status: "failed"; query: string; message: string }
   >({ status: "idle" });
+  allNotes = $state.raw<NoteMetadata[]>([]);
+  recentNoteIds = $state.raw<string[]>([]);
   disposed = false;
 
   searchPending = $derived(
@@ -265,8 +259,6 @@ export function createPageController() {
   let searchSequence = 0;
   let settledSearchSequence = 0;
   let backlinksSequence = 0;
-  let paletteNotes = $state.raw<NoteMetadata[]>([]);
-  let recentNoteIds = $state<string[]>([]);
   let imagePreviewRequest = 0;
   const dialogStyles = createLazyResource(() =>
     loadLazyStylesModule().then((module) => module.loadDialogStyles()),
@@ -387,141 +379,6 @@ export function createPageController() {
   const visibleResults = $derived(
     orderedResults.slice(self.notePage * NOTE_PAGE_SIZE, (self.notePage + 1) * NOTE_PAGE_SIZE),
   );
-
-  const recentNotes = $derived(
-    recentNoteIds
-      .map((id) => paletteNotes.find((note) => note.id === id))
-      .filter((note): note is NoteMetadata => Boolean(note)),
-  );
-  const fontsAreDefault = $derived(
-    (Object.keys(defaultFontChoices) as FontRole[]).every(
-      (role) => preferencesController.fonts[role] === defaultFontChoices[role],
-    ),
-  );
-  const shortcutsAreDefault = $derived(
-    (Object.keys(defaultKeyboardShortcuts) as ShortcutAction[]).every((action) =>
-      shortcutsEqual(preferencesController.shortcuts[action], defaultKeyboardShortcuts[action]),
-    ),
-  );
-  function paletteNoteItem(
-    note: NoteMetadata,
-    id: string,
-    group: string,
-    hint: string,
-    keywords: string,
-  ) {
-    return {
-      id,
-      group,
-      label: note.title || "Untitled",
-      hint,
-      icon: FileText,
-      keywords,
-      run: () => void workspaceCommand(selectNote, "navigation")(note.id),
-    };
-  }
-
-  const paletteNoteItems = $derived.by(() => {
-    if (self.searchQuery.trim()) {
-      if (self.searchPending) return [];
-      return self.results.map((result) =>
-        paletteNoteItem(
-          result.note,
-          `search-note-${result.note.id}`,
-          "Notes",
-          result.excerpt || "Title match",
-          `${self.searchQuery} note open jump ${result.note.sourcePath ?? ""} ${result.excerpt}`,
-        ),
-      );
-    }
-
-    return [
-      ...recentNotes.map((note) =>
-        paletteNoteItem(
-          note,
-          `recent-note-${note.id}`,
-          "Recent",
-          note.id === self.activeNoteId ? "Open note" : formatNoteDate(note.updatedAt),
-          "recent note open jump",
-        ),
-      ),
-      ...paletteNotes.map((note) =>
-        paletteNoteItem(
-          note,
-          `note-${note.id}`,
-          "Notes",
-          note.id === self.activeNoteId ? "Open note" : formatNoteDate(note.updatedAt),
-          "note open jump",
-        ),
-      ),
-    ];
-  });
-
-  const paletteActions: PaletteActions = {
-    shortcutLabel: preferencesController.shortcutLabel,
-    createNote: workspaceCommand(fileTreeController.createNote),
-    createNoteFromTemplate: () => void workspaceCommand(creation.showTemplates)(),
-    openDailyNote: () => void workspaceCommand(creation.openDailyNote)(),
-    showNoteHistory: () => void history.show(),
-    saveDraft,
-    toggleTrash: fileTreeController.toggleTrash,
-    emptyTrash: workspaceCommand(fileTreeController.emptyTrash),
-    attachFile: () => self.attachmentInput?.click(),
-    setAttachmentsHidden,
-    openSettings,
-    openFind,
-    insertSyntax,
-    prefixLine,
-    toggleCheckboxAtCaret,
-    toggleSourcePane,
-    toggleRenderedPane,
-    swapPanes,
-    togglePaneLayout,
-    toggleScrollSync,
-    toggleSidebar,
-    setSidebarSide,
-    setTheme: preferencesController.setTheme,
-    beginBackup: workspaceCommand(githubController.beginBackup),
-    openRestore: workspaceCommand(githubController.openRestore),
-    importFolder: () => transferController.folderInput?.click(),
-    importZip: () => transferController.zipInput?.click(),
-    exportFolder: workspaceCommand(transferController.exportFolder),
-    exportZip: workspaceCommand(transferController.exportZip),
-    resetFonts: preferencesController.resetFonts,
-    resetShortcuts: preferencesController.resetShortcuts,
-    ensurePersistentStorage,
-    copyNoteAs: transferController.copyNoteAs,
-    exportNoteAs: workspaceCommand(transferController.exportNoteAs),
-  };
-
-  const paletteItems = $derived<PaletteCommand[]>([
-    ...paletteNoteItems,
-    ...paletteCommands(
-      {
-        activeNoteId: self.activeNoteId,
-        attachmentFolder: self.attachmentFolder,
-        attachmentsHidden: self.attachmentsHidden,
-        effectivePaneLayout: self.paneLayout,
-        fontsAreDefault,
-        githubState: githubController.githubState,
-        hasContent: self.hasContent,
-        isOnline: self.isOnline,
-        renderedPaneVisible: self.renderedPaneVisible,
-        saveState: draft.status,
-        scrollSync: self.scrollSync,
-        shortcutsAreDefault,
-        sidebarCollapsed: self.sidebarCollapsed,
-        sidebarSide: self.sidebarSide,
-        singlePaneMode: self.singlePaneMode,
-        sourcePaneVisible: self.sourcePaneVisible,
-        theme: preferencesController.theme,
-        transferState: transferController.transferState,
-        trashOpen: fileTreeController.trashOpen,
-        trashedCount: self.trashedNotes.length,
-      },
-      paletteActions,
-    ),
-  ]);
 
   const creation = createNoteCreationController({
     vault: () => self.vault,
@@ -808,7 +665,7 @@ export function createPageController() {
     self.vaultAttachments = [];
     self.trashedNotes = [];
     fileTreeController.trashOpen = false;
-    paletteNotes = [];
+    self.allNotes = [];
     self.activeNoteId = "";
     self.activeNoteSourcePath = undefined;
     releaseLocalAttachmentUrls();
@@ -838,16 +695,10 @@ export function createPageController() {
     untrack(() => githubController.scheduleAutoBackup(due));
   });
 
-  const noteDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   const commitDateFormatter = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   });
-
-  function formatNoteDate(value: string): string {
-    if (!value) return "";
-    return `Edited ${noteDateFormatter.format(new Date(value))}`;
-  }
 
   function formatCommitDate(value: string): string {
     if (!value) return "Unknown date";
@@ -889,7 +740,7 @@ export function createPageController() {
       await loadNote(tree.notes[0]!.id);
       self.vaultAttachments = tree.attachments;
       self.trashedNotes = tree.trashedNotes;
-      paletteNotes = tree.notes;
+      self.allNotes = tree.notes;
       await runSearch("");
       if (self.searchQuery.trim()) await runSearch(self.searchQuery);
       const backup = await self.vault.getBackupStatus();
@@ -961,7 +812,7 @@ export function createPageController() {
     await previousVault?.close();
     resetEditorAfterVaultClear();
     githubController.resetForVaultSwitch();
-    recentNoteIds = [];
+    self.recentNoteIds = [];
     self.paletteOpen = false;
     find.close();
     self.pendingBackupCount = 0;
@@ -1104,7 +955,7 @@ export function createPageController() {
         resetActiveNote();
       }
       await runSearch(self.searchQuery);
-      paletteNotes = notes;
+      self.allNotes = notes;
       self.vaultAttachments = tree.attachments;
       self.trashedNotes = tree.trashedNotes;
       const backup = await opened.getBackupStatus();
@@ -1152,7 +1003,10 @@ export function createPageController() {
     if (!(await settleDraft())) return;
     await loadNote(id);
     if (self.activeNoteId !== id) return;
-    recentNoteIds = [id, ...recentNoteIds.filter((recentId) => recentId !== id)].slice(0, 8);
+    self.recentNoteIds = [id, ...self.recentNoteIds.filter((recentId) => recentId !== id)].slice(
+      0,
+      8,
+    );
   }
 
   async function scrollToNoteFragment(fragment: string): Promise<void> {
@@ -1201,9 +1055,9 @@ export function createPageController() {
 
   async function listNotesForLinks(): Promise<NoteMetadata[]> {
     try {
-      return self.vault ? await self.vault.listNotes() : paletteNotes;
+      return self.vault ? await self.vault.listNotes() : self.allNotes;
     } catch {
-      return paletteNotes;
+      return self.allNotes;
     }
   }
 
@@ -1250,7 +1104,7 @@ export function createPageController() {
   }
 
   $effect(() => {
-    track(self.activeNoteId, paletteNotes);
+    track(self.activeNoteId, self.allNotes);
     untrack(() => void refreshBacklinks());
   });
 
@@ -1311,7 +1165,7 @@ export function createPageController() {
     self.folders = tree.folders;
     self.vaultAttachments = tree.attachments;
     self.trashedNotes = tree.trashedNotes;
-    paletteNotes = tree.notes;
+    self.allNotes = tree.notes;
     if (self.searchQuery.trim()) await runSearch(self.searchQuery);
     else showAllNotes(tree.notes);
     return tree.notes;
@@ -2069,14 +1923,14 @@ export function createPageController() {
     const notes = openedVault ? await openedVault.listNotes() : [];
     // Replacing the list looks up backlinks again, so an unchanged one is kept.
     const unchanged =
-      notes.length === paletteNotes.length &&
+      notes.length === self.allNotes.length &&
       notes.every(({ id, revision, updatedAt }, index) => {
-        const current = paletteNotes[index]!;
+        const current = self.allNotes[index]!;
         return (
           id === current.id && revision === current.revision && updatedAt === current.updatedAt
         );
       });
-    if (openedVault === self.vault && !unchanged) paletteNotes = notes;
+    if (openedVault === self.vault && !unchanged) self.allNotes = notes;
   }
 
   function closePalette(): void {
@@ -2135,15 +1989,21 @@ export function createPageController() {
     get findCanEdit() {
       return findCanEdit;
     },
-    get paletteItems() {
-      return paletteItems;
-    },
     selectVault: workspaceCommand(selectVault, "navigation"),
     createVault: workspaceCommand(createVault),
     renameVault: workspaceCommand(renameVault, "mutation", true),
     createNote: workspaceCommand(fileTreeController.createNote),
     queueSearch,
     openPalette,
+    openFind,
+    insertSyntax,
+    prefixLine,
+    toggleCheckboxAtCaret,
+    swapPanes,
+    togglePaneLayout,
+    ensurePersistentStorage,
+    showTemplates: workspaceCommand(creation.showTemplates),
+    openDailyNote: workspaceCommand(creation.openDailyNote),
     closeSettings,
     moveNoteFocus,
     selectNote: workspaceCommand(selectNote, "navigation"),

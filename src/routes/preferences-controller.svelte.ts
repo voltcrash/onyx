@@ -6,6 +6,7 @@ import {
   defaultFontChoices,
   fontCategory,
   fontOptionsFor,
+  fontRoles,
   readFontCategories,
   readFontChoices,
   writeFontCategory,
@@ -20,6 +21,8 @@ import {
   defaultKeyboardShortcuts,
   formatShortcut,
   detectPrimaryModifier,
+  shortcutActions,
+  shortcutsEqual,
   readKeyboardShortcuts,
   writeKeyboardShortcuts,
   type KeyboardShortcut,
@@ -47,6 +50,15 @@ class Preferences {
   fontCategories = $state<FontCategories>({ ...defaultFontCategories });
   shortcuts = $state<KeyboardShortcuts>(structuredClone(defaultKeyboardShortcuts));
   primaryModifier = $state<PrimaryModifier>("meta");
+
+  fontsAreDefault = $derived(
+    fontRoles.every(({ id }) => this.fonts[id] === defaultFontChoices[id]),
+  );
+  shortcutsAreDefault = $derived(
+    shortcutActions.every(({ id }) =>
+      shortcutsEqual(this.shortcuts[id], defaultKeyboardShortcuts[id]),
+    ),
+  );
 }
 
 export function createPreferencesController() {

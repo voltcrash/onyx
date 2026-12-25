@@ -10,7 +10,7 @@
 		Sun, Trash2, TriangleAlert, WifiOff, X
 	} from '@lucide/svelte';
 	import { listGithubRepositories, type GithubRepository } from '#lib/github.ts';
-	import { defaultFontChoices, fontCategories, fontOptionsFor, fontRoles, type FontCategory } from '#lib/fonts.ts';
+	import { fontCategories, fontOptionsFor, fontRoles, type FontCategory } from '#lib/fonts.ts';
 	import { colorThemeOptions, type ThemePreference } from '#lib/theme.ts';
 	import { persistenceDeniedMessage } from '#lib/browser-storage.ts';
 	import { formatShortcut, shortcutActions, shortcutFromEvent, shortcutParts, shortcutsEqual, type KeyboardShortcut, type ShortcutAction } from '#lib/keyboard-shortcuts.ts';
@@ -81,9 +81,6 @@
 	function themePreviewStyle(option: (typeof colorThemeOptions)[number]): string {
 		return `--theme-preview-border: ${option.preview.border}; --theme-preview-paper: ${option.preview.paper}; --theme-preview-light: ${option.preview.light}; --theme-preview-dark: ${option.preview.dark}; --theme-preview-accent: ${option.preview.accent};`;
 	}
-	const fontsAreDefault = $derived(
-		fontRoles.every(({ id }) => preferences.fonts[id] === defaultFontChoices[id])
-	);
 	const usedFraction = $derived(
 		usage?.quota && usage.usage !== undefined ? Math.min(1, usage.usage / usage.quota) : 0
 	);
@@ -315,7 +312,7 @@
 				{#if page.settingsSection === 'editor'}
 					<div class={sectionHeadingClass}>
 						<div><h3>Fonts</h3><p class={hintClass}>Set the typefaces your notes are written in</p></div>
-						{#if !fontsAreDefault}<button class={secondaryButtonClass} onclick={preferences.resetFonts}>Restore default fonts</button>{/if}
+						{#if !preferences.fontsAreDefault}<button class={secondaryButtonClass} onclick={preferences.resetFonts}>Restore default fonts</button>{/if}
 					</div>
 
 		<div class="type-specimen mb-5 pt-4.5 px-5 pb-5 border border-line-soft rounded-lg bg-paper [&_h4]:mt-0 [&_h4]:mx-0 [&_h4]:mb-4.5 [&_h4]:text-ink-strong [&_h4]:[font-family:var(--font-heading)] [&_h4]:text-ui-24 [&_h4]:font-medium [&_h4]:[letter-spacing:-0.03em] [&_h4]:[line-height:1.2] [&_blockquote]:mt-0 [&_blockquote]:mx-0 [&_blockquote]:mb-5 [&_blockquote]:pt-0.5 [&_blockquote]:pr-0 [&_blockquote]:pb-0.5 [&_blockquote]:pl-4.25 [&_blockquote]:[border-left:3px_solid_var(--line-hover)] [&_blockquote]:text-ink-body [&_blockquote]:[font-family:var(--font-content)] [&_blockquote]:text-ui-13 [&_blockquote]:[line-height:1.68]" aria-label="Typography preview">

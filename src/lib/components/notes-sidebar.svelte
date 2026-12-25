@@ -4,14 +4,13 @@
   import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
   import type { SidebarSort } from "#lib/browser-storage.ts";
 	import { tick, untrack } from 'svelte';
-	import { Archive, BriefcaseBusiness, CalendarDays, Camera, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FilePlus2, FileText, Folder, FolderPlus, Heart, House, Image, Lightbulb, LoaderCircle, Music2, Palette, Paperclip, PanelLeft, PanelRight, Pencil, Pin, Plane, Plus, Rocket, Search, Settings, Sparkles, Star, Tag, Trash2, Type, Undo2, X, type LucideIcon } from '@lucide/svelte';
+	import { Archive, BriefcaseBusiness, CalendarDays, Camera, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FilePlus2, FileText, Folder, FolderPlus, Heart, House, Image, Lightbulb, LoaderCircle, Music2, Palette, Paperclip, PanelLeft, PanelRight, Pencil, Pin, Plane, Plus, Rocket, Search, Settings, Sparkles, Star, Tag, Trash2, Undo2, X, type LucideIcon } from '@lucide/svelte';
 	import { basename, fileStem, isPathWithin, joinPath, noteFilePath, parentPath, pathParts } from '#lib/paths.ts';
 	import { formatShortcut } from '#lib/keyboard-shortcuts.ts';
 	import { folderIconOptions, isFolderIcon, type FolderIcon } from '#lib/folder-icons.ts';
 	import type { AttachmentMetadata, NoteMetadata, VaultSearchResult } from '#lib/storage/types.ts';
 	import VaultSwitcher from './vault-switcher.svelte';
 	import FindReplace from './find-replace.svelte';
-	import type { PaletteControl } from './command-palette.svelte';
 	import type { MenuEntry } from './file-context-menu.svelte';
 	import { noteFormats } from './note-formats';
 
@@ -19,21 +18,6 @@
 	let { page }: { page: PageController } = $props();
 	const transferring = $derived(page.transfer.transferState === 'working');
 
-	const paletteControls = $derived<PaletteControl[]>([
-		{
-			id: 'content-width',
-			group: 'View',
-			label: 'Content width',
-			keywords: 'page text reading width',
-			icon: Type,
-			control: 'range',
-			value: page.contentWidth,
-			min: 480,
-			max: 1200,
-			step: 20,
-			onChange: page.setContentWidth,
-		},
-	]);
 	type TreeRow =
 		| { kind: 'folder'; key: string; path: string; label: string; depth: number; expanded: boolean; hasChildren: boolean; attachments: boolean; pinned: boolean; icon?: FolderIcon | 'paperclip' }
 		| { kind: 'attachment'; key: string; path: string; label: string; depth: number; attachment: AttachmentMetadata }
@@ -610,7 +594,7 @@
 	<div class="notes-heading flex items-center justify-between gap-1.5 mt-0 mr-1.75 mb-3 ml-1.75"><div class="notes-title flex items-center min-w-0 gap-1.75"><VaultSwitcher {page} /></div><div class="notes-actions flex items-center gap-1.5"><button class="icon-button search-palette-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" type="button" aria-label="Open the command palette" aria-haspopup="listbox" aria-expanded={page.paletteOpen} aria-controls="command-palette" title={`Search notes and commands (${formatShortcut(page.preferences.shortcuts.commandPalette, page.preferences.primaryModifier)})`} onclick={page.openPalette}><Search size={19} aria-hidden="true" /></button><button class="icon-button sidebar-toggle border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7 [touch-action:none] [-webkit-touch-callout:none] select-none" onpointerdown={page.startSidebarDrag} aria-label="Hide notes sidebar" title={`Toggle sidebar (${formatShortcut(page.preferences.shortcuts.toggleSidebar, page.preferences.primaryModifier)})`} onclick={page.toggleSidebar}><PanelLeft size={19} /></button></div></div>
 	{#if page.paletteOpen}
 		{#await Promise.all([import('./command-palette.svelte'), import('#lib/lazy-styles.ts').then((styles) => styles.loadMenuStyles())]) then [{ default: CommandPalette }]}
-		<CommandPalette items={page.paletteItems} controls={paletteControls} query={page.searchQuery} loading={page.searchPending} error={page.searchError} bind:searchInput={page.searchInput} onQueryChange={page.queueSearch} onClose={page.closePalette} />
+		<CommandPalette {page} />
 		{/await}
 	{:else if page.find.isOpen}
 		<FindReplace {page} />

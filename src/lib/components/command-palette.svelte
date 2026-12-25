@@ -1,55 +1,24 @@
-<script module lang="ts">
-	import type { LucideIcon } from '@lucide/svelte';
-
-	export interface PaletteItem {
-		id: string;
-		group: string;
-		label: string;
-		hint?: string;
-		keywords?: string;
-		aliases?: string[];
-		shortcut?: string;
-		icon: LucideIcon;
-		disabled?: boolean;
-		run: () => void;
-	}
-
-	export interface PaletteControl {
-		id: string;
-		group: string;
-		label: string;
-		keywords?: string;
-		hint?: string;
-		icon: LucideIcon;
-		control: 'range';
-		value: number;
-		min: number;
-		max: number;
-		step: number;
-		onChange: (value: number) => void;
-	}
-
-	type PaletteEntry = PaletteItem | PaletteControl;
-</script>
-
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { nextEnabledIndex } from '#lib/palette-navigation.js';
 	import { Command } from 'bits-ui';
-	import { LoaderCircle, Search } from '@lucide/svelte';
+	import { LoaderCircle, Search, Type } from '@lucide/svelte';
+	import type { PageController } from '../../routes/page-controller.svelte.ts';
+	import { paletteItems, type PaletteItem } from './palette-commands.ts';
 
-	interface Props {
-		items: PaletteItem[];
-		controls?: PaletteControl[];
-		query: string;
-		loading?: boolean;
-		error?: string;
-		searchInput?: HTMLInputElement;
-		onQueryChange: (value: string) => void;
-		onClose: () => void;
-	}
-
-	let { items, controls = [], query, loading = false, error = '', searchInput = $bindable(), onQueryChange, onClose }: Props = $props();
+	let { page }: { page: PageController } = $props();
+	const query = $derived(page.searchQuery);
+	const loading = $derived(page.searchPending);
+	const error = $derived(page.searchError);
+	// Shown inline as a slider, so it can be neither selected nor counted as a result.
+	const contentWidth: PaletteItem = {
+		id: 'content-width',
+		group: 'View',
+		label: 'Content width',
+		keywords: 'page text reading width',
+		icon: Type,
+		run: () => {},
+	};
 
 	let selected = $state('');
 	let userSelected = false;
@@ -63,7 +32,7 @@
 	let listRef = $state<HTMLElement | null>(null);
 	let inputRef = $state<HTMLElement | null>(null);
 
-	const entries = $derived<PaletteEntry[]>([...items, ...controls]);
+	const entries = $derived([...paletteItems(page), contentWidth]);
 	const filtered = $derived(
 		query.trim()
 			? entries
@@ -84,21 +53,20 @@
       return index >= currentNotePage * notePageSize && index < (currentNotePage + 1) * notePageSize;
     });
   });
-  const resultCount = $derived(filtered.filter(isPaletteItem).length);
+  const resultCount = $derived(filtered.filter((item) => item !== contentWidth).length);
 	const groups = $derived(
-		displayed.reduce<Array<{ name: string; items: PaletteEntry[] }>>((accumulator, item) => {
+		displayed.reduce<Array<{ name: string; items: PaletteItem[] }>>((accumulator, item) => {
 			const group = accumulator.find((candidate) => candidate.name === item.group);
 			if (group) group.items.push(item);
 			else accumulator.push({ name: item.group, items: [item] });
 			return accumulator;
 		}, [])
 	);
-	// The result count excludes inline controls.
-	const matches = $derived(groups.flatMap((group) => group.items).filter(isPaletteItem));
+	const matches = $derived(groups.flatMap((group) => group.items).filter((item) => item !== contentWidth));
 
 	$effect(() => {
-		searchInput = inputRef instanceof HTMLInputElement ? inputRef : undefined;
-		searchInput?.focus();
+		page.searchInput = inputRef instanceof HTMLInputElement ? inputRef : undefined;
+		page.searchInput?.focus();
 	});
 
 	$effect(() => {
@@ -106,15 +74,10 @@
 		if (!userSelected && first && selected !== first) selected = first;
 	});
 
-	function isPaletteItem(item: PaletteEntry): item is PaletteItem {
-		return !('control' in item);
-	}
-
-	function score(item: PaletteEntry, rawQuery: string): number {
+	function score(item: PaletteItem, rawQuery: string): number {
 		const needle = rawQuery.trim().toLowerCase();
 		const label = item.label.toLowerCase();
-		const aliases = 'aliases' in item ? item.aliases ?? [] : [];
-		const haystack = `${label} ${item.hint ?? ''} ${item.keywords ?? ''} ${aliases.join(' ')}`.toLowerCase();
+		const haystack = `${label} ${item.hint ?? ''} ${item.keywords} ${(item.aliases ?? []).join(' ')}`.toLowerCase();
 		const terms = needle.split(/\s+/).filter(Boolean);
 		if (!terms.every((term) => haystack.includes(term) || fuzzyMatch(haystack, term))) return 0;
 		if (label === needle) return 1400;
@@ -168,15 +131,14 @@
 		selected = '';
 		await tick();
 		if (listRef) listRef.scrollTop = 0;
-		searchInput?.focus();
+		page.searchInput?.focus();
 	}
 
 	function choose(item: PaletteItem): void {
 		if (item.disabled) return;
-		onClose();
+		page.closePalette();
 		item.run();
 	}
-
 </script>
 
 	<section id="command-palette" class="palette-panel flex-1 min-w-0 min-h-0 flex overflow-hidden [margin-inline:-5px] pt-0.25 px-0 pb-0" role="search" aria-label="Command palette" aria-busy={loading}>
@@ -196,10 +158,10 @@
 				placeholder="Search notes or commands…"
 				autocomplete="off"
 				spellcheck="false"
-				oninput={(event) => onQueryChange(event.currentTarget.value)}
+				oninput={(event) => page.queueSearch(event.currentTarget.value)}
 				onkeydown={(event) => void handleInputKeydown(event)}
 			/>
-			<button type="button" class="palette-dismiss flex-none p-0 border-0 rounded-sm bg-transparent [color:inherit] cursor-pointer [&:hover_kbd]:border-line-hover [&:hover_kbd]:text-ink" aria-label="Close command palette" title="Close command palette (Esc)" onclick={onClose}><kbd>Esc</kbd></button>
+			<button type="button" class="palette-dismiss flex-none p-0 border-0 rounded-sm bg-transparent [color:inherit] cursor-pointer [&:hover_kbd]:border-line-hover [&:hover_kbd]:text-ink" aria-label="Close command palette" title="Close command palette (Esc)" onclick={page.closePalette}><kbd>Esc</kbd></button>
 		</label>
 		<div id="palette-result-count" class="visually-hidden" role="status" aria-live="polite">
 			{#if loading && query.trim()}
@@ -217,14 +179,14 @@
 			{#each groups as group (group.name)}
 				<div class="palette-group pt-2.5 px-1.75 pb-1.25 text-faint text-ui-10 [font-weight:650] [letter-spacing:0.1em] uppercase">{group.name}</div>
 				{#each group.items as item (item.id)}
-					{#if !isPaletteItem(item)}
-						<div class="palette-control grid gap-2.25 my-1 mx-0 pt-2.25 px-1.75 pb-2.5 border-0 rounded-md bg-subtle text-muted [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ink-soft [&_strong]:text-ui-12 [&_strong]:[font-weight:550] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.5 [&_small]:text-faint [&_small]:text-ui-11 [&_output]:text-faint [&_output]:text-ui-11 [&_output]:[font-variant-numeric:tabular-nums]" role="group" aria-label={item.label} id={`palette-${item.id}`}>
+					{#if item === contentWidth}
+						<div class="palette-control grid gap-2.25 my-1 mx-0 pt-2.25 px-1.75 pb-2.5 border-0 rounded-md bg-subtle text-muted [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ink-soft [&_strong]:text-ui-12 [&_strong]:[font-weight:550] [&_output]:text-faint [&_output]:text-ui-11 [&_output]:[font-variant-numeric:tabular-nums]" role="group" aria-label={item.label} id={`palette-${item.id}`}>
 							<div class="palette-control-header flex items-center gap-2 [&_>_svg]:flex-none [&_>_svg]:text-accent [&_>_span]:min-w-0 [&_>_span]:flex-1">
 								<item.icon size={16} />
-								<span><strong>{item.label}</strong>{#if item.hint}<small>{item.hint}</small>{/if}</span>
-								<output>{item.value}px</output>
+								<span><strong>{item.label}</strong></span>
+								<output>{page.contentWidth}px</output>
 							</div>
-							<input class="palette-control-input w-full [accent-color:var(--accent)]" type="range" min={item.min} max={item.max} step={item.step} value={item.value} aria-label={item.label} oninput={(event) => item.onChange(Number(event.currentTarget.value))} />
+							<input class="palette-control-input w-full [accent-color:var(--accent)]" type="range" min="480" max="1200" step="20" value={page.contentWidth} aria-label={item.label} oninput={(event) => page.setContentWidth(Number(event.currentTarget.value))} />
 						</div>
 					{:else}
 						<Command.Item
