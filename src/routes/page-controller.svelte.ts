@@ -1,6 +1,5 @@
 import { errorMessage } from "#lib/errors.ts";
 import { track } from "#lib/track.ts";
-import themeCatalog from "#lib/theme-catalog.json";
 import { createDraftController } from "./draft-controller.svelte.ts";
 import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
 import { createNoteCreationController } from "./note-creation-controller.svelte.ts";
@@ -53,8 +52,6 @@ import { defaultFontChoices, type FontRole } from "#lib/fonts.ts";
 
 import {
   defaultKeyboardShortcuts,
-  detectPrimaryModifier,
-  readKeyboardShortcuts,
   shortcutsEqual,
   shortcutMatchesEvent,
   type ShortcutAction,
@@ -75,14 +72,7 @@ import {
 } from "#lib/storage/index.ts";
 
 import type { AttachmentMetadata, FolderMetadata, Note, NoteMetadata } from "#lib/storage/types.ts";
-import {
-  applyColorTheme,
-  applyTheme,
-  nextThemePreference,
-  readColorTheme,
-  readThemePreference,
-  watchSystemTheme,
-} from "#lib/theme.ts";
+import { nextThemePreference } from "#lib/theme.ts";
 import { createFindReplace } from "./find-replace.svelte.ts";
 import { createPreviewRenderer } from "./preview-renderer.svelte.ts";
 import { createConfirmation } from "./confirmation.svelte.ts";
@@ -116,6 +106,11 @@ const githubResource = createLazyResource(() => import("#lib/github.ts"));
 const stylesResource = createLazyResource(() => import("#lib/lazy-styles.ts"));
 const loadGithubModule = () => githubResource.load();
 const loadLazyStylesModule = () => stylesResource.load();
+
+function storedNumber(key: string, fallback: number): number {
+  const value = Number(readLocalStorage(key));
+  return Number.isFinite(value) ? value : fallback;
+}
 
 type SidebarState = { collapsed: boolean; open: boolean };
 
@@ -685,7 +680,7 @@ export function createPageController() {
 
   onMount(() => {
     revealStartupShell();
-    preferencesController.primaryModifier = detectPrimaryModifier();
+    preferencesController.load();
     if (preferencesController.primaryModifier === "control" && markdown === initialMarkdown) {
       markdown = createInitialMarkdown(preferencesController.primaryModifier);
       updatePreviewImmediately(markdown);
@@ -695,58 +690,25 @@ export function createPageController() {
     isOnline = navigator.onLine;
     const storageSupport = detectBrowserStorageSupport();
     storageNotice = browserStorageWarnings(storageSupport).join(" ");
-    const narrowQuery = globalThis.matchMedia?.(NARROW_VIEWPORT);
-    singlePaneMode = narrowQuery?.matches === true;
-    applyPanePreferences();
-    const onViewportChange = (event: MediaQueryListEvent) => {
-      singlePaneMode = event.matches;
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const narrowQuery = matchMedia(NARROW_VIEWPORT);
+    const onViewportChange = () => {
+      singlePaneMode = narrowQuery.matches;
       applyPanePreferences();
     };
-    narrowQuery?.addEventListener("change", onViewportChange);
+    onViewportChange();
+    narrowQuery.addEventListener("change", onViewportChange, { signal });
     sidebarSide = readLocalStorage("onyx:sidebar-side") === "right" ? "right" : "left";
-    const storedSidebarWidth = Number(readLocalStorage("onyx:sidebar-width"));
-    if (Number.isFinite(storedSidebarWidth)) sidebarWidth = clampSidebarWidth(storedSidebarWidth);
-    const storedSplit = Number(readLocalStorage("onyx:split-ratio"));
-    if (Number.isFinite(storedSplit)) splitRatio = clampSplitRatio(storedSplit);
-    const storedContentWidth = Number(readLocalStorage("onyx:content-width"));
-    if (Number.isFinite(storedContentWidth)) contentWidth = clampContentWidth(storedContentWidth);
-    preferencesController.shortcuts = readKeyboardShortcuts();
-    preferencesController.theme = readThemePreference();
-    preferencesController.resolvedTheme =
-      document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-    if (document.documentElement.dataset.themePreference !== preferencesController.theme) {
-      preferencesController.resolvedTheme = applyTheme(preferencesController.theme);
-    }
-    preferencesController.colorTheme = readColorTheme();
-    if (document.documentElement.dataset.colorTheme !== preferencesController.colorTheme) {
-      applyColorTheme(preferencesController.colorTheme);
-    }
-    preferencesController.loadSidebarSort();
-    preferencesController.applyStoredFontChoices();
+    sidebarWidth = clampSidebarWidth(storedNumber("onyx:sidebar-width", sidebarWidth));
+    splitRatio = clampSplitRatio(storedNumber("onyx:split-ratio", splitRatio));
+    contentWidth = clampContentWidth(storedNumber("onyx:content-width", contentWidth));
     const stopPreferenceWarnings = subscribePreferenceWriteFailures(() => {
       appendStorageNotice(
         "Browser preferences could not be saved. Changes apply to this tab until it closes.",
       );
     });
-    const onPreferenceChange = (event: StorageEvent) => {
-      if (event.key === null || event.key === themeCatalog.storageKeys.mode) {
-        preferencesController.theme = readThemePreference();
-        preferencesController.resolvedTheme = applyTheme(preferencesController.theme);
-      }
-      if (event.key === null || event.key === themeCatalog.storageKeys.color) {
-        preferencesController.colorTheme = readColorTheme();
-        applyColorTheme(preferencesController.colorTheme);
-      }
-      if (event.key === null || event.key.startsWith("onyx:font-"))
-        preferencesController.applyStoredFontChoices();
-      if (event.key === null || event.key === "onyx:keyboard-shortcuts")
-        preferencesController.shortcuts = readKeyboardShortcuts();
-    };
-    window.addEventListener("storage", onPreferenceChange);
-    const stopThemeWatch = watchSystemTheme(() => {
-      if (preferencesController.theme === "system")
-        preferencesController.resolvedTheme = applyTheme(preferencesController.theme);
-    });
+    const stopPreferenceWatch = preferencesController.watch();
     void loadVaultRegistry()
       .then(async (registry) => {
         if (disposed) return;
@@ -766,7 +728,6 @@ export function createPageController() {
       if (markdown === draft.lastSavedMarkdown) return;
       event.preventDefault();
     };
-    const onKeydown = (event: KeyboardEvent) => handleShortcut(event);
     const onFocusIn = () => {
       editorTabLeaves = false;
     };
@@ -807,12 +768,12 @@ export function createPageController() {
           .catch(() => undefined);
       }
     };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    window.addEventListener("keydown", onKeydown);
-    window.addEventListener("focusin", onFocusIn);
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("beforeunload", onBeforeUnload, { signal });
+    window.addEventListener("keydown", handleShortcut, { signal });
+    window.addEventListener("focusin", onFocusIn, { signal });
+    window.addEventListener("online", onOnline, { signal });
+    window.addEventListener("offline", onOffline, { signal });
+    document.addEventListener("visibilitychange", onVisibilityChange, { signal });
     return () => {
       disposed = true;
       vaultGeneration += 1;
@@ -822,16 +783,9 @@ export function createPageController() {
       find.dispose();
       sidebarDragCleanup?.();
       if (startupFrame !== undefined) cancelAnimationFrame(startupFrame);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      window.removeEventListener("keydown", onKeydown);
-      window.removeEventListener("focusin", onFocusIn);
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      narrowQuery?.removeEventListener("change", onViewportChange);
-      stopThemeWatch();
+      listeners.abort();
+      stopPreferenceWatch();
       stopPreferenceWarnings();
-      window.removeEventListener("storage", onPreferenceChange);
       void draft.cancelPending();
       if (searchTimer) window.clearTimeout(searchTimer);
       if (previewFrame !== undefined) window.cancelAnimationFrame(previewFrame);

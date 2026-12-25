@@ -13,10 +13,13 @@ import {
   type FontChoices,
   type FontRole,
 } from "#lib/fonts.ts";
+import themeCatalog from "#lib/theme-catalog.json";
 import { loadFont } from "#lib/font-loader.ts";
 import {
   defaultKeyboardShortcuts,
   formatShortcut,
+  detectPrimaryModifier,
+  readKeyboardShortcuts,
   writeKeyboardShortcuts,
   type KeyboardShortcut,
   type KeyboardShortcuts,
@@ -26,6 +29,9 @@ import {
 import {
   applyColorTheme,
   applyTheme,
+  readColorTheme,
+  readThemePreference,
+  watchSystemTheme,
   type ColorTheme,
   type ResolvedTheme,
   type ThemePreference,
@@ -120,12 +126,44 @@ export function createPreferencesController() {
     colorTheme = nextTheme;
     applyColorTheme(nextTheme);
   }
+
+  /** Reads the stored preferences. The startup script has usually painted the theme already. */
+  function load(): void {
+    const { dataset } = document.documentElement;
+    primaryModifier = detectPrimaryModifier();
+    sidebarSort = readSidebarSort();
+    shortcuts = readKeyboardShortcuts();
+    theme = readThemePreference();
+    resolvedTheme = dataset.theme === "dark" ? "dark" : "light";
+    if (dataset.themePreference !== theme) resolvedTheme = applyTheme(theme);
+    colorTheme = readColorTheme();
+    if (dataset.colorTheme !== colorTheme) applyColorTheme(colorTheme);
+    applyStoredFontChoices();
+  }
+
+  /** Follows the system theme and changes made in other tabs. */
+  function watch(): () => void {
+    const onStorage = ({ key }: StorageEvent) => {
+      if (key === null || key === themeCatalog.storageKeys.mode) setTheme(readThemePreference());
+      if (key === null || key === themeCatalog.storageKeys.color) setColorTheme(readColorTheme());
+      if (key === null || key.startsWith("onyx:font-")) applyStoredFontChoices();
+      if (key === null || key === "onyx:keyboard-shortcuts") shortcuts = readKeyboardShortcuts();
+    };
+    window.addEventListener("storage", onStorage);
+    const stopThemeWatch = watchSystemTheme(() => {
+      if (theme === "system") setTheme(theme);
+    });
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      stopThemeWatch();
+    };
+  }
+
   return {
+    load,
+    watch,
     get sidebarSort() {
       return sidebarSort;
-    },
-    loadSidebarSort() {
-      sidebarSort = readSidebarSort();
     },
     setSidebarSort(this: void, value: SidebarSort) {
       sidebarSort = value;
@@ -139,24 +177,14 @@ export function createPreferencesController() {
     resetShortcuts,
     setTheme,
     setColorTheme,
-    applyStoredFontChoices,
     get theme() {
       return theme;
-    },
-    set theme(value) {
-      theme = value;
     },
     get resolvedTheme() {
       return resolvedTheme;
     },
-    set resolvedTheme(value) {
-      resolvedTheme = value;
-    },
     get colorTheme() {
       return colorTheme;
-    },
-    set colorTheme(value) {
-      colorTheme = value;
     },
     get fonts() {
       return fonts;
@@ -167,14 +195,8 @@ export function createPreferencesController() {
     get shortcuts() {
       return shortcuts;
     },
-    set shortcuts(value) {
-      shortcuts = value;
-    },
     get primaryModifier() {
       return primaryModifier;
-    },
-    set primaryModifier(value) {
-      primaryModifier = value;
     },
   };
 }
