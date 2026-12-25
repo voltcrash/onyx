@@ -143,11 +143,11 @@
 		| { kind: 'attachment'; key: string; path: string; label: string; depth: number; attachment: AttachmentMetadata }
 		| { kind: 'file'; key: string; path: string; label: string; depth: number; result: VaultSearchResult };
 	type ContextMenu =
-		| { kind: 'root'; x: number; y: number }
-		| { kind: 'sidebar'; x: number; y: number }
-		| { kind: 'folder'; path: string; x: number; y: number }
-		| { kind: 'attachment'; id: string; path: string; x: number; y: number }
-		| { kind: 'file'; id: string; path: string; pinned: boolean; x: number; y: number };
+		| { kind: 'root' }
+		| { kind: 'sidebar' }
+		| { kind: 'folder'; path: string }
+		| { kind: 'attachment'; id: string; path: string }
+		| { kind: 'file'; id: string; path: string; pinned: boolean };
 	type NamingState =
 		| { action: 'create-file'; parentPath: string }
 		| { action: 'create-folder'; parentPath: string }
@@ -158,7 +158,7 @@
 		| { kind: 'folder'; path: string };
 
 	let collapsedFolders = $state<Set<string>>(new Set());
-	let contextMenu = $state<ContextMenu>();
+	let contextMenu = $state<ContextMenu & { x: number; y: number }>();
 	const folderIconComponents: Record<FolderIcon, LucideIcon> = {
 		archive: Archive,
 		briefcase: BriefcaseBusiness,
@@ -219,15 +219,6 @@
 
 	function folderLabel(path: string): string {
 		return basename(path) || path;
-	}
-
-	function folderIconForPath(path: string): FolderIcon | undefined {
-		const icon = folders.find((folder) => folder.path === path)?.icon;
-		return isFolderIcon(icon) ? icon : undefined;
-	}
-
-	function folderPinnedForPath(path: string): boolean {
-		return folders.find((folder) => folder.path === path)?.pinned === true;
 	}
 
 	function folderIconComponent(icon: FolderIcon | 'paperclip' | undefined): LucideIcon {
@@ -323,62 +314,25 @@
 	);
 	const docStatusTone = $derived(saveState === 'error' || githubState === 'error' ? 'error' : saveState === 'loading' ? 'busy' : 'ok');
 
-	function menuPosition(event: MouseEvent): { x: number; y: number } {
-    return { x: event.clientX, y: event.clientY };
-  }
-
-	function showFolderContextMenu(path: string, x: number, y: number): void {
-		contextMenu = { kind: 'folder', path, x, y };
-	}
-
-	function showAttachmentContextMenu(attachment: AttachmentMetadata, x: number, y: number): void {
-		if (!attachment.type.startsWith('image/')) return;
-		contextMenu = {
-			kind: 'attachment',
-			id: attachment.id,
-			path: attachment.sourcePath ?? attachment.name,
-			x, y,
-		};
-	}
-
-	function showFileContextMenu(result: VaultSearchResult, x: number, y: number): void {
-		contextMenu = { kind: 'file', id: result.note.id, path: notePath(result), pinned: result.note.pinned === true, x, y };
-	}
-
-	function openRootContextMenu(event: MouseEvent): void {
+	function openContextMenu(event: MouseEvent, menu: ContextMenu): void {
 		event.preventDefault();
-		contextMenu = { kind: 'root', ...menuPosition(event) };
+		event.stopPropagation();
+		contextMenu = { ...menu, x: event.clientX, y: event.clientY };
 	}
 
 	function openSidebarContextMenu(event: MouseEvent): void {
 		if (event.defaultPrevented) return;
-		const target = event.target as Element | null;
-		if (target?.closest('button, a, input, textarea, select, [contenteditable], [role="menu"], [role="listbox"]')) return;
-		event.preventDefault();
-		contextMenu = { kind: 'sidebar', ...menuPosition(event) };
+		const target = event.target as Element;
+		if (target.closest('button, a, input, textarea, select, [contenteditable], [role="menu"], [role="listbox"]')) return;
+		openContextMenu(event, { kind: 'sidebar' });
 	}
 
-	function contextSetSidebarSide(side: 'left' | 'right'): void {
-		contextAction(() => onSidebarSideChange(side));
+	function openAttachmentContextMenu(event: MouseEvent, { id, name, sourcePath, type }: AttachmentMetadata): void {
+		if (type.startsWith('image/')) openContextMenu(event, { kind: 'attachment', id, path: sourcePath ?? name });
 	}
 
-	function openFolderContextMenu(event: MouseEvent, path: string): void {
-		event.preventDefault();
-		event.stopPropagation();
-		showFolderContextMenu(path, event.clientX, event.clientY);
-	}
-
-	function openAttachmentContextMenu(event: MouseEvent, attachment: AttachmentMetadata): void {
-		if (!attachment.type.startsWith('image/')) return;
-		event.preventDefault();
-		event.stopPropagation();
-		showAttachmentContextMenu(attachment, event.clientX, event.clientY);
-	}
-
-	function openFileContextMenu(event: MouseEvent, result: VaultSearchResult): void {
-		event.preventDefault();
-		event.stopPropagation();
-		showFileContextMenu(result, event.clientX, event.clientY);
+	function fileMenu(result: VaultSearchResult): ContextMenu {
+		return { kind: 'file', id: result.note.id, path: notePath(result), pinned: result.note.pinned === true };
 	}
 
 	const LONG_PRESS_MS = 500;
@@ -388,24 +342,17 @@
 	let suppressRowClickUntil = 0;
 
 	function clearLongPress(): void {
-		if (longPressTimer !== undefined) clearTimeout(longPressTimer);
-		longPressTimer = undefined;
+		clearTimeout(longPressTimer);
 		longPressStart = undefined;
 	}
 
-	function handleRowTouchStart(event: TouchEvent, onLongPress: (x: number, y: number) => void): void {
-		if (event.touches.length !== 1) {
-			clearLongPress();
-			return;
-		}
-		const touch = event.touches[0];
-		const x = touch.clientX;
-		const y = touch.clientY;
+	function handleRowTouchStart(event: TouchEvent, menu: ContextMenu): void {
 		clearLongPress();
+		if (event.touches.length !== 1) return;
+		const { clientX: x, clientY: y } = event.touches[0];
 		longPressStart = { x, y };
 		longPressTimer = setTimeout(() => {
-			longPressTimer = undefined;
-			longPressStart = undefined;
+			clearLongPress();
 			touchStart = undefined;
 			suppressRowClickUntil = Date.now() + 1000;
 			try {
@@ -413,39 +360,20 @@
 			} catch {
 				// Haptics are best-effort.
 			}
-			onLongPress(x, y);
+			contextMenu = { ...menu, x, y };
 		}, LONG_PRESS_MS);
 	}
 
 	function handleRowTouchMove(event: TouchEvent): void {
 		if (event.touches.length !== 1) { clearLongPress(); touchStart = undefined; return; }
 		const start = longPressStart;
-		if (!start || longPressTimer === undefined) return;
-		const touch = event.touches[0] ?? event.changedTouches[0];
-		if (!touch) return;
-		if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > LONG_PRESS_MOVE_PX) clearLongPress();
+		const touch = event.touches[0];
+		if (start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > LONG_PRESS_MOVE_PX) clearLongPress();
 	}
 
-	function handleRowTouchEnd(): void {
-		clearLongPress();
-	}
-
-	function shouldSuppressRowClick(): boolean {
-		if (Date.now() < suppressRowClickUntil) {
-			suppressRowClickUntil = 0;
-			return true;
-		}
-		return false;
-	}
-
-	function handleFileRowClick(id: string): void {
-		if (shouldSuppressRowClick()) return;
-		onSelectNote(id);
-	}
-
-	function handleFolderRowClick(path: string): void {
-		if (shouldSuppressRowClick()) return;
-		toggleFolder(path);
+	function handleRowClick(action: () => void): void {
+		if (Date.now() >= suppressRowClickUntil) action();
+		suppressRowClickUntil = 0;
 	}
 
 	function closeContextMenu(): void {
@@ -602,96 +530,6 @@
 	function contextAction(action: () => void): void {
 		closeContextMenu();
 		action();
-	}
-
-	function contextExportAs(format: NoteFormat): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'file') return;
-		contextAction(() => onExportFileAs(menu.id, format));
-	}
-
-	function contextCopyAs(format: CopyableNoteFormat): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'file') return;
-		contextAction(() => onCopyFileAs(menu.id, format));
-	}
-
-	function contextCreateFile(): void {
-		const menu = contextMenu;
-		if (!menu) return;
-		contextAction(() => void beginNaming({ action: 'create-file', parentPath: menu.kind === 'folder' ? menu.path : '' }));
-	}
-
-	function contextCreateFolder(): void {
-		const menu = contextMenu;
-		if (!menu) return;
-		contextAction(() => void beginNaming({ action: 'create-folder', parentPath: menu.kind === 'folder' ? menu.path : '' }));
-	}
-
-	function contextRenameFolder(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'folder') return;
-		contextAction(() => void beginNaming({ action: 'rename-folder', path: menu.path }));
-	}
-
-	function contextCopyPath(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'folder' && menu?.kind !== 'file' && menu?.kind !== 'attachment') return;
-		contextAction(() => onCopyFilePath(menu.path));
-	}
-
-	function contextDeleteFolder(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'folder') return;
-		contextAction(() => onDeleteFolder(menu.path));
-	}
-
-	function contextSetFolderIcon(icon?: FolderIcon): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'folder') return;
-		contextAction(() => onSetFolderIcon(menu.path, icon));
-	}
-
-	function contextToggleFolderPinned(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'folder') return;
-		contextAction(() => onSetFolderPinned(menu.path, !folderPinnedForPath(menu.path)));
-	}
-
-	function contextToggleNotePinned(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'file') return;
-		contextAction(() => onSetNotePinned(menu.id, !menu.pinned));
-	}
-
-	function contextOpenFile(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'file') return;
-		contextAction(() => onSelectNote(menu.id));
-	}
-
-	function contextRenameFile(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'file') return;
-		contextAction(() => void beginNaming({ action: 'rename-file', id: menu.id }));
-	}
-
-	function contextDeleteFile(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'file') return;
-		contextAction(() => onDeleteFile(menu.id));
-	}
-
-	function contextOpenAttachment(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'attachment') return;
-		contextAction(() => onOpenAttachmentInNewTab(menu.id));
-	}
-
-	function contextDeleteAttachment(): void {
-		const menu = contextMenu;
-		if (menu?.kind !== 'attachment') return;
-		contextAction(() => onDeleteAttachment(menu.id));
 	}
 
 	const SWIPE_WHEEL_THRESHOLD = 60;
@@ -857,44 +695,54 @@
     const menu = contextMenu;
     if (!menu) return [];
     const disabled = transferState === 'working';
-    const position: MenuEntry[] = [
-      { label: 'Sidebar on the left', icon: PanelLeft, checked: sidebarSide === 'left', radio: true, action: () => contextSetSidebarSide('left') },
-      { label: 'Sidebar on the right', icon: PanelRight, checked: sidebarSide === 'right', radio: true, action: () => contextSetSidebarSide('right') },
-    ];
-    const copyPath: MenuEntry = { label: 'Copy relative path', icon: Copy, action: contextCopyPath };
+    const position = ([['left', PanelLeft], ['right', PanelRight]] as const).map(([side, icon]): MenuEntry => ({
+      label: `Sidebar on the ${side}`, icon, checked: sidebarSide === side, radio: true, action: () => contextAction(() => onSidebarSideChange(side)),
+    }));
     if (menu.kind === 'sidebar') return position;
     if (menu.kind === 'root' || menu.kind === 'folder') {
+      const target = menu.kind === 'folder' ? menu.path : '';
       const entries: MenuEntry[] = [
-        { label: 'New file', icon: FilePlus2, disabled, action: contextCreateFile },
-        { label: 'New folder', icon: FolderPlus, disabled, action: contextCreateFolder }, {},
+        { label: 'New file', icon: FilePlus2, disabled, action: () => void beginNaming({ action: 'create-file', parentPath: target }) },
+        { label: 'New folder', icon: FolderPlus, disabled, action: () => void beginNaming({ action: 'create-folder', parentPath: target }) }, {},
       ];
       if (menu.kind === 'root') return [...entries, ...position];
-      const pinned = folderPinnedForPath(menu.path);
+      const folder = folders.find(({ path }) => path === target);
+      const pinned = folder?.pinned === true;
+      const setIcon = (icon?: FolderIcon) => contextAction(() => onSetFolderIcon(target, icon));
       entries.push(
-        { label: pinned ? 'Unpin folder' : 'Pin folder', icon: Pin, checked: pinned, disabled, action: contextToggleFolderPinned },
-        { label: 'Rename', icon: Pencil, disabled, action: contextRenameFolder },
+        { label: pinned ? 'Unpin folder' : 'Pin folder', icon: Pin, checked: pinned, disabled, action: () => contextAction(() => onSetFolderPinned(target, !pinned)) },
+        { label: 'Rename', icon: Pencil, disabled, action: () => void beginNaming({ action: 'rename-folder', path: target }) },
       );
-      if (!isAttachmentPath(menu.path)) entries.push({
+      if (!isAttachmentPath(target)) entries.push({
         label: 'Set icon', icon: Folder, disabled, iconGrid: true, children: [
-          { label: 'Default folder icon', icon: Folder, checked: !folderIconForPath(menu.path), radio: true, action: () => contextSetFolderIcon() },
-          ...folderIconOptions.map(option => ({ label: option.label, icon: folderIconComponents[option.id],
-            checked: folderIconForPath(menu.path) === option.id, radio: true, action: () => contextSetFolderIcon(option.id) })),
+          { label: 'Default folder icon', icon: Folder, checked: !isFolderIcon(folder?.icon), radio: true, action: () => setIcon() },
+          ...folderIconOptions.map(({ id, label }) => ({ label, icon: folderIconComponents[id], checked: folder?.icon === id, radio: true, action: () => setIcon(id) })),
         ],
       });
-      return [...entries, copyPath, { label: 'Delete', icon: Trash2, danger: true, disabled, action: contextDeleteFolder }];
+      return [...entries, copyPath(target), deleteEntry(disabled, () => onDeleteFolder(target))];
     }
+    const { id, path } = menu;
     if (menu.kind === 'attachment') return [
-      { label: 'Open in new tab', icon: ExternalLink, disabled, action: contextOpenAttachment }, copyPath, {},
-      { label: 'Delete', icon: Trash2, danger: true, disabled, action: contextDeleteAttachment },
+      { label: 'Open in new tab', icon: ExternalLink, disabled, action: () => contextAction(() => onOpenAttachmentInNewTab(id)) }, copyPath(path), {},
+      deleteEntry(disabled, () => onDeleteAttachment(id)),
     ];
+    const { pinned } = menu;
     return [
-      { label: 'Open', icon: FileText, disabled, action: contextOpenFile },
-      { label: menu.pinned ? 'Unpin file' : 'Pin file', icon: Pin, checked: menu.pinned, disabled, action: contextToggleNotePinned },
-      { label: 'Rename', icon: Pencil, disabled, action: contextRenameFile }, copyPath, {},
-      { label: 'Export as', icon: Download, disabled, children: noteFormats.map(format => ({ label: format.label, action: () => contextExportAs(format.id) })) },
-      { label: 'Copy as', icon: Copy, disabled, children: noteFormats.filter(format => format.copyable).map(format => ({ label: format.label, action: () => contextCopyAs(format.id) })) }, {},
-      { label: 'Delete', icon: Trash2, danger: true, disabled, action: contextDeleteFile },
+      { label: 'Open', icon: FileText, disabled, action: () => contextAction(() => onSelectNote(id)) },
+      { label: pinned ? 'Unpin file' : 'Pin file', icon: Pin, checked: pinned, disabled, action: () => contextAction(() => onSetNotePinned(id, !pinned)) },
+      { label: 'Rename', icon: Pencil, disabled, action: () => void beginNaming({ action: 'rename-file', id }) }, copyPath(path), {},
+      { label: 'Export as', icon: Download, disabled, children: noteFormats.map(format => ({ label: format.label, action: () => contextAction(() => onExportFileAs(id, format.id)) })) },
+      { label: 'Copy as', icon: Copy, disabled, children: noteFormats.filter(format => format.copyable).map(format => ({ label: format.label, action: () => contextAction(() => onCopyFileAs(id, format.id)) })) }, {},
+      deleteEntry(disabled, () => onDeleteFile(id)),
     ];
+  }
+
+  function copyPath(path: string): MenuEntry {
+    return { label: 'Copy relative path', icon: Copy, action: () => contextAction(() => onCopyFilePath(path)) };
+  }
+
+  function deleteEntry(disabled: boolean, action: () => void): MenuEntry {
+    return { label: 'Delete', icon: Trash2, danger: true, disabled, action: () => contextAction(action) };
   }
 
 	function handleWindowKeydown(event: KeyboardEvent): void {
@@ -985,7 +833,7 @@
           <option value="asc">Ascending</option><option value="desc">Descending</option>
         </select>
       </div>
-      <nav class="note-list [.sidebar_&]:flex-1 [.sidebar_&]:min-h-0 [.sidebar_&]:flex [.sidebar_&]:flex-col [.sidebar_&]:gap-0.5 [.sidebar_&]:[margin-inline:-5px] [.sidebar_&]:pt-0.5 [.sidebar_&]:px-0 [.sidebar_&]:pb-2 [.sidebar_&]:overflow-y-auto [.sidebar_&]:[scrollbar-width:thin] [.sidebar_&.drop-target]:[outline:1px_dashed_var(--focus-border)] [.sidebar_&.drop-target]:[outline-offset:-2px] [.sidebar_&.drop-target]:rounded-lg [.sidebar_&.drop-target]:bg-subtle" class:drop-target={dropTargetPath === ''} bind:this={noteList} oncontextmenu={openRootContextMenu} ondragover={keepRootDropTarget} ondragleave={(event) => clearRootDropTarget(event)} ondrop={dropOnRoot}>
+      <nav class="note-list [.sidebar_&]:flex-1 [.sidebar_&]:min-h-0 [.sidebar_&]:flex [.sidebar_&]:flex-col [.sidebar_&]:gap-0.5 [.sidebar_&]:[margin-inline:-5px] [.sidebar_&]:pt-0.5 [.sidebar_&]:px-0 [.sidebar_&]:pb-2 [.sidebar_&]:overflow-y-auto [.sidebar_&]:[scrollbar-width:thin] [.sidebar_&.drop-target]:[outline:1px_dashed_var(--focus-border)] [.sidebar_&.drop-target]:[outline-offset:-2px] [.sidebar_&.drop-target]:rounded-lg [.sidebar_&.drop-target]:bg-subtle" class:drop-target={dropTargetPath === ''} bind:this={noteList} oncontextmenu={(event) => openContextMenu(event, { kind: 'root' })} ondragover={keepRootDropTarget} ondragleave={(event) => clearRootDropTarget(event)} ondrop={dropOnRoot}>
 				{#if naming && (naming.action === 'create-file' || naming.action === 'create-folder')}
 					<div class="file-naming-row [&_input]:min-w-0 [&_input]:w-full [&_input]:h-6 [&_input]:py-0.5 [&_input]:px-1.5 [&_input]:border [&_input]:border-focus-border [&_input]:rounded-sm [&_input]:outline-none [&_input]:bg-surface [&_input]:text-ink [&_input]:text-ui-12 [&_input]:flex-1 flex items-center gap-2.25 min-h-8.5 py-1.25 px-2.5 [padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] text-accent-quiet" style={`--tree-depth: ${naming.parentPath ? 1 : 0}`}>
 						{#if naming.action === 'create-folder'}<Folder size={16} />{:else}<FileText size={16} />{/if}
@@ -1014,12 +862,12 @@
 								title={row.attachments ? 'Attachments — right-click or long-press to rename or delete' : 'Drag to move folder — right-click or long-press for options'}
 								draggable={row.attachments ? undefined : 'true'}
 								disabled={row.attachments ? undefined : transferState === 'working'}
-								onclick={() => handleFolderRowClick(row.path)}
-								oncontextmenu={(event) => openFolderContextMenu(event, row.path)}
-								ontouchstart={(event) => { const path = row.path; handleRowTouchStart(event, (x, y) => showFolderContextMenu(path, x, y)); }}
+								onclick={() => handleRowClick(() => toggleFolder(row.path))}
+								oncontextmenu={(event) => openContextMenu(event, { kind: 'folder', path: row.path })}
+								ontouchstart={(event) => handleRowTouchStart(event, { kind: 'folder', path: row.path })}
 								ontouchmove={handleRowTouchMove}
-								ontouchend={handleRowTouchEnd}
-								ontouchcancel={handleRowTouchEnd}
+								ontouchend={clearLongPress}
+								ontouchcancel={clearLongPress}
 								ondragstart={row.attachments ? undefined : (event) => startDrag(event, { kind: 'folder', path: row.path })}
 								ondragend={row.attachments ? undefined : endDrag}
 								ondragover={row.attachments ? undefined : (event) => keepDropTarget(event, row.path)}
@@ -1033,7 +881,7 @@
 								{#if row.attachment.type.startsWith('image/')}<Image size={16} />{:else}<Paperclip size={16} />{/if}<span><strong>{row.label}</strong></span>
 							</button>
 						{:else}
-							<button class="file file-tree-row relative w-full flex items-center gap-2.25 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&:hover]:bg-subtle [&.active]:bg-selected [&.active]:text-ink [&.active]:[font-weight:550] [&.active::before]:[content:''] [&.active::before]:absolute [&.active::before]:left-0 [&.active::before]:w-0.5 [&.active::before]:h-4.5 [&.active::before]:rounded-sm [&.active::before]:bg-accent [&_svg]:text-faint [&_span]:min-w-0 [&_span]:block [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-12 [&_strong]:[font-weight:560] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.75 [&_small]:text-faint [&_small]:text-ui-10 [&_small]:[font-weight:400] [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))]" class:active={row.result.note.id === activeNoteId} class:dragging={draggedEntry?.kind === 'file' && draggedEntry.id === row.result.note.id} data-file-path={row.path} data-file-pinned={row.result.note.pinned ? 'true' : undefined} style={`--tree-depth: ${row.depth}`} aria-current={row.result.note.id === activeNoteId ? 'true' : undefined} title="Drag to move file — right-click or long-press for options" draggable="true" disabled={transferState === 'working'} onkeydown={onMoveNoteFocus} onclick={() => handleFileRowClick(row.result.note.id)} oncontextmenu={(event) => openFileContextMenu(event, row.result)} ontouchstart={(event) => { const result = row.result; handleRowTouchStart(event, (x, y) => showFileContextMenu(result, x, y)); }} ontouchmove={handleRowTouchMove} ontouchend={handleRowTouchEnd} ontouchcancel={handleRowTouchEnd} ondragstart={(event) => startDrag(event, { kind: 'file', id: row.result.note.id, path: row.path })} ondragend={endDrag}>
+							<button class="file file-tree-row relative w-full flex items-center gap-2.25 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&:hover]:bg-subtle [&.active]:bg-selected [&.active]:text-ink [&.active]:[font-weight:550] [&.active::before]:[content:''] [&.active::before]:absolute [&.active::before]:left-0 [&.active::before]:w-0.5 [&.active::before]:h-4.5 [&.active::before]:rounded-sm [&.active::before]:bg-accent [&_svg]:text-faint [&_span]:min-w-0 [&_span]:block [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-12 [&_strong]:[font-weight:560] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.75 [&_small]:text-faint [&_small]:text-ui-10 [&_small]:[font-weight:400] [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))]" class:active={row.result.note.id === activeNoteId} class:dragging={draggedEntry?.kind === 'file' && draggedEntry.id === row.result.note.id} data-file-path={row.path} data-file-pinned={row.result.note.pinned ? 'true' : undefined} style={`--tree-depth: ${row.depth}`} aria-current={row.result.note.id === activeNoteId ? 'true' : undefined} title="Drag to move file — right-click or long-press for options" draggable="true" disabled={transferState === 'working'} onkeydown={onMoveNoteFocus} onclick={() => handleRowClick(() => onSelectNote(row.result.note.id))} oncontextmenu={(event) => openContextMenu(event, fileMenu(row.result))} ontouchstart={(event) => handleRowTouchStart(event, fileMenu(row.result))} ontouchmove={handleRowTouchMove} ontouchend={clearLongPress} ontouchcancel={clearLongPress} ondragstart={(event) => startDrag(event, { kind: 'file', id: row.result.note.id, path: row.path })} ondragend={endDrag}>
 								<FileText size={16} /><span>{#if naming?.action === 'rename-file' && naming.id === row.result.note.id}<input class="file-inline-input min-w-0 w-full h-6 py-0.5 px-1.5 border border-focus-border rounded-sm outline-none bg-surface text-ink text-ui-12" bind:this={namingInput} bind:value={draftName} aria-label="File name" spellcheck="false" disabled={namingBusy} aria-invalid={Boolean(namingError)} title={namingError || undefined} onblur={commitNaming} onkeydown={handleNamingKeydown} />{:else}<strong>{row.label}</strong>{/if}</span>{#if row.result.note.pinned}<Pin class="file-pin-indicator [.file_>_&]:flex-none [.file_>_&]:text-accent" size={13} aria-label="Pinned" />{/if}
 							</button>
 					{/if}
