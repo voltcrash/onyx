@@ -1,4 +1,4 @@
-import type { SourceLines } from "./markdown.js";
+import type { SourceLines } from "./markdown-lite.js";
 
 export interface ScrollAnchor {
   line: number;

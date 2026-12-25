@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   codeLanguageLabel,
-  highlightCodeLines,
   renderMarkdown,
   renderMarkdownBlocks,
   resolveLocalAttachmentUrl,
@@ -228,14 +227,6 @@ A footnote[^1] and math $a^2$.
     expect(codeLanguageLabel("ts")).toBe("TS");
     expect(codeLanguageLabel("javascript")).toBe("JS");
     expect(codeLanguageLabel("custom-lang")).toBe("Custom Lang");
-  });
-
-  it("keeps highlighted tokens available one line at a time for live preview", () => {
-    const lines = highlightCodeLines("/* first line\nsecond line */", "js");
-
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain('<span class="hljs-comment">/* first line</span>');
-    expect(lines[1]).toContain('<span class="hljs-comment">second line */</span>');
   });
 });
 

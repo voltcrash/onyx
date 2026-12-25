@@ -23,11 +23,14 @@ import {
   type MarkdownDialect,
 } from "./markdown-extensions.js";
 
-import { codeLanguageLabel, escapeHtml } from "./markdown-lite.js";
+import {
+  codeLanguageLabel,
+  type LocalUrlResolver,
+  type RenderedBlock,
+  type SourceLines,
+} from "./markdown-lite.js";
 import { remarkLiteralSyntax, type SourceNode } from "./markdown-source.js";
 import { headingsOf, type NoteHeading } from "./note-insights.js";
-
-export type { MarkdownDialect };
 
 export { codeLanguageLabel } from "./markdown-lite.js";
 export { resolveLocalAttachmentUrl, titleFromMarkdown } from "./markdown-utils.js";
@@ -41,11 +44,9 @@ export type MarkdownTreeNode = {
   value?: string;
 };
 
-type LocalUrlResolver = (destination: string) => string | undefined;
+type RemoteImagePolicy = "block" | "allow";
 
-export type RemoteImagePolicy = "block" | "allow";
-
-export interface MarkdownRenderOptions {
+interface MarkdownRenderOptions {
   remoteImages?: RemoteImagePolicy;
   /** "github" disables Onyx-only extensions; default "onyx" keeps them. */
   dialect?: MarkdownDialect;
@@ -57,27 +58,16 @@ const ID_PREFIX = "user-content-";
 // GitHub-compatible safe HTML stays narrow: sub/sup/ins and details/summary
 // plus named anchors via the shared id/name attributes. Style attributes and
 // event handlers remain stripped.
-const GITHUB_SAFE_TAGS = ["details", "ins", "sub", "summary", "sup"];
-
 const markdownSchema: Options = {
   ...defaultSchema,
-  tagNames: [
-    ...(defaultSchema.tagNames ?? []),
-    "mark",
-    ...GITHUB_SAFE_TAGS.filter((tag) => !(defaultSchema.tagNames ?? []).includes(tag)),
-  ],
+  tagNames: [...(defaultSchema.tagNames ?? []), "mark"],
   attributes: {
     ...defaultSchema.attributes,
     a: allowClasses("a", [/^wikilink/, "tag"], "dataWikilink", "dataTag"),
     blockquote: allowClasses("blockquote", [/^callout/, "onyx-callout"]),
     code: allowClasses("code", ["math-inline", "math-display"]),
     div: allowClasses("div", ["math", "math-display"]),
-    input: [
-      ...(defaultSchema.attributes?.input ?? []),
-      ["type", "checkbox"],
-      ["checked", true],
-      ["disabled", true],
-    ],
+    input: [...(defaultSchema.attributes?.input ?? []), ["checked", true]],
     li: allowClasses("li", ["task-list-item"]),
     p: allowClasses("p", ["callout-title"]),
     pre: allowClasses("pre", ["math", "math-display", "diagram", /^diagram-/]),
@@ -108,20 +98,6 @@ function allowClasses(
   ];
 }
 
-/** The Markdown lines a block was written on, counted from zero and ending before `end`. */
-export interface SourceLines {
-  start: number;
-  end: number;
-}
-
-export interface RenderedBlock {
-  html: string;
-  /** Whether the node is an element, rather than the whitespace between elements. */
-  element: boolean;
-  /** Absent for top-level elements that were generated rather than written, such as footnotes. */
-  lines?: SourceLines;
-}
-
 export function renderMarkdown(
   source: string,
   resolveLocalUrl?: LocalUrlResolver,
@@ -130,19 +106,6 @@ export function renderMarkdown(
   return renderMarkdownBlocks(source, resolveLocalUrl, options)
     .map((block) => block.html)
     .join("");
-}
-
-export function highlightCodeLines(source: string, language: string): string[] {
-  const normalizedLanguage = language.trim().split(/\s+/)[0] ?? "";
-  if (!normalizedLanguage) return source.split("\n").map(escapeHtml);
-
-  const marker = "`".repeat(Math.max(3, longestBacktickRun(source) + 1));
-  const rendered = renderMarkdown(`${marker}${normalizedLanguage}\n${source}\n${marker}`);
-  const inner = rendered.match(
-    /^<pre(?:\s[^>]*)?><code(?:\s[^>]*)?>([\s\S]*)<\/code><\/pre>$/,
-  )?.[1];
-  if (inner === undefined) return source.split("\n").map(escapeHtml);
-  return splitHighlightedLines(inner.endsWith("\n") ? inner.slice(0, -1) : inner);
 }
 
 /**
@@ -179,7 +142,7 @@ export function renderMarkdownPreview(
   }
 }
 
-export function sourceLines(node: MarkdownTreeNode): SourceLines | undefined {
+function sourceLines(node: MarkdownTreeNode): SourceLines | undefined {
   const position = node.position;
   return position ? { start: position.start.line - 1, end: position.end.line } : undefined;
 }
@@ -197,42 +160,33 @@ export function renderMarkdownTree(
 }
 
 // Building a pipeline registers every highlight grammar, so each one is built once and reused.
-const treeProcessors = new Map<MarkdownDialect, ReturnType<typeof markdownProcessor>>();
-const htmlProcessors = new Map<MarkdownDialect, ReturnType<typeof createHtmlProcessor>>();
-
-function treeProcessor(dialect: MarkdownDialect) {
-  let processor = treeProcessors.get(dialect);
-  if (!processor) {
-    processor = markdownProcessor(dialect).freeze();
-    treeProcessors.set(dialect, processor);
-  }
-  return processor;
+function perDialect<T>(create: (dialect: MarkdownDialect) => T): (dialect: MarkdownDialect) => T {
+  const created = new Map<MarkdownDialect, T>();
+  return (dialect) => {
+    let processor = created.get(dialect);
+    if (!processor) {
+      processor = create(dialect);
+      created.set(dialect, processor);
+    }
+    return processor;
+  };
 }
 
-function htmlProcessor(dialect: MarkdownDialect) {
-  let processor = htmlProcessors.get(dialect);
-  if (!processor) {
-    processor = createHtmlProcessor(dialect).freeze();
-    htmlProcessors.set(dialect, processor);
-  }
-  return processor;
-}
+const treeProcessor = perDialect((dialect) => markdownProcessor(dialect).freeze());
+const htmlProcessor = perDialect((dialect) =>
+  markdownProcessor(dialect)
+    // Generated markup runs after sanitizing, so authored HTML stays constrained by the schema.
+    .use(rehypeHighlight)
+    .use(addCodeLanguage)
+    .use(rehypeKatex, { output: "mathml" })
+    .use(prefixInternalLinks)
+    .use(resolveMarkdownUrls)
+    .use(renderMermaidDiagrams)
+    .use(rehypeStringify, { allowDangerousHtml: true })
+    .freeze(),
+);
 
-function createHtmlProcessor(dialect: MarkdownDialect) {
-  return (
-    markdownProcessor(dialect)
-      // Generated markup runs after sanitizing, so authored HTML stays constrained by the schema.
-      .use(rehypeHighlight)
-      .use(addCodeLanguage)
-      .use(rehypeKatex, { output: "mathml" })
-      .use(prefixInternalLinks)
-      .use(resolveMarkdownUrls)
-      .use(renderMermaidDiagrams)
-      .use(rehypeStringify, { allowDangerousHtml: true })
-  );
-}
-
-function markdownProcessor(dialect: MarkdownDialect = "onyx") {
+function markdownProcessor(dialect: MarkdownDialect) {
   return (
     unified()
       .use(remarkParse)
@@ -252,10 +206,7 @@ function markdownProcessor(dialect: MarkdownDialect = "onyx") {
       .use(remarkRehype, {
         allowDangerousHtml: true,
         clobberPrefix: "",
-        handlers: {
-          toml: noHandler,
-          yaml: noHandler,
-        },
+        handlers: { toml: () => undefined, yaml: () => undefined },
       })
       .use(rehypeRaw)
       .use(rehypeSlug)
@@ -268,10 +219,6 @@ let collectedOutline: NoteHeading[] = [];
 const collectOutline: Plugin<[]> = () => (tree) => {
   collectedOutline = headingsOf(tree as SourceNode);
 };
-
-function noHandler(): undefined {
-  return undefined;
-}
 
 const renderMermaidDiagrams: Plugin<[]> = () => (tree) => {
   let index = 0;
@@ -336,50 +283,6 @@ const addCodeLanguage: Plugin<[]> = () => (tree) => {
     if (label) node.properties = { ...node.properties, "data-code-language": label };
   });
 };
-
-function longestBacktickRun(value: string): number {
-  let longest = 0;
-  for (const match of value.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
-  return longest;
-}
-
-function splitHighlightedLines(value: string): string[] {
-  const lines: string[] = [];
-  const openTags: string[] = [];
-  const tags = /<\/?span(?:\s[^>]*)?>/gi;
-  let line = "";
-  let cursor = 0;
-
-  const appendText = (text: string): void => {
-    let start = 0;
-    let newline = text.indexOf("\n", start);
-    while (newline !== -1) {
-      line += text.slice(start, newline);
-      line += openTags
-        .map(() => "</span>")
-        .reverse()
-        .join("");
-      lines.push(line);
-      line = openTags.join("");
-      start = newline + 1;
-      newline = text.indexOf("\n", start);
-    }
-    line += text.slice(start);
-  };
-
-  for (const match of value.matchAll(tags)) {
-    const start = match.index ?? 0;
-    appendText(value.slice(cursor, start));
-    const tag = match[0];
-    line += tag;
-    if (tag.startsWith("</")) openTags.pop();
-    else openTags.push(tag);
-    cursor = start + tag.length;
-  }
-  appendText(value.slice(cursor));
-  lines.push(line);
-  return lines;
-}
 
 // Sanitizing rewrites every id to avoid DOM clobbering; hash links have to follow it.
 const prefixInternalLinks: Plugin<[]> = () => (tree) => {
