@@ -15,13 +15,10 @@ import { unified, type Plugin } from "unified";
 
 import {
   remarkCallouts,
-  remarkGeoJSON,
+  remarkFencedDiagrams,
   remarkGithubInlineMath,
   remarkInlineMarks,
-  remarkMermaid,
-  remarkSTL,
   remarkTags,
-  remarkTopoJSON,
   remarkWikiLinks,
   type MarkdownDialect,
 } from "./markdown-extensions.js";
@@ -245,10 +242,7 @@ function markdownProcessor(dialect: MarkdownDialect = "onyx") {
       .use(remarkLiteralSyntax)
       .use(collectOutline)
       .use(remarkGithubInlineMath)
-      .use(remarkMermaid)
-      .use(remarkGeoJSON)
-      .use(remarkTopoJSON)
-      .use(remarkSTL)
+      .use(remarkFencedDiagrams)
       .use(remarkCallouts, { dialect })
       .use(remarkWikiLinks, { dialect })
       .use(remarkTags, { dialect })
