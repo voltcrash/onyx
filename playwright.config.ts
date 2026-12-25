@@ -12,6 +12,8 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535)
 const skipBuild = env.ONYX_E2E_SKIP_BUILD === "1" || env.ONYX_E2E_SKIP_BUILD === "true";
 
 export default defineConfig({
+  // Lets CI shards split files, so each one gets the same number of tests.
+  fullyParallel: !!env.CI,
   forbidOnly: !!env.CI,
   reporter: env.CI ? [["dot"], ["github"], ["html", { open: "never" }]] : undefined,
   webServer: {

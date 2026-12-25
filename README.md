@@ -251,15 +251,14 @@ them.
 ## Continuous integration
 
 [GitHub Actions](https://github.com/voltcrash/onyx/actions/workflows/ci.yml) runs on pull requests
-and pushes to `main`, and can also be started manually. Validation runs across four Ubuntu job
-definitions (six job instances once the three Chromium shards expand):
+and pushes to `main`, and can also be started manually. Validation runs in ten Ubuntu jobs at once:
 
-| Job                               | Validation                                                                                     |
-| --------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Lint, types and unit tests        | `vp check`, `vp run check`, and `vp test`                                                      |
-| Production build and deploy check | `vp run build` and `vp run deploy:check`                                                       |
-| Browser tests (Chromium 1/3–3/3)  | Builds the app and runs `playwright test --project=chromium --shard=<n>/3` across three shards |
-| Browser tests (Firefox & WebKit)  | Builds the app and runs the offline ZIP smoke test on Firefox and WebKit                       |
+| Job                               | Validation                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| Lint, types and unit tests        | `vp check`, `vp run check`, and `vp test`                                                    |
+| Production build and deploy check | `vp run build` and `vp run deploy:check`                                                     |
+| Browser tests (Chromium 1–6 of 6) | Builds the app and runs `playwright test --project=chromium --shard=<n>/6` across six shards |
+| Browser tests (Firefox, WebKit)   | Builds the app and runs the offline ZIP smoke test on that browser                           |
 
 All jobs use `setup-vp` to select Node.js from `package.json`, Vite+ from the workspace catalog,
 and pnpm from `packageManager`. Dependencies are installed through `vp` with a frozen lockfile;
@@ -273,12 +272,12 @@ The workflow has read-only repository permissions and does not persist checkout 
 Actions are pinned to release commits, with grouped weekly Dependabot updates for GitHub Actions
 and npm dependencies.
 
-Each browser shard keeps Playwright's single worker to avoid starving the preview server. Focused tests
-(`test.only`) fail CI. Failures produce GitHub annotations, an HTML report, screenshots, and traces;
-reports and `test-results/` are uploaded for seven days. Download the
-`playwright-failures-chromium-<n>` or `playwright-failures-cross-browser` artifact from the failed
-run to inspect them. Validation jobs need no real GitHub App credentials or deployment. Auth handler
-tests use fixed placeholders, and GitHub API calls in the browser tests are intercepted locally.
+Each browser shard keeps Playwright's single worker to avoid starving the preview server. Focused
+tests (`test.only`) fail CI. Failures produce GitHub annotations, an HTML report, screenshots, and
+traces; reports and `test-results/` are uploaded for seven days. Download the
+`playwright-failures-<job>` artifact from the failed run to inspect them. Validation jobs need no
+real GitHub App credentials or deployment. Auth handler tests use fixed placeholders, and GitHub API
+calls in the browser tests are intercepted locally.
 Playwright serves the production build through Wrangler and the local Workers runtime.
 
 After CI passes on a push to the current `main` commit, a deployment job publishes the Worker and
