@@ -1,76 +1,15 @@
 <script lang="ts">
-  import type { NoteHeading, NoteMention } from "#lib/note-insights.ts";
+  import type { PageController } from '../../routes/page-controller.svelte.ts';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CloudOff, HardDrive, PanelLeft, PencilLine, X } from '@lucide/svelte';
-	import type { FindMatch } from '#lib/find-replace.ts';
 	import { MarkdownEditor } from '#lib/markdown-editor.ts';
 	import { enhanceMermaidPreview } from '#lib/mermaid-preview.ts';
-	import { formatShortcut, type KeyboardShortcuts, type PrimaryModifier } from '#lib/keyboard-shortcuts.ts';
-	import type { ColorTheme, ResolvedTheme } from '#lib/theme.ts';
-	import type { SourceLines } from '#lib/markdown-lite.ts';
+	import { formatShortcut } from '#lib/keyboard-shortcuts.ts';
 	import { elementAnchors, scrollAnchors, syncedScrollTop, type ScrollAnchor } from '#lib/scroll-sync.ts';
-	import type { PaneEdge, PaneLayout, PaneOrder, SaveState, TransferState } from './app-types';
+	import type { PaneEdge } from './app-types';
 
-	interface Props {
-    outline: NoteHeading[];
-    unlinkedMentions: Array<NoteMention & { noteId: string; title: string }>;
-    onOutline: (heading: NoteHeading, index: number) => void;
-    onLinkMention: (mention: NoteMention & { noteId: string; title: string }) => void;
-		storageNotice: string;
-		storageError: string;
-		sourcePaneVisible: boolean;
-		renderedPaneVisible: boolean;
-		paneLayout: PaneLayout;
-		paneOrder: PaneOrder;
-		renderedBlockLines: (SourceLines | undefined)[];
-		renderedBlocks: string[];
-		scrollSync: boolean;
-		markdown: string;
-		markdownLineCount: number;
-		findOpen: boolean;
-		findQuery: string;
-		findMatches: FindMatch[];
-		activeFindMatch: number;
-		saveConflict: boolean;
-		onSaveConflictCopy: () => void;
-		editorBlocked: boolean;
-		saveState: SaveState;
-		transferState: TransferState;
-		hasContent: boolean;
-		shortcuts: KeyboardShortcuts;
-		primaryModifier: PrimaryModifier;
-		editor?: MarkdownEditor;
-		onRetryStorage: () => void;
-		onDismissStorageNotice: () => void;
-		onToggleSidebar: () => void;
-		onSidebarDragStart: (event: PointerEvent) => void;
-		splitRatio: number;
-		contentWidth: number;
-		onToggleSourcePane: () => void;
-		resolvedTheme: ResolvedTheme;
-		colorTheme: ColorTheme;
-		onToggleRenderedPane: () => void;
-		onResize: (ratio: number) => void;
-		onResizeEnd: () => void;
-		onPlacePane: (pane: 'source' | 'rendered', edge: PaneEdge) => void;
-		onReload: () => void;
-		onMarkdownChange: (value: string) => void;
-		onEditorPaste: (event: ClipboardEvent) => void;
-		onEditorDragOver: (event: DragEvent) => void;
-		onEditorDrop: (event: DragEvent) => void;
-		onNoteLink?: (href: string) => void;
-		onWikiLink?: (target: string) => void;
-		backlinks?: Array<{ id: string; title: string }>;
-		onOpenBacklink?: (id: string) => void;
-		onTag?: (tag: string) => void;
-	}
 
-	let { outline, unlinkedMentions, onOutline, onLinkMention,
-		storageNotice, storageError, sourcePaneVisible, renderedPaneVisible, paneLayout, paneOrder, renderedBlockLines, renderedBlocks, scrollSync, markdown, markdownLineCount, findOpen, findQuery, findMatches, activeFindMatch,
-		saveConflict, onSaveConflictCopy, editorBlocked, saveState, transferState, hasContent, shortcuts, primaryModifier,
-		editor = $bindable(), onRetryStorage, onDismissStorageNotice, onToggleSidebar, onSidebarDragStart,
-		splitRatio, contentWidth, onToggleSourcePane, resolvedTheme, colorTheme, onToggleRenderedPane, onResize, onResizeEnd, onPlacePane, onReload, onMarkdownChange, onEditorPaste, onEditorDragOver, onEditorDrop, onNoteLink, onWikiLink, onTag, backlinks = [], onOpenBacklink
-	}: Props = $props();
+	let { page }: { page: PageController } = $props();
 
 	type RenderedLink = { open: () => void };
 
@@ -82,16 +21,16 @@
 		if (!anchor || !renderedPaneElement?.contains(anchor)) return;
 		if (anchor.getAttribute('target')?.toLowerCase() === '_blank') return;
 		const { tag, wikilink } = anchor.dataset;
-		if (tag && onTag) return { open: () => onTag(tag) };
-		if (wikilink && onWikiLink && !anchor.classList.contains('wikilink-embed')) {
-			return { open: () => onWikiLink(wikilink) };
+		if (tag && page.openTag) return { open: () => page.openTag(tag) };
+		if (wikilink && page.openWikiLink && !anchor.classList.contains('wikilink-embed')) {
+			return { open: () => page.openWikiLink(wikilink) };
 		}
 		const href = anchor.getAttribute('href');
-		if (!onNoteLink || !href || href.startsWith('#')) return;
+		if (!page.openNoteLink || !href || href.startsWith('#')) return;
 		if (/^[a-z][a-z\d+.-]*:/i.test(href)) return;
 		if (href.startsWith('/') || href.startsWith('\\')) return;
 		if (!/\.(?:md|markdown)(?:[?#]|$)/i.test(href)) return;
-		return { open: () => onNoteLink(href) };
+		return { open: () => page.openNoteLink(href) };
 	}
 
 	function handleRenderedMouseDown(event: MouseEvent): void {
@@ -112,23 +51,23 @@
 	let disposed = false;
 	let moveSequence = 0;
 	const paneAnimations = new Set<Animation>();
-	let bothPanesVisible = $derived(sourcePaneVisible && renderedPaneVisible);
-	let stacked = $derived(paneLayout === 'rows');
-	let swapped = $derived(paneOrder === 'rendered-first');
+	let bothPanesVisible = $derived(page.sourcePaneVisible && page.renderedPaneVisible);
+	let stacked = $derived(page.paneLayout === 'rows');
+	let swapped = $derived(page.paneOrder === 'rendered-first');
 	// The divider handles follow the visual arrangement rather than a fixed pane.
 	let firstPane = $derived(swapped ? 'rendered' : 'source');
 	let secondPane = $derived(swapped ? 'source' : 'rendered');
-	let firstPaneVisible = $derived(swapped ? renderedPaneVisible : sourcePaneVisible);
-	let secondPaneVisible = $derived(swapped ? sourcePaneVisible : renderedPaneVisible);
-	let toggleFirstPane = $derived(swapped ? onToggleRenderedPane : onToggleSourcePane);
-	let toggleSecondPane = $derived(swapped ? onToggleSourcePane : onToggleRenderedPane);
+	let firstPaneVisible = $derived(swapped ? page.renderedPaneVisible : page.sourcePaneVisible);
+	let secondPaneVisible = $derived(swapped ? page.sourcePaneVisible : page.renderedPaneVisible);
+	let toggleFirstPane = $derived(swapped ? page.toggleRenderedPane : page.toggleSourcePane);
+	let toggleSecondPane = $derived(swapped ? page.toggleSourcePane : page.toggleRenderedPane);
 	let towardsStart = $derived(stacked ? ChevronUp : ChevronLeft);
 	let towardsEnd = $derived(stacked ? ChevronDown : ChevronRight);
-	let sourceFindActive = $derived(findOpen && Boolean(findQuery));
+	let sourceFindActive = $derived(page.find.isOpen && Boolean(page.find.query));
 	// Keyed by their markup, so adding or removing a block moves the others instead of re-rendering them.
 	let keyedRenderedBlocks = $derived.by(() => {
 		const seen = new Map<string, number>();
-		return renderedBlocks.map((html) => {
+		return page.renderedBlocks.map((html) => {
 			const repeat = seen.get(html) ?? 0;
 			seen.set(html, repeat + 1);
 			return { key: repeat ? `${repeat}:${html}` : html, html };
@@ -140,24 +79,24 @@
 
 	function mountEditor(node: HTMLElement): () => void {
 		const instance = new MarkdownEditor(node, {
-			doc: untrack(() => markdown),
+			doc: untrack(() => page.markdown),
 			label: 'Markdown editor',
 			describedBy: 'editor-keyboard-hint',
 			placeholder: EDITOR_PLACEHOLDER,
 			onChange: (value) => {
 				scrollDriver = 'source';
-				onMarkdownChange(value);
+				page.updateMarkdown(value);
 			},
 			onSelectionChange: () => handlePaneInteraction('source'),
 			onLayout: () => queueScrollSync(scrollDriver),
-			onPaste: (event) => onEditorPaste(event),
-			onDragOver: (event) => onEditorDragOver(event),
-			onDrop: (event) => onEditorDrop(event),
+			onPaste: (event) => page.handleEditorPaste(event),
+			onDragOver: (event) => page.handleEditorDragOver(event),
+			onDrop: (event) => page.handleEditorDrop(event),
 		});
-		editor = instance;
+		page.editor = instance;
 		return () => {
 			instance.destroy();
-			if (editor === instance) editor = undefined;
+			if (page.editor === instance) page.editor = undefined;
 		};
 	}
 
@@ -172,16 +111,16 @@
 	}
 
 	$effect(() => {
-		const value = markdown;
-		if (editor && editor.value !== value) editor.value = value;
+		const value = page.markdown;
+		if (page.editor && page.editor.value !== value) page.editor.value = value;
 	});
 
 	$effect(() => {
-		if (editor) editor.disabled = editorBlocked || transferState === 'working';
+		if (page.editor) page.editor.disabled = page.editorBlocked || page.transfer.transferState === 'working';
 	});
 
 	$effect(() => {
-		editor?.highlightMatches(sourceFindActive ? findMatches : [], activeFindMatch);
+		page.editor?.highlightMatches(sourceFindActive ? page.find.matches : [], page.find.activeMatch);
 	});
 
 	function resizeTo(event: PointerEvent): void {
@@ -190,7 +129,7 @@
 		const span = stacked ? bounds.height : bounds.width;
 		if (!span) return;
 		const offset = stacked ? event.clientY - bounds.top : event.clientX - bounds.left;
-		onResize(Math.abs(offset - span / 2) <= CENTER_SNAP_DISTANCE ? 50 : (offset / span) * 100);
+		page.setSplitRatio(Math.abs(offset - span / 2) <= CENTER_SNAP_DISTANCE ? 50 : (offset / span) * 100);
 	}
 
 	function startResize(event: PointerEvent): void {
@@ -210,23 +149,23 @@
 		resizePointerId = undefined;
 		if (resizeHandle?.hasPointerCapture(event.pointerId)) resizeHandle.releasePointerCapture(event.pointerId);
 		resizeHandle = undefined;
-		onResizeEnd();
+		page.saveSplitRatio();
 	}
 
 	function nudgeResize(event: KeyboardEvent): void {
 		if (!bothPanesVisible) return;
-		if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') onResize(splitRatio - 2);
-		else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') onResize(splitRatio + 2);
-		else if (event.key === 'Home' || event.key === 'End') onResize(event.key === 'Home' ? 20 : 80);
+		if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') page.setSplitRatio(page.splitRatio - 2);
+		else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') page.setSplitRatio(page.splitRatio + 2);
+		else if (event.key === 'Home' || event.key === 'End') page.setSplitRatio(event.key === 'Home' ? 20 : 80);
 		else return;
 		event.preventDefault();
-		onResizeEnd();
+		page.saveSplitRatio();
 	}
 
 	function resetSplit(): void {
 		if (!bothPanesVisible) return;
-		onResize(50);
-		onResizeEnd();
+		page.setSplitRatio(50);
+		page.saveSplitRatio();
 	}
 
 	type Pane = 'source' | 'rendered';
@@ -247,7 +186,7 @@
 	// The moved pane keeps its share of the space, so the preview matches where it settles.
 	let dropSlot = $derived.by(() => {
 		if (!drag?.moving) return undefined;
-		const size = paneEdge(drag.pane) === 'left' || paneEdge(drag.pane) === 'top' ? splitRatio : 100 - splitRatio;
+		const size = paneEdge(drag.pane) === 'left' || paneEdge(drag.pane) === 'top' ? page.splitRatio : 100 - page.splitRatio;
 		const horizontal = drag.edge === 'left' || drag.edge === 'right';
 		return `--slot-left: ${drag.edge === 'right' ? 100 - size : 0}%; --slot-top: ${drag.edge === 'bottom' ? 100 - size : 0}%; --slot-width: ${horizontal ? size : 100}%; --slot-height: ${horizontal ? 100 : size}%`;
 	});
@@ -308,7 +247,7 @@
 		const panes = [sourcePaneElement, renderedPaneElement].filter((element): element is HTMLElement => Boolean(element));
 		const before = panes.map((element) => element.getBoundingClientRect());
 		const moved = pane === 'source' ? sourcePaneElement : renderedPaneElement;
-		if (edge !== paneEdge(pane)) onPlacePane(pane, edge);
+		if (edge !== paneEdge(pane)) page.placePane(pane, edge);
 		drag = undefined;
 		await tick();
 		if (disposed || sequence !== moveSequence || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -338,24 +277,24 @@
 
 	function scrollerOf(pane: Pane): HTMLElement | undefined {
 		if (pane === 'rendered') return renderedPaneElement;
-		return editor?.scrollDOM;
+		return page.editor?.scrollDOM;
 	}
 
 	function proseAnchors(scroller: HTMLElement): ScrollAnchor[] {
 		const article = scroller.querySelector('article.prose');
-		return article ? elementAnchors(scroller, [...article.children].map((element, index) => [element, renderedBlockLines[index]])) : [];
+		return article ? elementAnchors(scroller, [...article.children].map((element, index) => [element, page.renderedBlockLines[index]])) : [];
 	}
 
 	function paneAnchors(pane: Pane, scroller: HTMLElement): ScrollAnchor[] {
 		let points: ScrollAnchor[];
 		if (pane === 'rendered') {
 			points = proseAnchors(scroller);
-		} else if (editor && scroller === editor.scrollDOM) {
-			points = editor.lineAnchors();
+		} else if (page.editor && scroller === page.editor.scrollDOM) {
+			points = page.editor.lineAnchors();
 		} else {
 			points = proseAnchors(scroller);
 		}
-		return scrollAnchors(points, markdownLineCount, scroller.scrollHeight);
+		return scrollAnchors(points, page.markdownLineCount, scroller.scrollHeight);
 	}
 
 	// The following pane eases toward where it should be rather than jumping there every frame.
@@ -375,7 +314,7 @@
 
 	function stepGlide(): void {
 		glideFrame = 0;
-		if (disposed || !bothPanesVisible || !scrollSync || !glide) { stopGlide(); return; }
+		if (disposed || !bothPanesVisible || !page.scrollSync || !glide) { stopGlide(); return; }
 		const { target, top } = glide;
 		const distance = top - target.scrollTop;
 		if (Math.abs(distance) < 1) {
@@ -398,7 +337,7 @@
 		const to: Pane = from === 'source' ? 'rendered' : 'source';
 		const source = scrollerOf(from);
 		const target = scrollerOf(to);
-		if (!scrollSync || !bothPanesVisible || !source || !target) return;
+		if (!page.scrollSync || !bothPanesVisible || !source || !target) return;
 		const top = syncedScrollTop(
 			{ anchors: paneAnchors(from, source), scrollTop: source.scrollTop, scrollHeight: source.scrollHeight, clientHeight: source.clientHeight },
 			{ anchors: paneAnchors(to, target), scrollHeight: target.scrollHeight, clientHeight: target.clientHeight }
@@ -440,12 +379,12 @@
 	}
 
 	$effect(() => {
-		if (!scrollSync || !bothPanesVisible) stopGlide();
+		if (!page.scrollSync || !bothPanesVisible) stopGlide();
 		else tick().then(() => queueScrollSync(scrollDriver));
 	});
 
 	$effect(() => {
-		void [renderedBlocks, bothPanesVisible, stacked, contentWidth];
+		void [page.renderedBlocks, bothPanesVisible, stacked, page.contentWidth];
 		tick().then(() => queueScrollSync(scrollDriver));
 	});
 
@@ -466,7 +405,7 @@
 		resizePointerId = undefined;
 		if (pointerId !== undefined) {
 			if (resizeHandle?.hasPointerCapture(pointerId)) resizeHandle.releasePointerCapture(pointerId);
-			onResizeEnd();
+			page.saveSplitRatio();
 		}
 		resizeHandle = undefined;
 		drag = undefined;
@@ -502,29 +441,29 @@
 <svelte:window onkeydown={cancelPaneDrag} onblur={cancelInteractions} />
 
 <main class="workspace relative [grid-row:1] [grid-column:2] min-w-0 min-h-0 flex flex-col bg-paper [.sidebar-right_&]:[grid-column:1] [@media((max-width:_900px))]:[grid-column:1]!">
-	<button class="collapsed-sidebar-toggle border-0 bg-transparent cursor-pointer [touch-action:none] [-webkit-touch-callout:none] select-none [@media((max-width:_900px))]:[.workspace_>_&]:grid! [@media((max-width:_900px)_and_(pointer:_coarse))]:[.workspace_>_&]:fixed!" onpointerdown={onSidebarDragStart} aria-label="Show notes sidebar" title={`Show sidebar (${formatShortcut(shortcuts.toggleSidebar, primaryModifier)})`} onclick={onToggleSidebar}><PanelLeft size={19} /></button>
-	{#if storageNotice}
-		<div class="storage-notice flex items-center gap-2.25 py-2.5 px-4.5 [border-bottom:1px_solid_var(--line-soft)] bg-surface text-muted text-ui-12 [&_svg]:flex-none [&_span]:flex-1 [@media((max-width:_900px))]:[.workspace_>_&]:pl-13.5! [@media((max-width:_900px))]:[.sidebar-right_.workspace_>_&]:pr-13.5! [@media((max-width:_900px))]:[.sidebar-right_.workspace_>_&]:pl-4.5!" role="status"><HardDrive size={16} /><span>{storageNotice}</span><button class="storage-dismiss relative grid flex-none place-items-center size-8 -my-1.25 -mr-2 p-0 border-0 rounded-md after:absolute after:-inset-1.5 bg-transparent [color:inherit] cursor-pointer [&:hover]:bg-subtle-strong [&:hover]:text-ink" aria-label="Dismiss storage warning" title="Dismiss" onclick={onDismissStorageNotice}><X size={14} /></button></div>
+	<button class="collapsed-sidebar-toggle border-0 bg-transparent cursor-pointer [touch-action:none] [-webkit-touch-callout:none] select-none [@media((max-width:_900px))]:[.workspace_>_&]:grid! [@media((max-width:_900px)_and_(pointer:_coarse))]:[.workspace_>_&]:fixed!" onpointerdown={page.startSidebarDrag} aria-label="Show notes sidebar" title={`Show sidebar (${formatShortcut(page.preferences.shortcuts.toggleSidebar, page.preferences.primaryModifier)})`} onclick={page.toggleSidebar}><PanelLeft size={19} /></button>
+	{#if page.storageNotice}
+		<div class="storage-notice flex items-center gap-2.25 py-2.5 px-4.5 [border-bottom:1px_solid_var(--line-soft)] bg-surface text-muted text-ui-12 [&_svg]:flex-none [&_span]:flex-1 [@media((max-width:_900px))]:[.workspace_>_&]:pl-13.5! [@media((max-width:_900px))]:[.sidebar-right_.workspace_>_&]:pr-13.5! [@media((max-width:_900px))]:[.sidebar-right_.workspace_>_&]:pl-4.5!" role="status"><HardDrive size={16} /><span>{page.storageNotice}</span><button class="storage-dismiss relative grid flex-none place-items-center size-8 -my-1.25 -mr-2 p-0 border-0 rounded-md after:absolute after:-inset-1.5 bg-transparent [color:inherit] cursor-pointer [&:hover]:bg-subtle-strong [&:hover]:text-ink" aria-label="Dismiss storage warning" title="Dismiss" onclick={page.dismissStorageNotice}><X size={14} /></button></div>
 	{/if}
-	{#if storageError}
+	{#if page.storageError}
 		<div class="storage-error flex items-center gap-2.25 py-2.5 px-4.5 [border-bottom:1px_solid_var(--danger-border)] bg-danger-bg text-danger-strong text-ui-12 [&_svg]:flex-none [&_span]:flex-1 [&_button]:border-0 [&_button]:bg-transparent [&_button]:text-danger-deep [&_button]:[font-weight:650] [&_button]:cursor-pointer [&_button]:[text-decoration:underline] [&_button]:whitespace-nowrap [@media((max-width:_900px))]:[.workspace_>_&]:pl-13.5! [@media((max-width:_900px))]:[.sidebar-right_.workspace_>_&]:pr-13.5! [@media((max-width:_900px))]:[.sidebar-right_.workspace_>_&]:pl-4.5!" role="alert">
 			<CloudOff size={16} />
-			<span>{storageError} Your current text stays open, but it may be lost when this tab closes. Copy it somewhere safe if the retry keeps failing.</span>
-			{#if saveConflict}<button onclick={onSaveConflictCopy}>Save a copy</button>{/if}
-            <button onclick={onRetryStorage}>Try again</button>
-			<button onclick={onReload}>Reload</button>
+			<span>{page.storageError} Your current text stays open, but it may be lost when this tab closes. Copy it somewhere safe if the retry keeps failing.</span>
+			{#if page.saveConflict}<button onclick={page.saveConflictCopy}>Save a copy</button>{/if}
+            <button onclick={() => void (page.vault ? page.saveDraft() : page.openVault())}>Try again</button>
+			<button onclick={() => location.reload()}>Reload</button>
 		</div>
 	{/if}
 
-	<section bind:this={shell} class="editor-shell" class:source-hidden={!sourcePaneVisible} class:rendered-hidden={!renderedPaneVisible} class:panes-stacked={stacked} class:panes-swapped={swapped} class:first-hidden={!firstPaneVisible} class:second-hidden={!secondPaneVisible} class:resizing class:pane-moving={drag?.moving} class:hide-leading-scrollbar={scrollSync && bothPanesVisible && !stacked} style={`--split: ${splitRatio}%; --content-width: ${contentWidth}px`}>
-		<div bind:this={sourcePaneElement} class="source-pane" class:dragged={drag?.moving && drag.pane === 'source'} data-source-theme={resolvedTheme} data-color-theme={colorTheme} style={drag?.moving && drag.pane === 'source' ? `translate: ${drag.dx}px ${drag.dy}px; transform-origin: ${drag.originX}px ${drag.originY}px; --lift-scale: ${drag.scale}` : undefined}>
+	<section bind:this={shell} class="editor-shell" class:source-hidden={!page.sourcePaneVisible} class:rendered-hidden={!page.renderedPaneVisible} class:panes-stacked={stacked} class:panes-swapped={swapped} class:first-hidden={!firstPaneVisible} class:second-hidden={!secondPaneVisible} class:resizing class:pane-moving={drag?.moving} class:hide-leading-scrollbar={page.scrollSync && bothPanesVisible && !stacked} style={`--split: ${page.splitRatio}%; --content-width: ${page.contentWidth}px`}>
+		<div bind:this={sourcePaneElement} class="source-pane" class:dragged={drag?.moving && drag.pane === 'source'} data-source-theme={page.preferences.resolvedTheme} data-color-theme={page.preferences.colorTheme} style={drag?.moving && drag.pane === 'source' ? `translate: ${drag.dx}px ${drag.dy}px; transform-origin: ${drag.originX}px ${drag.originY}px; --lift-scale: ${drag.scale}` : undefined}>
 			<div class="source-body" onscrollcapture={(event) => handlePaneScroll(event, 'source')} onwheelcapture={() => handlePaneInteraction('source')} onpointerdowncapture={() => handlePaneInteraction('source')} ontouchstartcapture={() => handlePaneInteraction('source')} onkeydowncapture={() => handlePaneInteraction('source')} onloadcapture={() => queueScrollSync(scrollDriver)}>
 					<div class="source-editor" {@attach mountEditor}></div>
 					<p id="editor-keyboard-hint" class="visually-hidden">Tab indents. Press Escape, then Tab, to move focus out of the editor.</p>
 			</div>
 		</div>
 		<div class="pane-divider [@media((max-width:_900px)_and_(pointer:_coarse))]:sticky! [@media((max-width:_900px)_and_(pointer:_coarse))]:top-0! [@media((max-width:_900px)_and_(pointer:_coarse))]:[align-self:start]! [@media((max-width:_900px)_and_(pointer:_coarse))]:h-dvh! [@media((max-width:_900px)_and_(pointer:_coarse))]:z-5!">
-			<button type="button" class="pane-resize [@media((max-width:_900px))]:hidden!" class:enabled={bothPanesVisible} aria-label={`Resize the panes, the ${firstPane} pane takes ${Math.round(splitRatio)} percent`} title="Drag to resize; snaps to center. Double-click to even out" tabindex={bothPanesVisible ? 0 : -1} onpointerdown={startResize} onpointermove={trackResize} onpointerup={endResize} onpointercancel={endResize} onlostpointercapture={endResize} onkeydown={nudgeResize} ondblclick={resetSplit}></button>
+			<button type="button" class="pane-resize [@media((max-width:_900px))]:hidden!" class:enabled={bothPanesVisible} aria-label={`Resize the panes, the ${firstPane} pane takes ${Math.round(page.splitRatio)} percent`} title="Drag to resize; snaps to center. Double-click to even out" tabindex={bothPanesVisible ? 0 : -1} onpointerdown={startResize} onpointermove={trackResize} onpointerup={endResize} onpointercancel={endResize} onlostpointercapture={endResize} onkeydown={nudgeResize} ondblclick={resetSplit}></button>
 			{#if bothPanesVisible}
 				<button type="button" class="pane-grip [@media((max-width:_900px))]:hidden!" class:grip-start={!swapped} aria-label="Move the source pane" title="Drag to move this pane, or use the arrow keys" onpointerdown={(event) => startPaneDrag(event, 'source')} onpointermove={trackPaneDrag} onpointerup={endPaneDrag} onpointercancel={endPaneDrag} onlostpointercapture={endPaneDrag} onkeydown={(event) => nudgePane(event, 'source')}></button>
 				<button type="button" class="pane-grip [@media((max-width:_900px))]:hidden!" class:grip-start={swapped} aria-label="Move the rendered pane" title="Drag to move this pane, or use the arrow keys" onpointerdown={(event) => startPaneDrag(event, 'rendered')} onpointermove={trackPaneDrag} onpointerup={endPaneDrag} onpointercancel={endPaneDrag} onlostpointercapture={endPaneDrag} onkeydown={(event) => nudgePane(event, 'rendered')}></button>
@@ -546,29 +485,29 @@
 		<!-- Clicks are delegated from the links inside, which stay keyboard operable on their own. -->
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 		<div bind:this={renderedPaneElement} class="rendered-pane [@media((max-width:_900px)_and_(pointer:_coarse))]:[overflow-y:visible]!" class:dragged={drag?.moving && drag.pane === 'rendered'} style={drag?.moving && drag.pane === 'rendered' ? `translate: ${drag.dx}px ${drag.dy}px; transform-origin: ${drag.originX}px ${drag.originY}px; --lift-scale: ${drag.scale}` : undefined} data-sveltekit-preload-data="false" data-sveltekit-preload-code="false" onmousedown={handleRenderedMouseDown} onclick={handleRenderedClick} onscrollcapture={(event) => handlePaneScroll(event, 'rendered')} onwheelcapture={() => handlePaneInteraction('rendered')} onpointerdowncapture={() => handlePaneInteraction('rendered')} ontouchstartcapture={() => handlePaneInteraction('rendered')} onkeydowncapture={() => handlePaneInteraction('rendered')} onloadcapture={() => queueScrollSync(scrollDriver)}>
-			{#if hasContent}
-				{#if outline.length}
-          <details class="note-outline"><summary>Outline</summary><nav aria-label="Outline"><ol>{#each outline as heading, index}<li style:margin-left={`${(heading.depth - 1) * 0.5}rem`}><button onclick={() => onOutline(heading, index)}>{heading.text}</button></li>{/each}</ol></nav></details>
+			{#if page.hasContent}
+				{#if page.outline.length}
+          <details class="note-outline"><summary>Outline</summary><nav aria-label="Outline"><ol>{#each page.outline as heading, index}<li style:margin-left={`${(heading.depth - 1) * 0.5}rem`}><button onclick={() => page.navigateOutline(heading, index)}>{heading.text}</button></li>{/each}</ol></nav></details>
         {/if}
         <article class="prose" {@attach mountPreview}>
 					{#each keyedRenderedBlocks as block (block.key)}
 						{@html block.html}
 					{/each}
 				</article>
-				{#if backlinks.length > 0}
+				{#if page.backlinks.length > 0}
 					<nav class="backlinks" aria-labelledby="backlinks-title">
 						<h2 id="backlinks-title">Linked from</h2>
 						<ul>
-							{#each backlinks as backlink (backlink.id)}
-								<li><button type="button" onclick={() => onOpenBacklink?.(backlink.id)}>{backlink.title || 'Untitled'}</button></li>
+							{#each page.backlinks as backlink (backlink.id)}
+								<li><button type="button" onclick={() => page.openBacklink?.(backlink.id)}>{backlink.title || 'Untitled'}</button></li>
 							{/each}
 						</ul>
 					</nav>
 				{/if}
-			{#if unlinkedMentions.length}
+			{#if page.unlinkedMentions.length}
           <nav class="backlinks" aria-label="Unlinked mentions"><h2>Unlinked mentions</h2><ul>
-            {#each unlinkedMentions as mention (`${mention.noteId}:${mention.start}`)}
-              <li><strong>{mention.title}</strong> <span>{mention.excerpt}</span> <button aria-label={`Link mention in ${mention.title}`} onclick={() => onLinkMention(mention)}>Link</button></li>
+            {#each page.unlinkedMentions as mention (`${mention.noteId}:${mention.start}`)}
+              <li><strong>{mention.title}</strong> <span>{mention.excerpt}</span> <button aria-label={`Link mention in ${mention.title}`} onclick={() => page.linkUnlinkedMention(mention)}>Link</button></li>
             {/each}
           </ul></nav>
         {/if}

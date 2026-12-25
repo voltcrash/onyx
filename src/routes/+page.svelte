@@ -52,59 +52,7 @@
 	<NotesSidebar {page} />
 	<button type="button" class="sidebar-resize absolute z-10 top-0 bottom-0 [left:calc(var(--sidebar-width)_-_10px)] w-2.5 p-0 border-0 bg-transparent cursor-col-resize [touch-action:none] [&::after]:[content:''] [&::after]:absolute [&::after]:[inset:0_auto_0_4px] [&::after]:w-0.25 [&::after]:bg-line-hover [&::after]:opacity-0 [&::after]:[transition:opacity_0.15s_ease] [&:hover::after]:opacity-65 [.sidebar-resizing_&::after]:opacity-65 [&:focus-visible::after]:bg-accent-quiet [&:focus-visible::after]:opacity-100 [.sidebar-collapsed_&]:hidden [.sidebar-right_&]:[right:calc(var(--sidebar-width)_-_10px)] [.sidebar-right_&]:left-auto [@media((max-width:_900px))]:hidden!" aria-label={`Resize notes sidebar, ${page.sidebarWidth} pixels wide`} title="Drag to resize; snaps to the default width" onpointerdown={startSidebarResize} onpointermove={trackSidebarResize} onpointerup={endSidebarResize} onpointercancel={endSidebarResize} onlostpointercapture={endSidebarResize} onkeydown={nudgeSidebarResize}></button>
 
-	<MarkdownWorkspace
-		outline={page.outline}
-		unlinkedMentions={page.unlinkedMentions}
-		onOutline={(heading, index) => void page.navigateOutline(heading, index)}
-		onLinkMention={(mention) => void page.linkUnlinkedMention(mention)}
-		storageNotice={page.storageNotice}
-		storageError={page.storageError}
-		sourcePaneVisible={page.sourcePaneVisible}
-		renderedPaneVisible={page.renderedPaneVisible}
-		paneLayout={page.paneLayout}
-		paneOrder={page.paneOrder}
-		renderedBlockLines={page.renderedBlockLines}
-		renderedBlocks={page.renderedBlocks}
-		scrollSync={page.scrollSync}
-		markdown={page.markdown}
-		markdownLineCount={page.markdownLineCount}
-		findOpen={page.find.isOpen}
-		findQuery={page.find.query}
-		findMatches={page.find.matches}
-		activeFindMatch={page.find.activeMatch}
-		saveState={page.saveState}
-		transferState={page.transfer.transferState}
-		hasContent={page.hasContent}
-		shortcuts={page.preferences.shortcuts}
-		primaryModifier={page.preferences.primaryModifier}
-		saveConflict={page.saveConflict}
-		onSaveConflictCopy={() => void page.saveConflictCopy()}
-		editorBlocked={page.editorBlocked}
-		bind:editor={page.editor}
-		onRetryStorage={() => void (page.vault ? page.saveDraft() : page.openVault())}
-		onDismissStorageNotice={page.dismissStorageNotice}
-		onToggleSidebar={page.toggleSidebar}
-		onSidebarDragStart={page.startSidebarDrag}
-		splitRatio={page.splitRatio}
-		contentWidth={page.contentWidth}
-		onToggleSourcePane={page.toggleSourcePane}
-		resolvedTheme={page.preferences.resolvedTheme}
-		colorTheme={page.preferences.colorTheme}
-		onToggleRenderedPane={page.toggleRenderedPane}
-		onResize={page.setSplitRatio}
-		onResizeEnd={page.saveSplitRatio}
-		onPlacePane={page.placePane}
-		onReload={() => location.reload()}
-		onMarkdownChange={page.updateMarkdown}
-		onEditorPaste={page.handleEditorPaste}
-		onEditorDragOver={page.handleEditorDragOver}
-		onEditorDrop={page.handleEditorDrop}
-		onNoteLink={(href) => void page.openNoteLink(href)}
-		onWikiLink={(target) => void page.openWikiLink(target)}
-		onTag={page.openTag}
-		backlinks={page.backlinks}
-		onOpenBacklink={(id) => void page.openBacklink(id)}
-	/>
+	<MarkdownWorkspace {page} />
 	{#if page.sidebarDropSide}<div class="sidebar-drop-target fixed [inset:8px_auto_8px_8px] z-40 [width:var(--sidebar-width)] [border:2px_dashed_var(--accent-quiet)] rounded-lg [background:color-mix(in_srgb,_var(--accent-bg-strong)_55%,_transparent)] pointer-events-none [transition:left_0.18s_ease,_right_0.18s_ease] [&[data-side='right']]:right-2 [&[data-side='right']]:left-auto [@media((max-width:_900px))]:w-64.5!" data-side={page.sidebarDropSide} aria-hidden="true"></div>{/if}
 </div>
 
