@@ -14,7 +14,13 @@ import {
   rewriteLocalLinks,
 } from "../markdown-utils.js";
 import { isPathWithin, movePath, noteFilePath, parentPath } from "../paths.js";
-import { createWikiLinkResolver, linksToNote, rewriteMovedWikiLinks } from "../wikilinks.js";
+import {
+  createWikiLinkResolver,
+  linksReach,
+  noteLinks,
+  rewriteMovedWikiLinks,
+  type NoteLinks,
+} from "../wikilinks.js";
 import { extractTags, normalizeTag, parseSearchQuery } from "../tags.js";
 import { VaultCoordination } from "./coordination.js";
 import { MirroredVaultFilesystem, VaultFilesystem } from "./filesystem.js";
@@ -62,6 +68,7 @@ export class Vault {
   #nativeDirectoryPermission: VaultFileStorageStatus["nativeDirectoryPermission"];
   #activeOperation?: VaultOperationContext;
   readonly #pendingNoteFiles = new Set<string>();
+  #linksByNote = new Map<string, { markdown: string; links: NoteLinks }>();
   readonly #backupCoordination: VaultCoordination;
 
   private constructor(
@@ -299,7 +306,7 @@ export class Vault {
 
   async #restoreNativeDirectory(): Promise<void> {
     await this.#withLock(async () => {
-      await this.#filesystem.fallback.recover(await this.#database.getFileGeneration());
+      await this.#filesystem.fallback.recover(() => this.#database.getFileGeneration());
       await this.#syncNativeDirectory();
       this.#storageReady = true;
     });
@@ -476,12 +483,23 @@ export class Vault {
             title: note.title,
           })),
         );
+      const known = this.#linksByNote;
+      this.#linksByNote = new Map(
+        notes.map(({ id }) => {
+          const markdown = byId.get(id) ?? "";
+          const entry = known.get(id);
+          return [
+            id,
+            entry?.markdown === markdown ? entry : { markdown, links: noteLinks(markdown) },
+          ];
+        }),
+      );
       const resolve = createWikiLinkResolver(notes);
       const backlinks = notes
         .filter(
           (note) =>
             note.id !== noteId &&
-            linksToNote(byId.get(note.id) ?? "", noteFilePath(note), target, notes, resolve),
+            linksReach(this.#linksByNote.get(note.id)!.links, noteFilePath(note), target, resolve),
         )
         .sort((left, right) => left.title.localeCompare(right.title));
       return { backlinks, mentions };
@@ -736,15 +754,7 @@ export class Vault {
   ): Promise<void> {
     await this.#withLock(async () => {
       const version = await this.#database.getVaultVersion();
-      const metadata = await this.#database.getNotes();
-      const notes = await Promise.all(
-        metadata.map(async (note) => ({
-          ...note,
-          markdown:
-            (await this.#database.getNoteMarkdown(note.id)) ??
-            (await this.#filesystem.readText(note.path)),
-        })),
-      );
+      const notes = await this.#withMarkdown(await this.#database.getNotes());
       const attachments = await this.#database.getAttachments();
       const folders = await this.#database.getFileFolders();
       const previous = new Map(notes.map((note) => [note.id, JSON.stringify(note)]));
@@ -816,14 +826,10 @@ export class Vault {
       const documents = tree.notes.map((note) => toSearchDocument(note, note.markdown));
       await this.#filesystem.replace(files, (generation) =>
         this.#database.replaceVault(
-          tree.notes.map(({ markdown, ...note }) => {
-            void markdown;
-            return note;
-          }),
+          tree.notes.map(({ markdown: _markdown, ...note }) => note),
           tree.notes.map((note) => ({ noteId: note.id, markdown: note.markdown })),
           tree.attachments,
           documents,
-          documents.flatMap(createSearchPostings),
           operations,
           version,
           { folders: tree.folders, generation },
@@ -1011,17 +1017,10 @@ export class Vault {
         this.#database.getBackupOperations(),
         this.#database.getVaultVersion(),
       ]);
-      const existingNoteContents = await Promise.all(
-        existingNotes.map(async (note) => ({
-          markdown:
-            (await this.#database.getNoteMarkdown(note.id)) ??
-            (await this.#filesystem.readText(note.path)),
-          note,
-        })),
-      );
-      const existingNoteFiles = existingNoteContents.map(({ markdown, note }) => ({
+      const existingNoteContents = await this.#withMarkdown(existingNotes);
+      const existingNoteFiles = existingNoteContents.map(({ markdown, path }) => ({
         contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
-        path: note.path,
+        path,
       }));
       const existingAttachmentFiles = await Promise.all(
         existingAttachments.map(async (attachment) => ({
@@ -1034,9 +1033,7 @@ export class Vault {
       const importedAttachments: AttachmentMetadata[] = [];
       const importedFiles: VaultRestoreFile[] = [];
       const importedOperations: BackupOperation[] = [];
-      const markdownById = new Map(
-        existingNoteContents.map(({ markdown, note }) => [note.id, markdown]),
-      );
+      const markdownById = new Map(existingNoteContents.map(({ id, markdown }) => [id, markdown]));
       for (const input of inputs) {
         const noteId = crypto.randomUUID();
         const notePath = `notes/${noteId}.md`;
@@ -1107,7 +1104,6 @@ export class Vault {
             notes.map((note) => ({ noteId: note.id, markdown: markdownById.get(note.id) ?? "" })),
             attachments,
             documents,
-            documents.flatMap(createSearchPostings),
             [...operations, ...importedOperations],
             version,
             { folders: awaitFolders, generation },
@@ -1136,6 +1132,26 @@ export class Vault {
         this.#database.getAttachments(),
       ]);
       return untrashedAttachments(notes, attachments);
+    });
+  }
+
+  /** Reads every attachment outside the trash that `include` accepts. */
+  readAttachments(
+    include: (attachment: AttachmentMetadata) => boolean,
+  ): Promise<Array<{ metadata: AttachmentMetadata; file: File }>> {
+    return this.#withLock(async () => {
+      const [notes, attachments] = await Promise.all([
+        this.#database.getNotes(),
+        this.#database.getAttachments(),
+      ]);
+      return Promise.all(
+        untrashedAttachments(notes, attachments)
+          .filter(include)
+          .map(async (metadata) => ({
+            metadata,
+            file: await this.#filesystem.read(metadata.path),
+          })),
+      );
     });
   }
 
@@ -1220,15 +1236,15 @@ export class Vault {
         }));
       }
       if (terms.length === 0) {
-        const [documents, notes] = await Promise.all([
-          this.#database.getSearchDocuments(),
-          this.#database.getNotes(),
-        ]);
-        const metadataById = new Map(
-          notes.filter((note) => !note.deletedAt).map((note) => [note.id, note]),
+        const tagged = (await this.#database.getNotes()).filter(
+          (note) => !note.deletedAt && requiredTags.every((tag) => note.tags.includes(tag)),
         );
+        if (tagged.length === 0) return [];
+        const { documents, notes } = await this.#database.getSearchRecords(
+          tagged.map((note) => note.id),
+        );
+        const metadataById = new Map(notes.map((note) => [note.id, note]));
         return documents
-          .filter((document) => requiredTags.every((tag) => document.tags.includes(tag)))
           .map((document) => scoreDocument(document, [], metadataById.get(document.noteId), []))
           .filter((result): result is VaultSearchResult => result !== undefined)
           .sort((left, right) => compareDescending(left.note.updatedAt, right.note.updatedAt));
@@ -1276,12 +1292,7 @@ export class Vault {
   }> {
     return this.#withLock(async (context) => {
       const manifest = await this.createBackupManifest({ context });
-      const notes = await Promise.all(
-        manifest.notes.map(async (note) => ({
-          ...note,
-          markdown: await this.#readNoteMarkdown(note.id, note.path),
-        })),
-      );
+      const notes = await this.#withMarkdown(manifest.notes);
       const attachments = await Promise.all(
         manifest.attachments.map(async (metadata) => ({
           metadata,
@@ -1439,22 +1450,29 @@ export class Vault {
       ];
       const pending = await this.#database.getBackupOperations();
       await this.#filesystem.replace([], (generation) =>
-        this.#database.replaceVault(
-          [],
-          [],
-          [],
-          [],
-          [],
-          [...pending, ...operations],
-          actualVersion,
-          {
-            folders: [],
-            clearHistory: true,
-            generation,
-          },
-        ),
+        this.#database.replaceVault([], [], [], [], [...pending, ...operations], actualVersion, {
+          folders: [],
+          clearHistory: true,
+          generation,
+        }),
       );
       this.#publish({ kind: "vault" });
+    });
+  }
+
+  /** Reads the backup state, the changes waiting for it, and the vault version together. */
+  getBackupStatus(): Promise<{
+    githubBackup: GithubBackupState | undefined;
+    pendingCount: number;
+    version: number;
+  }> {
+    return this.#withLock(async () => {
+      const [githubBackup, pendingCount, version] = await Promise.all([
+        this.#database.getGithubBackupState(),
+        this.#database.countBackupOperations(),
+        this.#database.getVaultVersion(),
+      ]);
+      return { githubBackup, pendingCount, version };
     });
   }
 
@@ -1596,7 +1614,6 @@ export class Vault {
           notes.map((note) => ({ noteId: note.id, markdown: markdownByPath.get(note.path) ?? "" })),
           attachments,
           documents,
-          documents.flatMap(createSearchPostings),
           operations,
           version,
           {
@@ -1622,7 +1639,7 @@ export class Vault {
       this.#activeOperation = operation;
       try {
         if (this.#storageReady) {
-          await this.#filesystem.fallback.recover(await this.#database.getFileGeneration());
+          await this.#filesystem.fallback.recover(() => this.#database.getFileGeneration());
           await this.#syncNativeDirectory();
         }
         return await task(operation);
@@ -1638,6 +1655,19 @@ export class Vault {
 
   async #readNoteMarkdown(id: string, path: string): Promise<string> {
     return (await this.#database.getNoteMarkdown(id)) ?? (await this.#filesystem.readText(path));
+  }
+
+  /** Adds each note's text, reading the vault's contents in one request. */
+  async #withMarkdown(notes: NoteMetadata[]): Promise<Note[]> {
+    const contents = new Map(
+      (await this.#database.getNoteContents()).map(({ noteId, markdown }) => [noteId, markdown]),
+    );
+    return Promise.all(
+      notes.map(async (note) => ({
+        ...note,
+        markdown: contents.get(note.id) ?? (await this.#filesystem.readText(note.path)),
+      })),
+    );
   }
 
   async #restoreNoteFile(

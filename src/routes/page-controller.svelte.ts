@@ -1,9 +1,15 @@
 import { errorMessage } from "#lib/errors.ts";
+import { track } from "#lib/track.ts";
 import themeCatalog from "#lib/theme-catalog.json";
 import { createDraftController } from "./draft-controller.svelte.ts";
 import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
 import { createNoteCreationController } from "./note-creation-controller.svelte.ts";
-import { noteOutline, type NoteMention, type NoteHeading } from "#lib/note-insights.ts";
+import {
+  currentHeading,
+  noteOutline,
+  type NoteMention,
+  type NoteHeading,
+} from "#lib/note-insights.ts";
 import { createHistoryController } from "./history-controller.svelte.ts";
 import { createFileTreeController } from "./file-tree-controller.svelte.ts";
 import { createPreferencesController } from "./preferences-controller.svelte.ts";
@@ -466,7 +472,6 @@ export function createPageController() {
   let trashedNotes = $state.raw<NoteMetadata[]>([]);
   let backlinks = $state.raw<NoteMetadata[]>([]);
   let unlinkedMentions = $state.raw<Array<NoteMention & { noteId: string; title: string }>>([]);
-  const outline = $derived(noteOutline(markdown));
   let backlinksSequence = 0;
   let paletteOpen = $state(false);
   let paletteNotes = $state.raw<NoteMetadata[]>([]);
@@ -1140,7 +1145,7 @@ export function createPageController() {
       !githubController.restoreModalOpen &&
       !confirmation.request;
     // Each new pending change restarts the wait, so backups run once editing settles.
-    void pendingBackupCount;
+    track(pendingBackupCount);
     untrack(() => githubController.scheduleAutoBackup(due));
   });
 
@@ -1198,11 +1203,10 @@ export function createPageController() {
       paletteNotes = tree.notes;
       await runSearch("");
       if (searchQuery.trim()) await runSearch(searchQuery);
-      [githubController.githubBackup, pendingBackupCount] = await Promise.all([
-        vault.getGithubBackupState(),
-        vault.countPendingBackupOperations(),
-      ]);
-      observedVaultVersion = await vault.getVersion();
+      const backup = await vault.getBackupStatus();
+      githubController.githubBackup = backup.githubBackup;
+      pendingBackupCount = backup.pendingCount;
+      observedVaultVersion = backup.version;
       vaultPhase = "ready";
       void vault
         .purgeExpiredTrash()
@@ -1351,28 +1355,16 @@ export function createPageController() {
     const note = await currentVault.getNote(id);
     if (!note || note.deletedAt) return;
     const folder = attachmentFolder;
-    const attachments = await Promise.all(
-      (await currentVault.listAttachments())
-        .filter(
-          (attachment) =>
-            attachment.noteId === note.id ||
-            (attachment.sourcePath !== undefined && isPathWithin(attachment.sourcePath, folder)),
-        )
-        .map((attachment) => currentVault.getAttachment(attachment.id)),
+    const attachments = await currentVault.readAttachments(
+      (attachment) =>
+        attachment.noteId === note.id ||
+        (attachment.sourcePath !== undefined && isPathWithin(attachment.sourcePath, folder)),
     );
-    const nextUrls = attachments.flatMap((attachment): LocalAttachmentUrl[] =>
-      attachment
-        ? [
-            {
-              name: attachment.metadata.name,
-              sourcePath: attachment.metadata.sourcePath,
-              url: URL.createObjectURL(
-                safeAttachmentBlob(attachment.file, attachment.metadata.type),
-              ),
-            },
-          ]
-        : [],
-    );
+    const nextUrls = attachments.map(({ metadata, file }): LocalAttachmentUrl => ({
+      name: metadata.name,
+      sourcePath: metadata.sourcePath,
+      url: URL.createObjectURL(safeAttachmentBlob(file, metadata.type)),
+    }));
     // Prepare previews when switching notes; with no active note, show the editor immediately.
     if (activeNoteId && sequence === noteLoadSequence) {
       await preview.render(note.markdown, {
@@ -1451,13 +1443,11 @@ export function createPageController() {
       paletteNotes = notes;
       vaultAttachments = tree.attachments;
       trashedNotes = tree.trashedNotes;
-      const backup = await Promise.all([
-        opened.getGithubBackupState(),
-        opened.countPendingBackupOperations(),
-      ]);
+      const backup = await opened.getBackupStatus();
       if (opened === vault && !disposed) {
-        [githubController.githubBackup, pendingBackupCount] = backup;
-        observedVaultVersion = await opened.getVersion();
+        githubController.githubBackup = backup.githubBackup;
+        pendingBackupCount = backup.pendingCount;
+        observedVaultVersion = backup.version;
       }
     }
   }
@@ -1592,8 +1582,7 @@ export function createPageController() {
   }
 
   $effect(() => {
-    void activeNoteId;
-    void paletteNotes;
+    track(activeNoteId, paletteNotes);
     untrack(() => void refreshBacklinks());
   });
 
@@ -1610,7 +1599,12 @@ export function createPageController() {
   }
 
   async function navigateOutline(heading: NoteHeading, index: number): Promise<void> {
-    editor?.revealRange(heading.start, heading.end);
+    const current =
+      preview.outlineSource === markdown
+        ? heading
+        : currentHeading(preview.outline, index, noteOutline(markdown));
+    if (!current) return;
+    editor?.revealRange(current.start, current.end);
     await tick();
     const element = document.querySelectorAll<HTMLElement>(
       ".rendered-pane article :is(h1,h2,h3,h4,h5,h6)",
@@ -1648,7 +1642,8 @@ export function createPageController() {
     vaultAttachments = tree.attachments;
     trashedNotes = tree.trashedNotes;
     paletteNotes = tree.notes;
-    await runSearch(searchQuery);
+    if (searchQuery.trim()) await runSearch(searchQuery);
+    else showAllNotes(tree.notes);
     return tree.notes;
   }
 
@@ -2130,6 +2125,15 @@ export function createPageController() {
     searchState = { status: "idle" };
   }
 
+  // A blank search lists every note, so notes that were just read need no second read.
+  function showAllNotes(notes: NoteMetadata[]): void {
+    settledSearchSequence = ++searchSequence;
+    results = notes.map(listedSearchResult);
+    notePage = 0;
+    notesLoaded = true;
+    searchState = { status: "ready", query: searchQuery };
+  }
+
   async function runSearch(query: string): Promise<void> {
     const opened = vault;
     if (!opened || disposed) return;
@@ -2413,7 +2417,16 @@ export function createPageController() {
   async function refreshPaletteNotes(): Promise<void> {
     const openedVault = vault;
     const notes = openedVault ? await openedVault.listNotes() : [];
-    if (openedVault === vault) paletteNotes = notes;
+    // Replacing the list looks up backlinks again, so an unchanged one is kept.
+    const unchanged =
+      notes.length === paletteNotes.length &&
+      notes.every(({ id, revision, updatedAt }, index) => {
+        const current = paletteNotes[index]!;
+        return (
+          id === current.id && revision === current.revision && updatedAt === current.updatedAt
+        );
+      });
+    if (openedVault === vault && !unchanged) paletteNotes = notes;
   }
 
   function closePalette(): void {
@@ -2464,7 +2477,7 @@ export function createPageController() {
     fileTree: fileTreeController,
     confirmation,
     get outline() {
-      return outline;
+      return preview.outline;
     },
     get unlinkedMentions() {
       return unlinkedMentions;

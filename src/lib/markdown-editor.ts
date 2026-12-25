@@ -20,6 +20,7 @@ import {
   StateField,
   Transaction,
   type ChangeSpec,
+  type Text,
 } from "@codemirror/state";
 import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
@@ -118,10 +119,12 @@ export class MarkdownEditor {
   readonly view: EditorView;
   readonly #editable = new Compartment();
   readonly #history = new Compartment();
+  #text: { doc: Text; value: string } | undefined;
+  #lineTops: number[] | undefined;
 
   constructor(parent: HTMLElement, options: MarkdownEditorOptions) {
     const replaceWith = (view: EditorView, value: string, start: number, end = start) => {
-      const changes = textChange(view.state.doc.toString(), value);
+      const changes = textChange(this.value, value);
       view.dispatch({
         changes,
         selection: Selection.single(start, end),
@@ -157,8 +160,7 @@ export class MarkdownEditor {
               run: (view) => {
                 if (view.state.readOnly) return true;
                 const { from, to } = view.state.selection.main;
-                const continued =
-                  from === to ? continueListOnEnter(view.state.doc.toString(), from) : undefined;
+                const continued = from === to ? continueListOnEnter(this.value, from) : undefined;
                 if (!continued) return insertNewline(view);
                 replaceWith(view, continued.value, continued.caret);
                 return true;
@@ -168,7 +170,7 @@ export class MarkdownEditor {
           ]),
           EditorView.inputHandler.of((view, from, to, text) => {
             if (from === to || view.composing) return false;
-            const wrapped = wrapSelectionWith(view.state.doc.toString(), from, to, text);
+            const wrapped = wrapSelectionWith(this.value, from, to, text);
             if (!wrapped) return false;
             replaceWith(view, wrapped.value, wrapped.start, wrapped.end);
             return true;
@@ -200,13 +202,14 @@ export class MarkdownEditor {
             },
           }),
           EditorView.updateListener.of((update) => {
+            if (update.geometryChanged) this.#lineTops = undefined;
             if (update.selectionSet) options.onSelectionChange();
             if (update.geometryChanged) options.onLayout();
             if (!update.docChanged) return;
             if (update.transactions.some((transaction) => transaction.annotation(programmatic))) {
               return;
             }
-            options.onChange(update.state.doc.toString());
+            options.onChange(this.value);
           }),
         ],
       }),
@@ -216,7 +219,9 @@ export class MarkdownEditor {
   }
 
   get value(): string {
-    return this.view.state.doc.toString();
+    const { doc } = this.view.state;
+    if (this.#text?.doc !== doc) this.#text = { doc, value: doc.toString() };
+    return this.#text.value;
   }
 
   /** Replaces the text without reporting it as an edit, keeping the selection where it can. */
@@ -326,12 +331,15 @@ export class MarkdownEditor {
     const offset = view.documentTop - view.scrollDOM.getBoundingClientRect().top;
     const top = offset + view.scrollDOM.scrollTop;
     const doc = view.state.doc;
-    const anchors: ScrollAnchor[] = [];
-    for (let line = 1; line <= doc.lines; line += 1) {
-      anchors.push({ line: line - 1, top: top + view.lineBlockAt(doc.line(line).from).top });
+    if (!this.#lineTops) {
+      const tops: number[] = [];
+      for (let line = 1; line <= doc.lines; line += 1) {
+        tops.push(view.lineBlockAt(doc.line(line).from).top);
+      }
+      tops.push(view.contentHeight);
+      this.#lineTops = tops;
     }
-    anchors.push({ line: doc.lines, top: top + view.contentHeight });
-    return anchors;
+    return this.#lineTops.map((lineTop, line) => ({ line, top: top + lineTop }));
   }
 
   destroy(): void {

@@ -108,6 +108,11 @@ export async function mergeBackupFiles(
       noteFilePath(note).toLocaleLowerCase(),
     ),
   );
+  const localIdsByPath = new Map<string, string[]>();
+  for (const note of local.manifest.notes) {
+    const path = noteFilePath(note).toLocaleLowerCase();
+    localIdsByPath.set(path, [...(localIdsByPath.get(path) ?? []), note.id]);
+  }
   const siblingPath = (path: string) => {
     const stem = fileStem(path);
     for (let index = 1; ; index += 1) {
@@ -150,11 +155,9 @@ export async function mergeBackupFiles(
         let entry = { ...selected };
         if (side === 2 && kind === "notes") {
           const logical = noteFilePath(entry as NoteMetadata);
-          const collision = local.manifest.notes.some(
-            (note) =>
-              note.id !== id &&
-              noteFilePath(note).toLocaleLowerCase() === logical.toLocaleLowerCase(),
-          );
+          const collision = localIdsByPath
+            .get(logical.toLocaleLowerCase())
+            ?.some((localId) => localId !== id);
           if (collision) entry = { ...entry, sourcePath: siblingPath(logical) };
           else occupied.add(logical.toLocaleLowerCase());
         }

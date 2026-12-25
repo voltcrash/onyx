@@ -130,11 +130,14 @@ export function createFindReplace(host: FindReplaceHost) {
     if (matches.length === 0 || !host.canEdit() || !editor) return;
     const current = matches;
     editor.setSelectionRange(current[0]!.start, current.at(-1)!.end);
-    let nextValue = host.markdown();
-    for (let index = current.length - 1; index >= 0; index -= 1) {
-      const match = current[index]!;
-      nextValue = `${nextValue.slice(0, match.start)}${replacement}${nextValue.slice(match.end)}`;
+    const markdown = host.markdown();
+    let nextValue = "";
+    let position = 0;
+    for (const match of current) {
+      nextValue += markdown.slice(position, match.start) + replacement;
+      position = match.end;
     }
+    nextValue += markdown.slice(position);
     const nextMatches = findTextMatches(nextValue, query, { matchCase, wholeWord });
     editor.edit(nextValue);
     matchIndex = nextMatches.length > 0 ? 0 : -1;

@@ -1,3 +1,5 @@
+const CONCURRENT_WRITES = 8;
+
 export interface VaultFileStorage {
   listFiles(): Promise<Array<{ contents: Blob; path: string }>>;
   read(path: string): Promise<File>;
@@ -104,7 +106,8 @@ export class VaultFilesystem implements VaultFileStorage {
     await this.#finishReplacement().catch(() => undefined);
   }
 
-  async recover(committedGeneration?: string): Promise<void> {
+  /** Finishes or undoes an interrupted replacement. The commit is looked up only if there is one. */
+  async recover(committedGeneration?: () => Promise<string | undefined>): Promise<void> {
     let generation: string;
     try {
       const record = JSON.parse(await this.readText(".onyx-replacement.json")) as {
@@ -116,7 +119,7 @@ export class VaultFilesystem implements VaultFileStorage {
       if (error instanceof DOMException && error.name === "NotFoundError") return;
       throw error;
     }
-    if (generation !== committedGeneration) {
+    if (generation !== (await committedGeneration?.())) {
       const root = await this.#root.getDirectoryHandle(".onyx-recovery");
       await this.#replaceFiles(await new VaultFilesystem(root).listFiles());
     }
@@ -139,16 +142,16 @@ export class VaultFilesystem implements VaultFileStorage {
     await this.#root.removeEntry("attachments", { recursive: true }).catch(ignoreMissing);
     await this.#root.getDirectoryHandle("notes", { create: true });
     await this.#root.getDirectoryHandle("attachments", { create: true });
-    for (const file of snapshots) await this.write(file.path, file.contents);
+    await writeTogether(snapshots, (file) => this.write(file.path, file.contents));
   }
 
   async listFiles(): Promise<Array<{ contents: Blob; path: string }>> {
-    const files: Array<{ contents: Blob; path: string }> = [];
-    for (const directoryName of ["notes", "attachments"]) {
-      const directory = await this.#root.getDirectoryHandle(directoryName, { create: true });
-      await collectFiles(directory, directoryName, files);
-    }
-    return files;
+    const files = await Promise.all(
+      ["notes", "attachments"].map(async (name) =>
+        collectFiles(await this.#root.getDirectoryHandle(name, { create: true }), name),
+      ),
+    );
+    return files.flat();
   }
 
   async #resolveParent(
@@ -253,16 +256,36 @@ function isPermissionError(error: unknown): boolean {
 async function collectFiles(
   directory: FileSystemDirectoryHandle,
   prefix: string,
-  files: Array<{ contents: Blob; path: string }>,
-): Promise<void> {
-  for await (const [name, handle] of directory.entries()) {
-    const path = `${prefix}/${name}`;
-    if (handle.kind === "file") {
-      files.push({ contents: await handle.getFile(), path });
-    } else {
-      await collectFiles(handle, path, files);
-    }
-  }
+): Promise<Array<{ contents: Blob; path: string }>> {
+  const entries: Array<[string, FileSystemDirectoryHandle | FileSystemFileHandle]> = [];
+  for await (const entry of directory.entries()) entries.push(entry);
+  const files = await Promise.all(
+    entries.map(async ([name, handle]) => {
+      const path = `${prefix}/${name}`;
+      if (handle.kind === "directory") return collectFiles(handle, path);
+      return [{ contents: await handle.getFile(), path }];
+    }),
+  );
+  return files.flat();
+}
+
+/** Runs a few writes at once. After a failure, it returns only when none is still writing. */
+async function writeTogether<T>(items: T[], write: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failed = false;
+  const results = await Promise.allSettled(
+    Array.from({ length: Math.min(items.length, CONCURRENT_WRITES) }, async () => {
+      while (next < items.length && !failed) {
+        try {
+          await write(items[next++]!);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
+      }
+    }),
+  );
+  for (const result of results) if (result.status === "rejected") throw result.reason;
 }
 
 function ignoreMissing(error: unknown): void {

@@ -78,7 +78,7 @@ describe("Durable replacement recovery", () => {
     await filesystem.replace(
       [{ path: "notes/new.md", contents: new Blob(["new"]) }],
       async (generation) => {
-        await filesystem.recover(generation);
+        await filesystem.recover(async () => generation);
       },
     );
     expect(await filesystem.readText("notes/new.md")).toBe("new");

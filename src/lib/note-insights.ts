@@ -18,8 +18,13 @@ function textOf(node: SourceNode): string {
 }
 export function noteOutline(markdown: string): NoteHeading[] {
   if (!/(?:#{1,6}(?:[ \t]|$)|[=-]+[ \t]*(?:\r?\n|$))/m.test(markdown)) return [];
+  return headingsOf(parseMarkdownSource(markdown));
+}
+
+/** The outline of an already parsed note, whose escapes are still marked as literal text. */
+export function headingsOf(tree: SourceNode): NoteHeading[] {
   const headings: NoteHeading[] = [];
-  visitProse(parseMarkdownSource(markdown), (node) => {
+  visitProse(tree, (node) => {
     if (node.type !== "heading") return;
     const start = node.position?.start.offset,
       end = node.position?.end.offset;
@@ -32,6 +37,18 @@ export function noteOutline(markdown: string): NoteHeading[] {
       });
   });
   return headings;
+}
+
+/** Finds the heading at `index` of an older outline in the current one, if it is still there. */
+export function currentHeading(
+  older: NoteHeading[],
+  index: number,
+  current: NoteHeading[],
+): NoteHeading | undefined {
+  const heading = older[index];
+  const matches = ({ text, depth }: NoteHeading) =>
+    text === heading?.text && depth === heading.depth;
+  return current.filter(matches)[older.slice(0, index).filter(matches).length];
 }
 
 export function findUnlinkedMentions(markdown: string, names: string[]): NoteMention[] {

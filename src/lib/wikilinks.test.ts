@@ -3,7 +3,8 @@ import * as source from "./markdown-source.js";
 import { extractTags } from "./tags.js";
 import {
   createWikiLinkResolver,
-  linksToNote,
+  linksReach,
+  noteLinks,
   rewriteMovedWikiLinks,
   resolveWikiLink,
   splitWikiTarget,
@@ -18,6 +19,16 @@ const notes = [
   { id: "daily", title: "Today", sourcePath: "journal/2026-10-26.md" },
   { id: "untitled", title: "Loose thought" },
 ];
+
+function linksToNote<T extends { id: string; title: string; sourcePath?: string }>(
+  markdown: string,
+  sourcePath: string,
+  target: T,
+  candidates: T[],
+  resolve = createWikiLinkResolver(candidates),
+): boolean {
+  return linksReach(noteLinks(markdown), sourcePath, target, resolve);
+}
 
 describe("wiki link targets", () => {
   it("splits headings from names", () => {

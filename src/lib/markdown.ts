@@ -27,7 +27,8 @@ import {
 } from "./markdown-extensions.js";
 
 import { codeLanguageLabel, escapeHtml } from "./markdown-lite.js";
-import { remarkLiteralSyntax } from "./markdown-source.js";
+import { remarkLiteralSyntax, type SourceNode } from "./markdown-source.js";
+import { headingsOf, type NoteHeading } from "./note-insights.js";
 
 export type { MarkdownDialect };
 
@@ -156,16 +157,26 @@ export function renderMarkdownBlocks(
   resolveLocalUrl?: LocalUrlResolver,
   options: MarkdownRenderOptions = {},
 ): RenderedBlock[] {
+  return renderMarkdownPreview(source, resolveLocalUrl, options).blocks;
+}
+
+/** Renders a note's blocks together with the outline found in the same parse. */
+export function renderMarkdownPreview(
+  source: string,
+  resolveLocalUrl?: LocalUrlResolver,
+  options: MarkdownRenderOptions = {},
+): { blocks: RenderedBlock[]; outline: NoteHeading[] } {
   const processor = htmlProcessor(options.dialect ?? "onyx");
   const previousUrls = activeUrls;
   activeUrls = { resolve: resolveLocalUrl, remoteImages: options.remoteImages ?? "block" };
   try {
     const tree = processor.runSync(processor.parse(source), { value: source }) as MarkdownTreeNode;
-    return (tree.children ?? []).map((node) => ({
+    const blocks = (tree.children ?? []).map((node) => ({
       html: String(processor.stringify(node as Parameters<typeof processor.stringify>[0])),
       element: node.type === "element",
       lines: sourceLines(node),
     }));
+    return { blocks, outline: collectedOutline };
   } finally {
     activeUrls = previousUrls;
   }
@@ -232,6 +243,7 @@ function markdownProcessor(dialect: MarkdownDialect = "onyx") {
       .use(remarkGfm)
       .use(remarkMath)
       .use(remarkLiteralSyntax)
+      .use(collectOutline)
       .use(remarkGithubInlineMath)
       .use(remarkMermaid)
       .use(remarkGeoJSON)
@@ -256,6 +268,12 @@ function markdownProcessor(dialect: MarkdownDialect = "onyx") {
       .use(rehypeSanitize, markdownSchema)
   );
 }
+
+// Runs before the extensions below rewrite the text that outline entries are read from.
+let collectedOutline: NoteHeading[] = [];
+const collectOutline: Plugin<[]> = () => (tree) => {
+  collectedOutline = headingsOf(tree as SourceNode);
+};
 
 function noHandler(): undefined {
   return undefined;

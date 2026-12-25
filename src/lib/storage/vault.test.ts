@@ -187,7 +187,7 @@ describe("Atomic folder mutations", () => {
           size: 0,
         },
       ],
-      getNoteMarkdown: async () => "[image](../attachments/a.png)",
+      getNoteContents: async () => [{ noteId: "n", markdown: "[image](../attachments/a.png)" }],
       getAttachments: async () => [],
       getFileFolders: async () => [{ id: "f", path: "old", createdAt: "", updatedAt: "" }],
       getBackupOperations: async () => [],
@@ -203,7 +203,7 @@ describe("Atomic folder mutations", () => {
     await expect(vault.moveFolder("old", "new", "attachments")).rejects.toThrow("commit rejected");
     expect(await fileStorage.readText("notes/n.md")).toBe("[image](../attachments/a.png)");
     expect(replaceVault.mock.calls[0][0][0].sourcePath).toBe("new/Note.md");
-    expect(replaceVault.mock.calls[0][7].folders[0].path).toBe("new");
+    expect(replaceVault.mock.calls[0][6].folders[0].path).toBe("new");
   });
 });
 
@@ -271,7 +271,7 @@ describe("Restore identity", () => {
         expectedVersion: 1,
       }),
     ).resolves.toEqual({ noteCount: 0, attachmentCount: 0 });
-    expect(replaceVault.mock.calls[0][7]).toMatchObject({ folders, generation: "restored" });
+    expect(replaceVault.mock.calls[0][6]).toMatchObject({ folders, generation: "restored" });
   });
 });
 
@@ -565,14 +565,14 @@ describe("Vault browsing", () => {
     ];
     const database = {
       getNotes: vi.fn().mockResolvedValue(notes),
-      getSearchDocuments: vi.fn().mockRejectedValue(new Error("Body reads are unnecessary")),
+      getSearchRecords: vi.fn().mockRejectedValue(new Error("Body reads are unnecessary")),
     };
     const coordination = { runExclusive: <T>(task: () => Promise<T>) => task() };
     const vault = Reflect.construct(Vault, [database, {}, coordination]) as Vault;
     for (const query of ["", "  "]) {
       expect((await vault.search(query)).map((result) => result.note.id)).toEqual(["new", "old"]);
     }
-    expect(database.getSearchDocuments).not.toHaveBeenCalled();
+    expect(database.getSearchRecords).not.toHaveBeenCalled();
   });
 });
 
@@ -739,7 +739,7 @@ it("rejects moving a note when a rebased attachment collides with an existing at
       getNotes: async () => notes,
       getFileFolders: async () => [],
       getAttachments: async () => attachments,
-      getNoteMarkdown: async () => "",
+      getNoteContents: async () => notes.map(({ id }) => ({ noteId: id, markdown: "" })),
       getBackupOperations: async () => [],
       getVaultVersion: async () => 1,
     },
@@ -777,7 +777,7 @@ it("allows renaming an unrelated note when other attachments already share a pat
       getNotes: async () => notes,
       getFileFolders: async () => [],
       getAttachments: async () => attachments,
-      getNoteMarkdown: async () => "",
+      getNoteContents: async () => notes.map(({ id }) => ({ noteId: id, markdown: "" })),
       getBackupOperations: async () => [],
       getVaultVersion: async () => 1,
       replaceVault,
@@ -836,7 +836,8 @@ it("keeps another note's link to its own attachment when moving a note that shar
       getNotes: async () => notes,
       getFileFolders: async () => [],
       getAttachments: async () => attachments,
-      getNoteMarkdown: async (id: string) => markdownById.get(id),
+      getNoteContents: async () =>
+        [...markdownById].map(([noteId, markdown]) => ({ noteId, markdown })),
       getBackupOperations: async () => [],
       getVaultVersion: async () => 1,
       replaceVault,
@@ -916,7 +917,8 @@ it("still rewrites active links to a moved attachment when only a trashed note s
       getNotes: async () => notes,
       getFileFolders: async () => [],
       getAttachments: async () => attachments,
-      getNoteMarkdown: async (id: string) => markdownById.get(id),
+      getNoteContents: async () =>
+        [...markdownById].map(([noteId, markdown]) => ({ noteId, markdown })),
       getBackupOperations: async () => [],
       getVaultVersion: async () => 1,
       replaceVault,
