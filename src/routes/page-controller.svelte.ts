@@ -1198,11 +1198,10 @@ export function createPageController() {
       paletteNotes = tree.notes;
       await runSearch("");
       if (searchQuery.trim()) await runSearch(searchQuery);
-      [githubController.githubBackup, pendingBackupCount] = await Promise.all([
-        vault.getGithubBackupState(),
-        vault.countPendingBackupOperations(),
-      ]);
-      observedVaultVersion = await vault.getVersion();
+      const backup = await vault.getBackupStatus();
+      githubController.githubBackup = backup.githubBackup;
+      pendingBackupCount = backup.pendingCount;
+      observedVaultVersion = backup.version;
       vaultPhase = "ready";
       void vault
         .purgeExpiredTrash()
@@ -1439,13 +1438,11 @@ export function createPageController() {
       paletteNotes = notes;
       vaultAttachments = tree.attachments;
       trashedNotes = tree.trashedNotes;
-      const backup = await Promise.all([
-        opened.getGithubBackupState(),
-        opened.countPendingBackupOperations(),
-      ]);
+      const backup = await opened.getBackupStatus();
       if (opened === vault && !disposed) {
-        [githubController.githubBackup, pendingBackupCount] = backup;
-        observedVaultVersion = await opened.getVersion();
+        githubController.githubBackup = backup.githubBackup;
+        pendingBackupCount = backup.pendingCount;
+        observedVaultVersion = backup.version;
       }
     }
   }

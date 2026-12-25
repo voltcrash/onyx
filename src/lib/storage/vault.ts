@@ -1471,6 +1471,22 @@ export class Vault {
     });
   }
 
+  /** Reads the backup state, the changes waiting for it, and the vault version together. */
+  getBackupStatus(): Promise<{
+    githubBackup: GithubBackupState | undefined;
+    pendingCount: number;
+    version: number;
+  }> {
+    return this.#withLock(async () => {
+      const [githubBackup, pendingCount, version] = await Promise.all([
+        this.#database.getGithubBackupState(),
+        this.#database.countBackupOperations(),
+        this.#database.getVaultVersion(),
+      ]);
+      return { githubBackup, pendingCount, version };
+    });
+  }
+
   countPendingBackupOperations(): Promise<number> {
     return this.#withLock(() => this.#database.countBackupOperations());
   }
