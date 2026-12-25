@@ -143,25 +143,7 @@
 
 {#if page.github.restoreModalOpen}
 	{#await import('#lib/components/restore-dialog.svelte') then { default: RestoreDialog }}
-		<RestoreDialog
-			isOnline={page.isOnline}
-			mergeUnlock={page.github.mergeUnlock}
-			onUnlock={() => void page.github.submitMergeUnlock()}
-			restoreState={page.github.restoreState}
-			restoreMessage={page.github.restoreMessage}
-			restoreCommits={page.github.restoreCommits}
-			pendingBackupCount={page.pendingBackupCount}
-			bind:selectedRestoreSha={page.github.selectedRestoreSha}
-			bind:restoreOwner={page.github.restoreOwner}
-			bind:restoreRepository={page.github.restoreRepository}
-			bind:restoreBranch={page.github.restoreBranch}
-			bind:restoreDirectory={page.github.restoreDirectory}
-			bind:restorePassphrase={page.github.restorePassphrase}
-			onClose={() => (page.github.restoreModalOpen = false)}
-			onLoadCommits={() => void page.github.loadRestoreCommits()}
-			onRestore={() => void page.restoreSelectedCommit()}
-			formatCommitDate={page.formatCommitDate}
-		/>
+		<RestoreDialog {page} />
 	{/await}
 {/if}
 
