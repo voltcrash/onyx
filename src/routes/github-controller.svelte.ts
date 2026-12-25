@@ -1,3 +1,4 @@
+import { extend } from "#lib/extend.ts";
 import { errorMessage } from "#lib/errors.ts";
 import { createBackupKey, unlockBackupKey, type BackupEncryption } from "#lib/backup-crypto.ts";
 import type { ConfirmationOptions, ConfirmationRequest } from "./confirmation.svelte.ts";
@@ -46,43 +47,48 @@ interface ControllerHost {
   resetActiveNote: () => void;
   refreshFileTree: () => Promise<NoteMetadata[]>;
 }
+
+class GithubBackup {
+  githubUser = $state<GithubUser>();
+  githubState = $state<GithubState>("disconnected");
+  githubMessage = $state("");
+  githubBackup = $state<GithubBackupState>();
+  backupState = $state<BackupState>("idle");
+  backupMessage = $state("");
+  backupCommitUrl = $state("");
+  autoBackupPaused = $state(false);
+  restoreState = $state<RestoreState>("idle");
+  restoreMessage = $state("");
+  restoreCommits = $state<GithubBackupCommit[]>([]);
+  selectedRestoreSha = $state("");
+  restoreOwner = $state("");
+  restoreRepository = $state("onyx-vault");
+  restoreBranch = $state("main");
+  restoreDirectory = $state("vault");
+  restorePassphrase = $state("");
+  mergeUnlock = $state(false);
+}
+
 export function createGithubController(host: ControllerHost) {
+  const self = new GithubBackup();
   let authenticationRequest = 0;
   let authenticationCleanup: (() => void) | undefined;
   let restoreTimer: number | undefined;
-  let githubUser = $state<GithubUser>();
-  let githubState = $state<GithubState>("disconnected");
-  let githubMessage = $state("");
-  let githubBackup = $state<GithubBackupState>();
-  let backupState = $state<BackupState>("idle");
   let backupSequence = 0;
-  let backupMessage = $state("");
-  let backupCommitUrl = $state("");
   let autoBackupTimer: number | undefined;
-  let autoBackupPaused = $state(false);
   let restoreModalOpen = $state(false);
   let restoreSequence = 0;
   let restoreSource: { configuration: GithubBackupState; version: number } | undefined;
-  let restoreState = $state<RestoreState>("idle");
-  let restoreMessage = $state("");
-  let restoreCommits = $state<GithubBackupCommit[]>([]);
-  let selectedRestoreSha = $state("");
-  let restoreOwner = $state("");
-  let restoreRepository = $state("onyx-vault");
-  let restoreBranch = $state("main");
-  let restoreDirectory = $state("vault");
-  let restorePassphrase = $state("");
-  let mergeUnlock = $state(false);
   let pendingUnlock:
     | { encryption: BackupEncryption; resolve: (passphrase: string | undefined) => void }
     | undefined;
 
   async function requestMergePassphrase(encryption: BackupEncryption): Promise<string | undefined> {
     await host.loadDialogStyles();
-    restorePassphrase = "";
-    restoreMessage = "Enter the passphrase for this backup to continue merging.";
-    restoreState = "idle";
-    mergeUnlock = true;
+    self.restorePassphrase = "";
+    self.restoreMessage = "Enter the passphrase for this backup to continue merging.";
+    self.restoreState = "idle";
+    self.mergeUnlock = true;
     restoreModalOpen = true;
     return new Promise((resolve) => {
       pendingUnlock = { encryption, resolve };
@@ -91,29 +97,29 @@ export function createGithubController(host: ControllerHost) {
 
   async function submitMergeUnlock(): Promise<void> {
     const pending = pendingUnlock;
-    if (!pending || restoreState === "restoring") return;
-    restoreState = "restoring";
-    const passphrase = restorePassphrase;
-    restorePassphrase = "";
+    if (!pending || self.restoreState === "restoring") return;
+    self.restoreState = "restoring";
+    const passphrase = self.restorePassphrase;
+    self.restorePassphrase = "";
     try {
       await unlockBackupKey(pending.encryption, passphrase);
       pendingUnlock = undefined;
-      mergeUnlock = false;
+      self.mergeUnlock = false;
       restoreModalOpen = false;
-      restoreState = "idle";
+      self.restoreState = "idle";
       pending.resolve(passphrase);
     } catch (error) {
-      restoreState = "error";
-      restoreMessage = errorMessage(error, "The backup could not be unlocked.");
+      self.restoreState = "error";
+      self.restoreMessage = errorMessage(error, "The backup could not be unlocked.");
     }
   }
 
   async function configureEncryption(passphrase: string, enabled = true): Promise<void> {
     const opened = host.vault,
-      configuration = githubBackup;
-    if (!opened || !configuration || backupState === "backing-up") return;
+      configuration = self.githubBackup;
+    if (!opened || !configuration || self.backupState === "backing-up") return;
     await opened.runBackupExclusive(async () => {
-      if (opened !== host.vault || configuration !== githubBackup) return;
+      if (opened !== host.vault || configuration !== self.githubBackup) return;
       const current = await opened.getGithubBackupState();
       if (!current || githubTargetKey(current) !== githubTargetKey(configuration))
         throw new Error("The backup target changed. Configure encryption again.");
@@ -121,10 +127,10 @@ export function createGithubController(host: ControllerHost) {
         ? (current.encryption ?? (await createBackupKey(passphrase)).encryption)
         : undefined;
       if (enabled && current.encryption) await unlockBackupKey(current.encryption, passphrase);
-      if (opened !== host.vault || configuration !== githubBackup) return;
+      if (opened !== host.vault || configuration !== self.githubBackup) return;
       await opened.saveGithubBackupState({ ...current, encryption });
-      githubBackup = await opened.getGithubBackupState();
-      backupMessage = enabled
+      self.githubBackup = await opened.getGithubBackupState();
+      self.backupMessage = enabled
         ? "Encrypted backups are enabled and unlocked for this session. Back up now to upload every file encrypted."
         : "The next backup will upload unencrypted files.";
     });
@@ -145,7 +151,7 @@ export function createGithubController(host: ControllerHost) {
   }
 
   async function restoreGitHub(): Promise<void> {
-    if (host.disposed || githubState === "loading") return;
+    if (host.disposed || self.githubState === "loading") return;
     const request = ++authenticationRequest;
     cancelScheduledRestore();
     const result = new URLSearchParams(location.search).get("github");
@@ -165,7 +171,7 @@ export function createGithubController(host: ControllerHost) {
       }
     }
     if (result && result !== "connected") {
-      githubMessage =
+      self.githubMessage =
         result === "configuration"
           ? "GitHub authentication has not been configured for this deployment."
           : result === "denied"
@@ -175,27 +181,31 @@ export function createGithubController(host: ControllerHost) {
               : "GitHub authentication failed. Please try again.";
     }
     if (!host.isOnline) {
-      githubState = githubUser ? "connected" : "disconnected";
+      self.githubState = self.githubUser ? "connected" : "disconnected";
       return;
     }
-    githubState = "loading";
+    self.githubState = "loading";
     try {
       const github = await host.loadGithubModule();
       if (host.disposed || request !== authenticationRequest) return;
       authenticationCleanup ??= github.subscribeGithubAuthentication((user) => {
         if (!host.disposed) {
-          githubUser = user;
-          githubState = user ? "connected" : "disconnected";
+          self.githubUser = user;
+          self.githubState = user ? "connected" : "disconnected";
         }
       });
       const user = await github.restoreGithubSession();
       if (host.disposed || request !== authenticationRequest) return;
-      githubUser = user;
-      githubState = githubUser ? "connected" : githubMessage ? "error" : "disconnected";
+      self.githubUser = user;
+      self.githubState = self.githubUser
+        ? "connected"
+        : self.githubMessage
+          ? "error"
+          : "disconnected";
     } catch (error) {
       if (host.disposed || request !== authenticationRequest) return;
-      githubState = "error";
-      githubMessage = errorMessage(error, "GitHub authentication failed.");
+      self.githubState = "error";
+      self.githubMessage = errorMessage(error, "GitHub authentication failed.");
     }
   }
 
@@ -204,35 +214,35 @@ export function createGithubController(host: ControllerHost) {
     authenticationRequest += 1;
     try {
       await (await host.loadGithubModule()).disconnectGithub();
-      githubUser = undefined;
-      githubState = "disconnected";
-      githubMessage = "";
+      self.githubUser = undefined;
+      self.githubState = "disconnected";
+      self.githubMessage = "";
     } catch (error) {
-      githubState = "error";
-      githubMessage = errorMessage(error, "GitHub could not be disconnected.");
+      self.githubState = "error";
+      self.githubMessage = errorMessage(error, "GitHub could not be disconnected.");
     }
   }
 
   async function connectGitHub(): Promise<void> {
-    if (!host.isOnline || githubState === "loading") return;
-    githubState = "loading";
-    githubMessage = "";
+    if (!host.isOnline || self.githubState === "loading") return;
+    self.githubState = "loading";
+    self.githubMessage = "";
     try {
       await (await host.loadGithubModule()).connectGithub();
     } catch (error) {
-      githubState = "error";
-      githubMessage = errorMessage(error, "GitHub sign-in could not be started.");
+      self.githubState = "error";
+      self.githubMessage = errorMessage(error, "GitHub sign-in could not be started.");
     }
   }
 
   async function beginBackup(): Promise<void> {
-    if (!host.isOnline || !host.vault || backupState === "backing-up") return;
+    if (!host.isOnline || !host.vault || self.backupState === "backing-up") return;
     if (!(await host.settleDraft())) return;
-    if (!githubBackup) {
+    if (!self.githubBackup) {
       void host.openSettings("github").catch(() => undefined);
       return;
     }
-    await runBackup(githubBackup);
+    await runBackup(self.githubBackup);
   }
 
   async function selectBackupRepository(
@@ -253,10 +263,10 @@ export function createGithubController(host: ControllerHost) {
           ? { ...current, ...state }
           : state,
       );
-      githubBackup = await host.vault.getGithubBackupState();
-      backupState = "idle";
-      backupCommitUrl = "";
-      backupMessage = `Backups now target ${state.owner}/${state.repository}.`;
+      self.githubBackup = await host.vault.getGithubBackupState();
+      self.backupState = "idle";
+      self.backupCommitUrl = "";
+      self.backupMessage = `Backups now target ${state.owner}/${state.repository}.`;
       host.settingsSection = "github";
     } catch (error) {
       showBackupError(error);
@@ -267,10 +277,10 @@ export function createGithubController(host: ControllerHost) {
     if (!host.vault) return;
     try {
       await host.vault.clearGithubBackupState();
-      githubBackup = undefined;
-      backupCommitUrl = "";
-      backupState = "idle";
-      backupMessage = "Onyx is no longer backing up to a repository.";
+      self.githubBackup = undefined;
+      self.backupCommitUrl = "";
+      self.backupState = "idle";
+      self.backupMessage = "Onyx is no longer backing up to a repository.";
     } catch (error) {
       showBackupError(error);
     }
@@ -285,15 +295,15 @@ export function createGithubController(host: ControllerHost) {
       automatic?: boolean;
     } = {},
   ): Promise<void> {
-    if (host.disposed || !host.isOnline || !host.vault || backupState === "backing-up") return;
+    if (host.disposed || !host.isOnline || !host.vault || self.backupState === "backing-up") return;
     const opened = host.vault;
     const sequence = ++backupSequence;
     const { automatic = false, ...backupOptions } = options;
-    backupState = "backing-up";
+    self.backupState = "backing-up";
     if (!automatic) {
-      autoBackupPaused = false;
-      backupMessage = "Preparing one GitHub commit…";
-      backupCommitUrl = "";
+      self.autoBackupPaused = false;
+      self.backupMessage = "Preparing one GitHub commit…";
+      self.backupCommitUrl = "";
     }
     let github: Awaited<ReturnType<typeof host.loadGithubModule>> | undefined;
     try {
@@ -305,24 +315,24 @@ export function createGithubController(host: ControllerHost) {
       });
       const pending = await opened.countPendingBackupOperations();
       if (host.disposed || opened !== host.vault || sequence !== backupSequence) return;
-      githubBackup = result.state;
+      self.githubBackup = result.state;
       host.pendingBackupCount = pending;
       if (automatic) {
-        backupState = "idle";
+        self.backupState = "idle";
         return;
       }
-      backupState = "success";
-      backupCommitUrl = result.commitUrl ?? "";
-      backupMessage = result.commitUrl
+      self.backupState = "success";
+      self.backupCommitUrl = result.commitUrl ?? "";
+      self.backupMessage = result.commitUrl
         ? `Backed up ${result.fileCount} ${result.fileCount === 1 ? "file" : "files"} in one commit.`
         : "Your GitHub backup is already up to date.";
     } catch (error) {
       if (host.disposed || opened !== host.vault || sequence !== backupSequence) return;
       if (automatic) {
-        autoBackupPaused = true;
-        backupState = "error";
-        backupCommitUrl = "";
-        backupMessage =
+        self.autoBackupPaused = true;
+        self.backupState = "error";
+        self.backupCommitUrl = "";
+        self.backupMessage =
           github && error instanceof github.GithubBackupConflictError
             ? "Automatic backup paused because GitHub has a newer backup. Back up now to review the changes and choose how to continue."
             : `Automatic backup paused: ${errorMessage(error, "the GitHub backup failed.")} Back up now to try again.`;
@@ -338,7 +348,7 @@ export function createGithubController(host: ControllerHost) {
 
   async function refreshMergedWorkspace(opened: Vault): Promise<void> {
     if (host.disposed || opened !== host.vault) return;
-    githubBackup = await opened.getGithubBackupState();
+    self.githubBackup = await opened.getGithubBackupState();
     const notes = await host.refreshFileTree();
     const selected = notes.find((note) => note.id === host.activeNoteId) ?? notes[0];
     if (selected) await host.loadNote(selected.id);
@@ -346,11 +356,11 @@ export function createGithubController(host: ControllerHost) {
   }
 
   function resetForVaultSwitch(): void {
-    githubBackup = undefined;
-    autoBackupPaused = false;
-    backupState = "idle";
-    backupMessage = "";
-    backupCommitUrl = "";
+    self.githubBackup = undefined;
+    self.autoBackupPaused = false;
+    self.backupState = "idle";
+    self.backupMessage = "";
+    self.backupCommitUrl = "";
   }
 
   function dispose(): void {
@@ -358,7 +368,7 @@ export function createGithubController(host: ControllerHost) {
     authenticationCleanup?.();
     cancelScheduledRestore();
     clearTimeout(autoBackupTimer);
-    mergeUnlock = false;
+    self.mergeUnlock = false;
     pendingUnlock?.resolve(undefined);
     pendingUnlock = undefined;
   }
@@ -372,18 +382,18 @@ export function createGithubController(host: ControllerHost) {
 
   async function runAutoBackup(): Promise<void> {
     autoBackupTimer = undefined;
-    const configuration = githubBackup;
+    const configuration = self.githubBackup;
     if (
       host.disposed ||
       !configuration?.autoBackup ||
       !host.vault ||
       !host.isOnline ||
-      githubState !== "connected" ||
-      autoBackupPaused ||
+      self.githubState !== "connected" ||
+      self.autoBackupPaused ||
       host.workspaceOperation ||
       restoreModalOpen ||
       host.confirmation.request ||
-      backupState === "backing-up"
+      self.backupState === "backing-up"
     )
       return;
     if (host.markdown !== host.lastSavedMarkdown && !(await host.saveDraft())) return;
@@ -391,10 +401,10 @@ export function createGithubController(host: ControllerHost) {
   }
 
   async function setAutoBackup(enabled: boolean): Promise<void> {
-    if (!host.vault || !githubBackup) return;
+    if (!host.vault || !self.githubBackup) return;
     try {
-      githubBackup = await host.vault.setAutoBackup(enabled);
-      if (enabled) autoBackupPaused = false;
+      self.githubBackup = await host.vault.setAutoBackup(enabled);
+      if (enabled) self.autoBackupPaused = false;
     } catch (error) {
       showBackupError(error);
     }
@@ -405,8 +415,8 @@ export function createGithubController(host: ControllerHost) {
     conflict: GithubBackupConflictError,
   ): Promise<void> {
     const opened = host.vault;
-    backupState = "idle";
-    backupMessage = "";
+    self.backupState = "idle";
+    self.backupMessage = "";
     let choice: "merge" | "restore" | undefined;
     const replace = await host.confirmation.ask({
       eyebrow: "Backup & sync",
@@ -435,8 +445,8 @@ export function createGithubController(host: ControllerHost) {
     if (
       host.disposed ||
       opened !== host.vault ||
-      !githubBackup ||
-      githubTargetKey(githubBackup) !== githubTargetKey(configuration)
+      !self.githubBackup ||
+      githubTargetKey(self.githubBackup) !== githubTargetKey(configuration)
     )
       return;
     if (choice === "merge") {
@@ -457,44 +467,45 @@ export function createGithubController(host: ControllerHost) {
       });
       return;
     }
-    backupState = "error";
-    backupMessage =
+    self.backupState = "error";
+    self.backupMessage =
       "Backup paused because GitHub has a newer backup. Back up again to review the changes and choose how to continue.";
   }
 
   function showBackupError(error: unknown): void {
-    backupState = "error";
-    backupMessage =
+    self.backupState = "error";
+    self.backupMessage =
       error instanceof Error && "status" in error && error.status === 422
         ? "GitHub could not update the backup branch. Check the repository and branch settings."
         : errorMessage(error, "The GitHub backup failed.");
   }
 
   async function openRestore(): Promise<void> {
-    if (!host.isOnline || !githubUser || restoreState === "restoring") return;
+    if (!host.isOnline || !self.githubUser || self.restoreState === "restoring") return;
     if (!(await host.settleDraft())) return;
-    restorePassphrase = "";
-    restoreOwner = githubBackup?.owner ?? githubUser.login;
-    restoreRepository = githubBackup?.repository ?? suggestedRepositoryName(host.activeVault);
-    restoreBranch = githubBackup?.branch ?? "main";
-    restoreDirectory = githubBackup?.directory ?? "vault";
-    restoreCommits = [];
-    selectedRestoreSha = "";
-    restoreMessage = "";
+    self.restorePassphrase = "";
+    self.restoreOwner = self.githubBackup?.owner ?? self.githubUser.login;
+    self.restoreRepository =
+      self.githubBackup?.repository ?? suggestedRepositoryName(host.activeVault);
+    self.restoreBranch = self.githubBackup?.branch ?? "main";
+    self.restoreDirectory = self.githubBackup?.directory ?? "vault";
+    self.restoreCommits = [];
+    self.selectedRestoreSha = "";
+    self.restoreMessage = "";
     await host.loadDialogStyles();
     restoreModalOpen = true;
     await loadRestoreCommits();
   }
 
   function restoreConfiguration(): GithubBackupState {
-    if (!githubUser) throw new Error("Sign in with GitHub before restoring a backup");
+    if (!self.githubUser) throw new Error("Sign in with GitHub before restoring a backup");
     return {
-      githubAccountId: githubUser.id,
-      githubAccountLogin: githubUser.login,
-      owner: restoreOwner.trim(),
-      repository: restoreRepository.trim(),
-      branch: restoreBranch.trim(),
-      directory: restoreDirectory.trim().replace(/^\/+|\/+$/g, ""),
+      githubAccountId: self.githubUser.id,
+      githubAccountLogin: self.githubUser.login,
+      owner: self.restoreOwner.trim(),
+      repository: self.restoreRepository.trim(),
+      branch: self.restoreBranch.trim(),
+      directory: self.restoreDirectory.trim().replace(/^\/+|\/+$/g, ""),
       updatedAt: new Date().toISOString(),
     };
   }
@@ -502,26 +513,26 @@ export function createGithubController(host: ControllerHost) {
   function invalidateRestoreSource(): void {
     restoreSequence += 1;
     restoreSource = undefined;
-    selectedRestoreSha = "";
-    restoreCommits = [];
-    restoreState = "idle";
+    self.selectedRestoreSha = "";
+    self.restoreCommits = [];
+    self.restoreState = "idle";
   }
 
   async function loadRestoreCommits(): Promise<void> {
     if (
       !host.isOnline ||
       !host.vault ||
-      restoreState === "restoring" ||
-      !restoreOwner.trim() ||
-      !restoreRepository.trim() ||
-      !restoreBranch.trim()
+      self.restoreState === "restoring" ||
+      !self.restoreOwner.trim() ||
+      !self.restoreRepository.trim() ||
+      !self.restoreBranch.trim()
     )
       return;
     const opened = host.vault;
     const sequence = ++restoreSequence;
-    restoreState = "loading";
-    restoreMessage = "";
-    selectedRestoreSha = "";
+    self.restoreState = "loading";
+    self.restoreMessage = "";
+    self.selectedRestoreSha = "";
     restoreSource = undefined;
     try {
       const configuration = restoreConfiguration();
@@ -529,17 +540,17 @@ export function createGithubController(host: ControllerHost) {
       const version = await opened.getVersion();
       if (host.disposed || sequence !== restoreSequence || opened !== host.vault) return;
       restoreSource = { configuration, version };
-      restoreCommits = commits;
-      selectedRestoreSha = commits[0]?.sha ?? "";
-      restoreMessage = commits.length
+      self.restoreCommits = commits;
+      self.selectedRestoreSha = commits[0]?.sha ?? "";
+      self.restoreMessage = commits.length
         ? ""
         : "No backup commits were found in this repository and directory.";
-      restoreState = "idle";
+      self.restoreState = "idle";
     } catch (error) {
       if (host.disposed || sequence !== restoreSequence || opened !== host.vault) return;
-      restoreCommits = [];
-      restoreState = "error";
-      restoreMessage = errorMessage(error, "GitHub backups could not be loaded.");
+      self.restoreCommits = [];
+      self.restoreState = "error";
+      self.restoreMessage = errorMessage(error, "GitHub backups could not be loaded.");
     }
   }
 
@@ -548,22 +559,22 @@ export function createGithubController(host: ControllerHost) {
       !host.isOnline ||
       !host.vault ||
       !restoreSource ||
-      !selectedRestoreSha ||
-      restoreState === "restoring"
+      !self.selectedRestoreSha ||
+      self.restoreState === "restoring"
     )
       return;
     const opened = host.vault;
     const source = restoreSource;
-    const sha = selectedRestoreSha;
+    const sha = self.selectedRestoreSha;
     if (!(await host.settleDraft())) return;
     const previousSaveState = host.saveState;
     host.resetSearch();
     host.saveState = "loading";
-    restoreState = "restoring";
-    restoreMessage = "Downloading and rebuilding your local vault…";
+    self.restoreState = "restoring";
+    self.restoreMessage = "Downloading and rebuilding your local vault…";
     try {
-      const passphrase = restorePassphrase || undefined;
-      restorePassphrase = "";
+      const passphrase = self.restorePassphrase || undefined;
+      self.restorePassphrase = "";
       const result = await (
         await host.loadGithubModule()
       ).restoreVaultFromGithub(opened, source.configuration, sha, {
@@ -571,23 +582,23 @@ export function createGithubController(host: ControllerHost) {
         passphrase,
       });
       if (host.disposed || opened !== host.vault) return;
-      githubBackup = result.state;
+      self.githubBackup = result.state;
       host.searchQuery = "";
       const notes = await host.refreshFileTree();
       if (notes[0]) await host.loadNote(notes[0].id);
       else host.resetActiveNote();
       restoreModalOpen = false;
-      restoreState = "idle";
-      backupState = "success";
-      backupMessage = `Restored ${result.noteCount} ${result.noteCount === 1 ? "note" : "notes"} and ${result.attachmentCount} ${result.attachmentCount === 1 ? "attachment" : "attachments"} from GitHub.`;
-      backupCommitUrl = restoreCommits.find((commit) => commit.sha === sha)?.url ?? "";
+      self.restoreState = "idle";
+      self.backupState = "success";
+      self.backupMessage = `Restored ${result.noteCount} ${result.noteCount === 1 ? "note" : "notes"} and ${result.attachmentCount} ${result.attachmentCount === 1 ? "attachment" : "attachments"} from GitHub.`;
+      self.backupCommitUrl = self.restoreCommits.find((commit) => commit.sha === sha)?.url ?? "";
     } catch (error) {
       host.saveState = previousSaveState;
-      restoreState = "error";
-      restoreMessage = errorMessage(error, "The GitHub backup could not be restored.");
+      self.restoreState = "error";
+      self.restoreMessage = errorMessage(error, "The GitHub backup could not be restored.");
     }
   }
-  return {
+  return extend(self, {
     dispose,
     resetForVaultSwitch,
     submitMergeUnlock,
@@ -606,108 +617,22 @@ export function createGithubController(host: ControllerHost) {
     openRestore,
     loadRestoreCommits,
     restoreSelectedCommit,
-    get mergeUnlock() {
-      return mergeUnlock;
-    },
-    get restorePassphrase() {
-      return restorePassphrase;
-    },
-    set restorePassphrase(value: string) {
-      restorePassphrase = value;
-    },
-    get githubUser() {
-      return githubUser;
-    },
-    get githubState() {
-      return githubState;
-    },
-    get githubMessage() {
-      return githubMessage;
-    },
-    get githubBackup() {
-      return githubBackup;
-    },
-    set githubBackup(value) {
-      githubBackup = value;
-    },
-    get backupState() {
-      return backupState;
-    },
-    get backupMessage() {
-      return backupMessage;
-    },
-    set backupMessage(value) {
-      backupMessage = value;
-    },
-    get backupCommitUrl() {
-      return backupCommitUrl;
-    },
-    get autoBackupPaused() {
-      return autoBackupPaused;
-    },
+    invalidateRestoreSource,
     get restoreModalOpen() {
       return restoreModalOpen;
     },
     set restoreModalOpen(value) {
-      if (restoreState === "restoring") return;
+      if (self.restoreState === "restoring") return;
       restoreModalOpen = value;
       if (!value) {
         invalidateRestoreSource();
         if (pendingUnlock) {
           pendingUnlock.resolve(undefined);
           pendingUnlock = undefined;
-          mergeUnlock = false;
-          restorePassphrase = "";
+          self.mergeUnlock = false;
+          self.restorePassphrase = "";
         }
       }
     },
-    get restoreState() {
-      return restoreState;
-    },
-    get restoreMessage() {
-      return restoreMessage;
-    },
-    get restoreCommits() {
-      return restoreCommits;
-    },
-    get selectedRestoreSha() {
-      return selectedRestoreSha;
-    },
-    set selectedRestoreSha(value) {
-      if (restoreState === "restoring") return;
-      selectedRestoreSha = value;
-    },
-    get restoreOwner() {
-      return restoreOwner;
-    },
-    set restoreOwner(value) {
-      if (restoreState === "restoring" || value === restoreOwner) return;
-      restoreOwner = value;
-      invalidateRestoreSource();
-    },
-    get restoreRepository() {
-      return restoreRepository;
-    },
-    set restoreRepository(value) {
-      if (restoreState === "restoring" || value === restoreRepository) return;
-      restoreRepository = value;
-      invalidateRestoreSource();
-    },
-    get restoreBranch() {
-      return restoreBranch;
-    },
-    set restoreBranch(value) {
-      if (restoreState === "restoring" || value === restoreBranch) return;
-      restoreBranch = value;
-      invalidateRestoreSource();
-    },
-    get restoreDirectory() {
-      return restoreDirectory;
-    },
-    set restoreDirectory(value) {
-      if (restoreState === "restoring" || value === restoreDirectory) return;
-      restoreDirectory = value;
-      invalidateRestoreSource();
-    },
-  };
+  });
 }
