@@ -8,7 +8,7 @@ import {
 } from "#lib/markdown-utils.ts";
 import { Vault } from "#lib/storage/index.ts";
 import type { NoteMetadata } from "#lib/storage/types.ts";
-import { downloadBlob, type NoteSource } from "#lib/note-output.ts";
+import { createNoteOutput, downloadBlob, type NoteSource } from "#lib/note-output.ts";
 import type { MarkdownTransferFile } from "#lib/markdown-transfer.ts";
 import { tick } from "svelte";
 interface ControllerHost {
@@ -18,7 +18,6 @@ interface ControllerHost {
   loadNote: (id: string) => Promise<void>;
   resetActiveNote: () => void;
   refreshFileTree: () => Promise<NoteMetadata[]>;
-  pendingBackupCount: number;
   readonly markdown: string;
   readonly localAttachmentUrls: LocalAttachmentUrl[];
   readonly activeNoteSourcePath: string | undefined;
@@ -27,10 +26,10 @@ interface ControllerHost {
   };
   readonly activeNoteId: string;
   readonly noteTitle: string;
-  readonly noteOutput: ReturnType<typeof import("#lib/note-output.ts").createNoteOutput>;
   selectNote: (id: string) => Promise<void>;
 }
 export function createTransferController(host: ControllerHost) {
+  const noteOutput = createNoteOutput(() => host.preview.loadMarkdownModule());
   let printing = $state(false);
   let printHtml = $state("");
   let transferState = $state<TransferState>("idle");
@@ -38,56 +37,49 @@ export function createTransferController(host: ControllerHost) {
   let folderInput: HTMLInputElement | undefined = $state();
   let zipInput: HTMLInputElement | undefined = $state();
 
+  /** Runs one import or export at a time, on a vault whose draft is saved. */
+  async function transfer(
+    fallback: string,
+    action: (vault: Vault) => Promise<unknown>,
+  ): Promise<void> {
+    if (!host.vault || transferState === "working") return;
+    transferState = "working";
+    transferMessage = "";
+    try {
+      if (await host.settleDraft()) await action(host.vault);
+      transferState = "idle";
+    } catch (error) {
+      showTransferError(error, fallback);
+    }
+  }
+
+  async function importNotes(vault: Vault, files: MarkdownTransferFile[]): Promise<void> {
+    const { importMarkdownFiles } = await import("#lib/markdown-transfer.ts");
+    await importMarkdownFiles(vault, files);
+    host.searchQuery = "";
+    const notes = await vault.listNotes();
+    if (notes[0]) await host.loadNote(notes[0].id);
+    else host.resetActiveNote();
+    await host.refreshFileTree();
+  }
+
   async function importFolder(files: FileList | null): Promise<void> {
     if (!files?.length) return;
-    try {
+    await transfer("The folder could not be imported.", async (vault) => {
       const { readMarkdownFolder } = await import("#lib/markdown-transfer.ts");
-      await runImport(readMarkdownFolder(files));
-    } catch (error) {
-      showTransferError(error, "The folder could not be imported.");
-    } finally {
-      if (folderInput) folderInput.value = "";
-    }
+      await importNotes(vault, readMarkdownFolder(files));
+    });
+    if (folderInput) folderInput.value = "";
   }
 
   async function importZip(files: FileList | null): Promise<void> {
     const file = files?.[0];
     if (!file) return;
-    transferState = "working";
-    transferMessage = "";
-    try {
+    await transfer("The ZIP archive could not be imported.", async (vault) => {
       const { readMarkdownZip } = await import("#lib/markdown-transfer.ts");
-      const entries = await readMarkdownZip(file);
-      transferState = "idle";
-      await runImport(entries);
-    } catch (error) {
-      showTransferError(error, "The ZIP archive could not be imported.");
-    } finally {
-      if (zipInput) zipInput.value = "";
-    }
-  }
-
-  async function runImport(files: MarkdownTransferFile[]): Promise<void> {
-    if (!host.vault || transferState === "working") return;
-    transferState = "working";
-    transferMessage = "";
-    if (!(await host.settleDraft())) {
-      transferState = "idle";
-      return;
-    }
-    try {
-      const { importMarkdownFiles } = await import("#lib/markdown-transfer.ts");
-      await importMarkdownFiles(host.vault, files);
-      host.searchQuery = "";
-      const notes = await host.vault.listNotes();
-      if (notes[0]) await host.loadNote(notes[0].id);
-      else host.resetActiveNote();
-      await host.refreshFileTree();
-      host.pendingBackupCount = await host.vault.countPendingBackupOperations();
-      transferState = "idle";
-    } catch (error) {
-      showTransferError(error, "The notes could not be imported.");
-    }
+      await importNotes(vault, await readMarkdownZip(file));
+    });
+    if (zipInput) zipInput.value = "";
   }
 
   async function savePdf(): Promise<void> {
@@ -138,7 +130,7 @@ export function createTransferController(host: ControllerHost) {
   async function copyNoteAs(id: string, format: CopyableNoteFormat): Promise<void> {
     await copyToClipboard(async () => {
       const source = await noteSource(id);
-      if (source) await host.noteOutput.copy(source, format);
+      if (source) await noteOutput.copy(source, format);
     });
   }
 
@@ -154,11 +146,11 @@ export function createTransferController(host: ControllerHost) {
       if (!source) return;
       if (format === "html-images" && vault) {
         const { embedLocalImages } = await import("#lib/embed-local-images.ts");
-        await host.noteOutput.downloadHtml(source, (body) =>
+        await noteOutput.downloadHtml(source, (body) =>
           embedLocalImages(body, vault, id, source.sourcePath),
         );
       } else {
-        await host.noteOutput.download(source, format === "html-images" ? "html" : format);
+        await noteOutput.download(source, format === "html-images" ? "html" : format);
       }
     } catch (error) {
       showTransferError(error, "The note could not be exported.");
@@ -166,71 +158,45 @@ export function createTransferController(host: ControllerHost) {
   }
 
   async function exportZip(): Promise<void> {
-    if (!host.vault || transferState === "working") return;
-    transferState = "working";
-    transferMessage = "";
-    if (!(await host.settleDraft())) {
-      transferState = "idle";
-      return;
-    }
-    try {
+    await transfer("The ZIP archive could not be created.", async (vault) => {
       const { createMarkdownExport, createMarkdownZip } = await import("#lib/markdown-transfer.ts");
-      const files = await createMarkdownExport(host.vault);
-      const archive = await createMarkdownZip(files);
+      const archive = await createMarkdownZip(await createMarkdownExport(vault));
       downloadBlob(archive, `onyx-markdown-${new Date().toISOString().slice(0, 10)}.zip`);
-      transferState = "idle";
-    } catch (error) {
-      showTransferError(error, "The ZIP archive could not be created.");
-    }
+    });
   }
 
   async function exportFolder(): Promise<void> {
     if (!host.vault || transferState === "working") return;
-    const picker = (
-      window as Window & {
-        showDirectoryPicker?: (options?: {
-          mode: "readwrite";
-        }) => Promise<FileSystemDirectoryHandle>;
-      }
-    ).showDirectoryPicker;
-    if (!picker) {
+    const fallback = "The notes could not be exported to that folder.";
+    if (typeof globalThis.showDirectoryPicker !== "function") {
       showTransferError(
         undefined,
         "This browser cannot export to a folder. Export a ZIP archive instead.",
       );
       return;
     }
+    let directory: FileSystemDirectoryHandle;
     try {
-      const directory = await picker.call(window, { mode: "readwrite" });
-      transferState = "working";
-      transferMessage = "";
-      if (!(await host.settleDraft())) {
-        transferState = "idle";
-        return;
-      }
+      directory = await showDirectoryPicker({ mode: "readwrite" });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError"))
+        showTransferError(error, fallback);
+      return;
+    }
+    await transfer(fallback, async (vault) => {
       const { createMarkdownExport, writeMarkdownFolder } =
         await import("#lib/markdown-transfer.ts");
-      const files = await createMarkdownExport(host.vault);
-      await writeMarkdownFolder(directory, files);
-      transferState = "idle";
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-      showTransferError(error, "The notes could not be exported to that folder.");
-    } finally {
-      if (transferState === "working") transferState = "idle";
-    }
+      await writeMarkdownFolder(directory, await createMarkdownExport(vault));
+    });
   }
 
   function showTransferError(error: unknown, fallback: string): void {
     transferState = "error";
-    transferMessage = error instanceof Error && error.message ? error.message : fallback;
+    transferMessage = errorMessage(error, fallback);
   }
   return {
     importFolder,
     importZip,
-    runImport,
-    savePdf,
-    noteSource,
     copyToClipboard,
     copyNoteAs,
     exportNoteAs,
@@ -239,9 +205,6 @@ export function createTransferController(host: ControllerHost) {
     showTransferError,
     get transferState() {
       return transferState;
-    },
-    set transferState(value) {
-      transferState = value;
     },
     get transferMessage() {
       return transferMessage;
@@ -264,14 +227,8 @@ export function createTransferController(host: ControllerHost) {
     get printing() {
       return printing;
     },
-    set printing(value) {
-      printing = value;
-    },
     get printHtml() {
       return printHtml;
-    },
-    set printHtml(value) {
-      printHtml = value;
     },
   };
 }

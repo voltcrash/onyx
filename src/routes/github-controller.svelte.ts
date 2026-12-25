@@ -14,22 +14,20 @@ import { githubTargetKey } from "#lib/storage/types.ts";
 import type { GithubBackupState, NoteMetadata } from "#lib/storage/types.ts";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
+
+const AUTO_BACKUP_DELAY_MS = 2 * 60_000;
+
 interface ControllerHost {
   readonly disposed: boolean;
-  authenticationRequest: number;
-  githubRestoreTimer: number | undefined;
   readonly activeVaultId: string;
   readonly activeNoteId: string;
   readonly isOnline: boolean;
   loadGithubModule: () => Promise<typeof import("#lib/github.ts")>;
-  authenticationCleanup: (() => void) | undefined;
   readonly vault: Vault | undefined;
   settleDraft: () => Promise<boolean>;
   openSettings: (target?: SettingsSection) => Promise<void>;
   settingsSection: SettingsSection;
-  readonly settingsOpen: boolean;
   pendingBackupCount: number;
-  readonly AUTO_BACKUP_DELAY_MS: number;
   readonly workspaceOperation: string | undefined;
   confirmation: {
     readonly request: ConfirmationRequest | undefined;
@@ -49,6 +47,9 @@ interface ControllerHost {
   refreshFileTree: () => Promise<NoteMetadata[]>;
 }
 export function createGithubController(host: ControllerHost) {
+  let authenticationRequest = 0;
+  let authenticationCleanup: (() => void) | undefined;
+  let restoreTimer: number | undefined;
   let githubUser = $state<GithubUser>();
   let githubState = $state<GithubState>("disconnected");
   let githubMessage = $state("");
@@ -129,13 +130,24 @@ export function createGithubController(host: ControllerHost) {
     });
   }
 
+  /** Restores the session after `delay`, or at once when returning from GitHub. */
+  function scheduleRestore(delay: number): void {
+    if (new URLSearchParams(location.search).has("github")) void restoreGitHub();
+    else restoreTimer = window.setTimeout(() => void restoreGitHub(), delay);
+  }
+
+  /** Returns whether a restore was still waiting. */
+  function cancelScheduledRestore(): boolean {
+    const scheduled = restoreTimer !== undefined;
+    clearTimeout(restoreTimer);
+    restoreTimer = undefined;
+    return scheduled;
+  }
+
   async function restoreGitHub(): Promise<void> {
     if (host.disposed || githubState === "loading") return;
-    const request = ++host.authenticationRequest;
-    if (host.githubRestoreTimer !== undefined) {
-      window.clearTimeout(host.githubRestoreTimer);
-      host.githubRestoreTimer = undefined;
-    }
+    const request = ++authenticationRequest;
+    cancelScheduledRestore();
     const result = new URLSearchParams(location.search).get("github");
     if (result) {
       try {
@@ -169,19 +181,19 @@ export function createGithubController(host: ControllerHost) {
     githubState = "loading";
     try {
       const github = await host.loadGithubModule();
-      if (host.disposed || request !== host.authenticationRequest) return;
-      host.authenticationCleanup ??= github.subscribeGithubAuthentication((user) => {
+      if (host.disposed || request !== authenticationRequest) return;
+      authenticationCleanup ??= github.subscribeGithubAuthentication((user) => {
         if (!host.disposed) {
           githubUser = user;
           githubState = user ? "connected" : "disconnected";
         }
       });
       const user = await github.restoreGithubSession();
-      if (host.disposed || request !== host.authenticationRequest) return;
+      if (host.disposed || request !== authenticationRequest) return;
       githubUser = user;
       githubState = githubUser ? "connected" : githubMessage ? "error" : "disconnected";
     } catch (error) {
-      if (host.disposed || request !== host.authenticationRequest) return;
+      if (host.disposed || request !== authenticationRequest) return;
       githubState = "error";
       githubMessage = errorMessage(error, "GitHub authentication failed.");
     }
@@ -189,7 +201,7 @@ export function createGithubController(host: ControllerHost) {
 
   async function disconnectGitHub(): Promise<void> {
     if (!host.isOnline) return;
-    host.authenticationRequest += 1;
+    authenticationRequest += 1;
     try {
       await (await host.loadGithubModule()).disconnectGithub();
       githubUser = undefined;
@@ -327,7 +339,6 @@ export function createGithubController(host: ControllerHost) {
   async function refreshMergedWorkspace(opened: Vault): Promise<void> {
     if (host.disposed || opened !== host.vault) return;
     githubBackup = await opened.getGithubBackupState();
-    host.pendingBackupCount = await opened.countPendingBackupOperations();
     const notes = await host.refreshFileTree();
     const selected = notes.find((note) => note.id === host.activeNoteId) ?? notes[0];
     if (selected) await host.loadNote(selected.id);
@@ -343,8 +354,10 @@ export function createGithubController(host: ControllerHost) {
   }
 
   function dispose(): void {
+    authenticationRequest += 1;
+    authenticationCleanup?.();
+    cancelScheduledRestore();
     clearTimeout(autoBackupTimer);
-    autoBackupTimer = undefined;
     mergeUnlock = false;
     pendingUnlock?.resolve(undefined);
     pendingUnlock = undefined;
@@ -353,7 +366,7 @@ export function createGithubController(host: ControllerHost) {
   function scheduleAutoBackup(due: boolean): void {
     window.clearTimeout(autoBackupTimer);
     autoBackupTimer = due
-      ? window.setTimeout(() => void runAutoBackup(), host.AUTO_BACKUP_DELAY_MS)
+      ? window.setTimeout(() => void runAutoBackup(), AUTO_BACKUP_DELAY_MS)
       : undefined;
   }
 
@@ -451,19 +464,10 @@ export function createGithubController(host: ControllerHost) {
 
   function showBackupError(error: unknown): void {
     backupState = "error";
-    backupMessage = isGithubStatus(error, 422)
-      ? "GitHub could not update the backup branch. Check the repository and branch settings."
-      : error instanceof Error
-        ? error.message
-        : "The GitHub backup failed.";
-  }
-
-  function isGithubStatus(error: unknown, status: number): boolean {
-    return (
-      error instanceof Error &&
-      "status" in error &&
-      (error as Error & { status?: unknown }).status === status
-    );
+    backupMessage =
+      error instanceof Error && "status" in error && error.status === 422
+        ? "GitHub could not update the backup branch. Check the repository and branch settings."
+        : errorMessage(error, "The GitHub backup failed.");
   }
 
   async function openRestore(): Promise<void> {
@@ -568,7 +572,6 @@ export function createGithubController(host: ControllerHost) {
       });
       if (host.disposed || opened !== host.vault) return;
       githubBackup = result.state;
-      host.pendingBackupCount = await host.vault.countPendingBackupOperations();
       host.searchQuery = "";
       const notes = await host.refreshFileTree();
       if (notes[0]) await host.loadNote(notes[0].id);
@@ -589,6 +592,8 @@ export function createGithubController(host: ControllerHost) {
     resetForVaultSwitch,
     submitMergeUnlock,
     configureEncryption,
+    scheduleRestore,
+    cancelScheduledRestore,
     restoreGitHub,
     disconnectGitHub,
     connectGitHub,
@@ -615,9 +620,6 @@ export function createGithubController(host: ControllerHost) {
     },
     get githubState() {
       return githubState;
-    },
-    set githubState(value) {
-      githubState = value;
     },
     get githubMessage() {
       return githubMessage;

@@ -14,7 +14,7 @@ export function createDraftController(
     clearing(): boolean;
     reportError(message: string): void;
     saved(vault: Vault, note: Note): Promise<void>;
-    openCopy(vault: Vault, id: string): Promise<void>;
+    openCopy(id: string): Promise<void>;
   },
 ) {
   let lastSavedMarkdown = $state(initialMarkdown);
@@ -119,7 +119,7 @@ export function createDraftController(
     for (let index = 2; taken.has(name.toLocaleLowerCase()); index += 1)
       name = normalizeFileName(`${base} ${index}`);
     const copy = await vault.saveNote({ title: base, markdown: contents, sourcePath: name });
-    if (vault === host.vault()) await host.openCopy(vault, copy.id);
+    if (vault === host.vault()) await host.openCopy(copy.id);
   }
 
   return {

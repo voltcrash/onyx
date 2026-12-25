@@ -89,7 +89,6 @@ import { createConfirmation } from "./confirmation.svelte.ts";
 import { createWikiLinkResolver, splitWikiTarget } from "#lib/wikilinks.ts";
 import { paletteCommands, type PaletteActions, type PaletteCommand } from "./palette-commands.ts";
 
-import { createNoteOutput } from "#lib/note-output.ts";
 import { basename, decodePath, fileStem, isPathWithin, parentPath } from "#lib/paths.ts";
 
 import { createInitialMarkdown } from "./welcome-note.ts";
@@ -110,7 +109,6 @@ import { page } from "$app/state";
 const NOTE_PAGE_SIZE = 100;
 const PREVIEW_SETTLE_MS = 160;
 const DEFERRED_STARTUP_DELAY_MS = 8_000;
-const AUTO_BACKUP_DELAY_MS = 2 * 60_000;
 // Matches the single-column breakpoint in the responsive stylesheet.
 const NARROW_VIEWPORT = "(max-width: 900px)";
 
@@ -127,270 +125,6 @@ export function createPageController() {
     searchTimer = undefined;
     searchSequence += 1;
   }
-
-  const fileTreeController = createFileTreeController({
-    get vault() {
-      return vault;
-    },
-    get transferController() {
-      return transferController;
-    },
-    get settleDraft() {
-      return settleDraft;
-    },
-    get saveState() {
-      return draft.status;
-    },
-    set saveState(value) {
-      draft.status = value;
-    },
-    get searchQuery() {
-      return searchQuery;
-    },
-    set searchQuery(value) {
-      searchQuery = value;
-    },
-    get loadNote() {
-      return loadNote;
-    },
-    get refreshFileTree() {
-      return refreshFileTree;
-    },
-    get editor() {
-      return editor;
-    },
-    get storageError() {
-      return storageError;
-    },
-    set storageError(value) {
-      storageError = value;
-    },
-    get markdown() {
-      return markdown;
-    },
-    get lastSavedMarkdown() {
-      return draft.lastSavedMarkdown;
-    },
-    get folders() {
-      return folders;
-    },
-    set folders(value) {
-      folders = value;
-    },
-    get pendingBackupCount() {
-      return pendingBackupCount;
-    },
-    set pendingBackupCount(value) {
-      pendingBackupCount = value;
-    },
-    get attachmentFolder() {
-      return attachmentFolder;
-    },
-    get activeNoteId() {
-      return activeNoteId;
-    },
-    get renameAttachmentFolder() {
-      return renameAttachmentFolder;
-    },
-    get resetActiveNote() {
-      return resetActiveNote;
-    },
-    get imagePreview() {
-      return imagePreview;
-    },
-    get closeImagePreview() {
-      return closeImagePreview;
-    },
-    get localAttachmentUrls() {
-      return localAttachmentUrls;
-    },
-    set localAttachmentUrls(value) {
-      localAttachmentUrls = value;
-    },
-    get preview() {
-      return preview;
-    },
-    get selectNote() {
-      return selectNote;
-    },
-    get confirmation() {
-      return confirmation;
-    },
-    get trashedNotes() {
-      return trashedNotes;
-    },
-    get paletteOpen() {
-      return paletteOpen;
-    },
-    get closePalette() {
-      return closePalette;
-    },
-    get find() {
-      return find;
-    },
-  });
-
-  const preferencesController = createPreferencesController();
-
-  const transferController = createTransferController({
-    get vault() {
-      return vault;
-    },
-    get settleDraft() {
-      return settleDraft;
-    },
-    get searchQuery() {
-      return searchQuery;
-    },
-    set searchQuery(value) {
-      searchQuery = value;
-    },
-    get loadNote() {
-      return loadNote;
-    },
-    get resetActiveNote() {
-      return resetActiveNote;
-    },
-    get refreshFileTree() {
-      return refreshFileTree;
-    },
-    get pendingBackupCount() {
-      return pendingBackupCount;
-    },
-    set pendingBackupCount(value) {
-      pendingBackupCount = value;
-    },
-    get markdown() {
-      return markdown;
-    },
-    get localAttachmentUrls() {
-      return localAttachmentUrls;
-    },
-    get activeNoteSourcePath() {
-      return activeNoteSourcePath;
-    },
-    get preview() {
-      return preview;
-    },
-    get activeNoteId() {
-      return activeNoteId;
-    },
-    get noteTitle() {
-      return noteTitle;
-    },
-    get noteOutput() {
-      return noteOutput;
-    },
-    get selectNote() {
-      return selectNote;
-    },
-  });
-
-  const githubController = createGithubController({
-    get disposed() {
-      return disposed;
-    },
-    get authenticationRequest() {
-      return authenticationRequest;
-    },
-    set authenticationRequest(value) {
-      authenticationRequest = value;
-    },
-    get githubRestoreTimer() {
-      return githubRestoreTimer;
-    },
-    set githubRestoreTimer(value) {
-      githubRestoreTimer = value;
-    },
-    get activeVaultId() {
-      return activeVaultId;
-    },
-    get activeNoteId() {
-      return activeNoteId;
-    },
-    get isOnline() {
-      return isOnline;
-    },
-    get loadGithubModule() {
-      return loadGithubModule;
-    },
-    get authenticationCleanup() {
-      return authenticationCleanup;
-    },
-    set authenticationCleanup(value) {
-      authenticationCleanup = value;
-    },
-    get vault() {
-      return vault;
-    },
-    get settleDraft() {
-      return settleDraft;
-    },
-    get openSettings() {
-      return openSettings;
-    },
-    get settingsSection() {
-      return settingsSection;
-    },
-    set settingsSection(value) {
-      setSettingsSection(value);
-    },
-    get settingsOpen() {
-      return settingsOpen;
-    },
-    get pendingBackupCount() {
-      return pendingBackupCount;
-    },
-    set pendingBackupCount(value) {
-      pendingBackupCount = value;
-    },
-    get AUTO_BACKUP_DELAY_MS() {
-      return AUTO_BACKUP_DELAY_MS;
-    },
-    get workspaceOperation() {
-      return workspaceOperation;
-    },
-    get confirmation() {
-      return confirmation;
-    },
-    get markdown() {
-      return markdown;
-    },
-    get lastSavedMarkdown() {
-      return draft.lastSavedMarkdown;
-    },
-    get saveDraft() {
-      return saveDraft;
-    },
-    get activeVault() {
-      return activeVault;
-    },
-    get loadDialogStyles() {
-      return loadDialogStyles;
-    },
-    get saveState() {
-      return draft.status;
-    },
-    set saveState(value) {
-      draft.status = value;
-    },
-    resetSearch,
-    get searchQuery() {
-      return searchQuery;
-    },
-    set searchQuery(value) {
-      searchQuery = value;
-    },
-    get loadNote() {
-      return loadNote;
-    },
-    get resetActiveNote() {
-      return resetActiveNote;
-    },
-    get refreshFileTree() {
-      return refreshFileTree;
-    },
-  });
 
   const initialMarkdown = createInitialMarkdown("meta");
   const draft = createDraftController(initialMarkdown, {
@@ -413,13 +147,135 @@ export function createPageController() {
         );
       }
     },
-    async openCopy(opened, id) {
+    async openCopy(id) {
       await loadNote(id);
       await refreshFileTree();
-      pendingBackupCount = await opened.countPendingBackupOperations();
     },
   });
   const { saveDraft, settleDraft, queueSave, saveConflictCopy } = draft;
+
+  const preferencesController = createPreferencesController();
+  const confirmation = createConfirmation(loadDialogStyles);
+
+  // Shared by the controllers below, which read it only once everything here exists.
+  const host = {
+    get vault() {
+      return vault;
+    },
+    get activeVault() {
+      return activeVault;
+    },
+    get activeVaultId() {
+      return activeVaultId;
+    },
+    get disposed() {
+      return disposed;
+    },
+    get isOnline() {
+      return isOnline;
+    },
+    get workspaceOperation() {
+      return workspaceOperation;
+    },
+    get markdown() {
+      return markdown;
+    },
+    get editor() {
+      return editor;
+    },
+    get activeNoteId() {
+      return activeNoteId;
+    },
+    get activeNoteSourcePath() {
+      return activeNoteSourcePath;
+    },
+    get noteTitle() {
+      return noteTitle;
+    },
+    get attachmentFolder() {
+      return attachmentFolder;
+    },
+    get imagePreview() {
+      return imagePreview;
+    },
+    get trashedNotes() {
+      return trashedNotes;
+    },
+    get paletteOpen() {
+      return paletteOpen;
+    },
+    get lastSavedMarkdown() {
+      return draft.lastSavedMarkdown;
+    },
+    get preview(): ReturnType<typeof createPreviewRenderer> {
+      return preview;
+    },
+    get find(): ReturnType<typeof createFindReplace> {
+      return find;
+    },
+    get transferController(): ReturnType<typeof createTransferController> {
+      return transferController;
+    },
+    get saveState() {
+      return draft.status;
+    },
+    set saveState(value) {
+      draft.status = value;
+    },
+    get searchQuery() {
+      return searchQuery;
+    },
+    set searchQuery(value) {
+      searchQuery = value;
+    },
+    get storageError() {
+      return storageError;
+    },
+    set storageError(value) {
+      storageError = value;
+    },
+    get folders() {
+      return folders;
+    },
+    set folders(value) {
+      folders = value;
+    },
+    get pendingBackupCount() {
+      return pendingBackupCount;
+    },
+    set pendingBackupCount(value) {
+      pendingBackupCount = value;
+    },
+    get localAttachmentUrls() {
+      return localAttachmentUrls;
+    },
+    set localAttachmentUrls(value) {
+      localAttachmentUrls = value;
+    },
+    get settingsSection() {
+      return settingsSection;
+    },
+    set settingsSection(value) {
+      setSettingsSection(value);
+    },
+    confirmation,
+    settleDraft,
+    saveDraft,
+    loadNote,
+    selectNote,
+    resetActiveNote,
+    refreshFileTree,
+    renameAttachmentFolder,
+    closeImagePreview,
+    closePalette,
+    resetSearch,
+    openSettings,
+    loadDialogStyles,
+    loadGithubModule,
+  };
+  const fileTreeController = createFileTreeController(host);
+  const transferController = createTransferController(host);
+  const githubController = createGithubController(host);
 
   let vault = $state<Vault>();
   let vaults = $state<VaultDescriptor[]>([]);
@@ -490,7 +346,6 @@ export function createPageController() {
     loadLazyStylesModule().then((module) => module.loadDialogStyles()),
   );
   let serviceWorkerTimer: number | undefined;
-  let githubRestoreTimer: number | undefined;
   let settingsOpener: HTMLElement | undefined;
   let settingsRequest = 0;
   let sidebarDragCleanup: (() => void) | undefined;
@@ -512,8 +367,6 @@ export function createPageController() {
   let pendingNavigation: (() => Promise<void>) | undefined;
   let vaultPhase = $state<"closed" | "opening" | "ready" | "failed" | "closing">("closed");
   let startupFrame: number | undefined;
-  let authenticationCleanup: (() => void) | undefined;
-  let authenticationRequest = 0;
 
   function workspaceCommand<Args extends unknown[]>(
     action: (...args: Args) => Promise<void>,
@@ -770,10 +623,7 @@ export function createPageController() {
     settle: settleDraft,
     prepare: loadDialogStyles,
     open: (id) => navigateToNote(id),
-    refresh: async () => {
-      await refreshFileTree();
-      pendingBackupCount = await vault!.countPendingBackupOperations();
-    },
+    refresh: async () => void (await refreshFileTree()),
     showError: (message) => {
       storageError = message;
     },
@@ -787,12 +637,8 @@ export function createPageController() {
     reload: async () => {
       await loadNote(activeNoteId);
       await refreshFileTree();
-      pendingBackupCount = await vault!.countPendingBackupOperations();
     },
   });
-
-  const noteOutput = createNoteOutput(() => preview.loadMarkdownModule());
-  const confirmation = createConfirmation(() => loadDialogStyles());
 
   function loadDialogStyles(): Promise<void> {
     return dialogStyles.load();
@@ -915,8 +761,7 @@ export function createPageController() {
       })
       .then(() => syncHistoryState(activeNoteId, true))
       .finally(scheduleServiceWorkerRegistration);
-    if (isOnline) scheduleGithubRestore();
-    else githubController.githubState = "disconnected";
+    if (isOnline) githubController.scheduleRestore(DEFERRED_STARTUP_DELAY_MS);
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (markdown === draft.lastSavedMarkdown) return;
       event.preventDefault();
@@ -932,10 +777,7 @@ export function createPageController() {
     const onOffline = () => {
       isOnline = false;
       if (githubController.restoreState !== "restoring") githubController.restoreModalOpen = false;
-      if (githubRestoreTimer !== undefined) {
-        window.clearTimeout(githubRestoreTimer);
-        githubRestoreTimer = undefined;
-      }
+      githubController.cancelScheduledRestore();
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden" && markdown !== draft.lastSavedMarkdown)
@@ -976,8 +818,6 @@ export function createPageController() {
       vaultGeneration += 1;
       noteLoadSequence += 1;
       searchSequence += 1;
-      authenticationRequest += 1;
-      authenticationCleanup?.();
       confirmation.dispose();
       find.dispose();
       sidebarDragCleanup?.();
@@ -997,7 +837,6 @@ export function createPageController() {
       if (previewFrame !== undefined) window.cancelAnimationFrame(previewFrame);
       if (previewSettleTimer !== undefined) window.clearTimeout(previewSettleTimer);
       if (serviceWorkerTimer) window.clearTimeout(serviceWorkerTimer);
-      if (githubRestoreTimer) window.clearTimeout(githubRestoreTimer);
       githubController.dispose();
       unsubscribeVault?.();
       preview.dispose();
@@ -1024,23 +863,9 @@ export function createPageController() {
     }, DEFERRED_STARTUP_DELAY_MS);
   }
 
-  function scheduleGithubRestore(): void {
-    if (disposed || githubController.githubState === "loading" || githubRestoreTimer !== undefined)
-      return;
-    const hasGithubCallback = new URLSearchParams(location.search).has("github");
-    if (hasGithubCallback) {
-      void githubController.restoreGitHub();
-      return;
-    }
-    githubRestoreTimer = window.setTimeout(() => {
-      githubRestoreTimer = undefined;
-      void githubController.restoreGitHub();
-    }, DEFERRED_STARTUP_DELAY_MS);
-  }
-
   function setSettingsSection(value: SettingsSection): void {
     settingsSection = value;
-    if (value === "github" && isOnline && githubRestoreTimer !== undefined) {
+    if (value === "github" && isOnline && githubController.cancelScheduledRestore()) {
       void githubController.restoreGitHub();
     }
   }
@@ -1211,11 +1036,7 @@ export function createPageController() {
       void vault
         .purgeExpiredTrash()
         .then(async (purged) => {
-          if (purged.length === 0 || opened !== vault || disposed) return;
-          const count = await opened.countPendingBackupOperations().catch(() => undefined);
-          if (opened !== vault || disposed) return;
-          if (count !== undefined) pendingBackupCount = count;
-          await refreshFileTree();
+          if (purged.length > 0 && opened === vault && !disposed) await refreshFileTree();
         })
         .catch(() => undefined);
       appendNativeDirectoryNotice();
@@ -1234,30 +1055,19 @@ export function createPageController() {
   async function selectVault(id: string): Promise<void> {
     if (id === activeVaultId || transferController.transferState === "working") return;
     if (!vaults.some((candidate) => candidate.id === id) || !(await settleDraft())) return;
-    try {
-      const registry = await writeVaultRegistry({ activeId: id, vaults });
-      vaults = registry.vaults;
-      activeVaultId = id;
-      await reopenVault();
-    } catch (error) {
-      storageError = errorMessage(error, "The vault could not be selected.");
-    }
+    await activateVault(id, vaults);
+  }
+
+  async function activateVault(id: string, next: VaultDescriptor[]): Promise<void> {
+    vaults = (await writeVaultRegistry({ activeId: id, vaults: next })).vaults;
+    activeVaultId = id;
+    await reopenVault();
   }
 
   async function createVault(name = "Notes"): Promise<void> {
     if (transferController.transferState === "working" || !(await settleDraft())) return;
-    try {
-      const descriptor = createVaultDescriptor(name, vaults);
-      const registry = await writeVaultRegistry({
-        activeId: descriptor.id,
-        vaults: [...vaults, descriptor],
-      });
-      vaults = registry.vaults;
-      activeVaultId = descriptor.id;
-      await reopenVault();
-    } catch (error) {
-      storageError = errorMessage(error, "The vault could not be created.");
-    }
+    const descriptor = createVaultDescriptor(name, vaults);
+    await activateVault(descriptor.id, [...vaults, descriptor]);
   }
 
   async function renameVault(id: string, name: string): Promise<void> {
@@ -1268,21 +1078,8 @@ export function createPageController() {
       trimmed,
       vaults.filter((candidate) => candidate.id !== id),
     );
-    try {
-      const registry = await writeVaultRegistry(
-        {
-          activeId: activeVaultId,
-          vaults: vaults.map((candidate) =>
-            candidate.id === id ? { ...candidate, name: unique } : candidate,
-          ),
-        },
-        id,
-      );
-      vaults = registry.vaults;
-    } catch (error) {
-      storageError = errorMessage(error, "The vault name could not be saved.");
-      throw error;
-    }
+    const next = vaults.map((vault) => (vault.id === id ? { ...vault, name: unique } : vault));
+    vaults = (await writeVaultRegistry({ activeId: activeVaultId, vaults: next }, id)).vaults;
   }
 
   async function reopenVault(): Promise<void> {
@@ -1588,14 +1385,9 @@ export function createPageController() {
 
   async function linkUnlinkedMention(mention: (typeof unlinkedMentions)[number]): Promise<void> {
     if (!vault || !(await settleDraft())) return;
-    try {
-      await vault.linkMention(mention.noteId, activeNoteId, mention.start, mention.end);
-      await refreshFileTree();
-      await refreshBacklinks();
-      pendingBackupCount = await vault.countPendingBackupOperations();
-    } catch (cause) {
-      storageError = cause instanceof Error ? cause.message : "The mention could not be linked.";
-    }
+    await vault.linkMention(mention.noteId, activeNoteId, mention.start, mention.end);
+    await refreshFileTree();
+    await refreshBacklinks();
   }
 
   async function navigateOutline(heading: NoteHeading, index: number): Promise<void> {
@@ -1636,8 +1428,13 @@ export function createPageController() {
   }
 
   async function refreshFileTree(): Promise<NoteMetadata[]> {
-    if (!vault) return [];
-    const tree = await vault.listFileTree();
+    const opened = vault;
+    if (!opened) return [];
+    const [tree, pending] = await Promise.all([
+      opened.listFileTree(),
+      opened.countPendingBackupOperations(),
+    ]);
+    if (opened === vault) pendingBackupCount = pending;
     folders = tree.folders;
     vaultAttachments = tree.attachments;
     trashedNotes = tree.trashedNotes;
@@ -2011,31 +1808,23 @@ export function createPageController() {
 
   async function renameAttachmentFolder(requested: string): Promise<boolean> {
     const next = normalizeAttachmentFolder(requested);
-    if (!next) {
-      storageError =
-        'Choose a folder name without . or .. segments or the characters < > : " | ? * # %.';
-      return false;
-    }
+    if (!next)
+      throw new Error(
+        'Choose a folder name without . or .. segments or the characters < > : " | ? * # %.',
+      );
     const previous = attachmentFolder;
     if (next === previous) return true;
-    if (!vault) return false;
-    if (transferController.transferState === "working" || !(await settleDraft())) return false;
-    const currentVault = vault;
-    try {
-      if (folders.some((folder) => isPathWithin(folder.path, next)))
-        throw new Error("Choose an unused attachment folder");
-      await currentVault.moveFolder(previous, next, previous, true);
-      attachmentFolder = next;
-      writeLocalStorage(attachmentPreferenceKey("attachment-folder"), next);
-      if (activeNoteId) await loadNote(activeNoteId);
-      await refreshFileTree();
-      pendingBackupCount = await currentVault.countPendingBackupOperations();
-      storageError = "";
-      return true;
-    } catch (error) {
-      storageError = errorMessage(error, "The attachments folder could not be renamed.");
+    if (!vault || transferController.transferState === "working" || !(await settleDraft()))
       return false;
-    }
+    if (folders.some((folder) => isPathWithin(folder.path, next)))
+      throw new Error("Choose an unused attachment folder");
+    await vault.moveFolder(previous, next, previous, true);
+    attachmentFolder = next;
+    writeLocalStorage(attachmentPreferenceKey("attachment-folder"), next);
+    if (activeNoteId) await loadNote(activeNoteId);
+    await refreshFileTree();
+    storageError = "";
+    return true;
   }
 
   async function previewAttachment(id: string): Promise<void> {
