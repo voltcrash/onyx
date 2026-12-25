@@ -263,8 +263,8 @@ definitions (six job instances once the three Chromium shards expand):
 
 All jobs use `setup-vp` to select Node.js from `package.json`, Vite+ from the workspace catalog,
 and pnpm from `packageManager`. Dependencies are installed through `vp` with a frozen lockfile;
-the pnpm download store is cached by platform and lockfile. Browser jobs cache Playwright browser
-binaries by OS and `@playwright/test` version, installing OS system dependencies on cache hits.
+the pnpm download store is cached by platform and lockfile. Browser jobs download only the browser
+they test, which is quicker than restoring it from a cache. Chromium needs no extra system packages.
 
 Check and build jobs have a ten-minute timeout; browser test jobs have fifteen minutes. New commits
 cancel older runs on the same pull request. Pushes to `main` do not cancel an in-progress run.

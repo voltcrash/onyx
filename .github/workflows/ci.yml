@@ -94,22 +94,9 @@ jobs:
         with:
           name: cloudflare-build
           path: .svelte-kit
-      - name: Resolve Playwright version
-        id: playwright
-        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright Chromium
-        id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright.outputs.version }}
       - name: Install Playwright Chromium
-        run: |
-          if [[ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]]; then
-            vp exec playwright install-deps chromium
-          else
-            vp exec playwright install --with-deps chromium
-          fi
+        # The runner image already has every library the headless shell needs.
+        run: vp exec playwright install --only-shell chromium
       - name: Run Chromium browser tests
         env:
           ONYX_E2E_SKIP_BUILD: "1"
@@ -147,22 +134,8 @@ jobs:
         with:
           name: cloudflare-build
           path: .svelte-kit
-      - name: Resolve Playwright version
-        id: playwright
-        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright Firefox & WebKit
-        id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-cross-browser-${{ steps.playwright.outputs.version }}
       - name: Install Playwright Firefox & WebKit
-        run: |
-          if [[ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]]; then
-            vp exec playwright install-deps firefox webkit
-          else
-            vp exec playwright install --with-deps firefox webkit
-          fi
+        run: vp exec playwright install --with-deps firefox webkit
       - name: Run Firefox & WebKit browser tests
         env:
           ONYX_E2E_SKIP_BUILD: "1"
