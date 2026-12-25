@@ -1,3 +1,4 @@
+import { errorMessage } from "#lib/errors.ts";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import rehypeRaw from "rehype-raw";
@@ -244,7 +245,7 @@ const renderMermaidDiagrams: Plugin<[]> = () => (tree) => {
       // Only Pele's escaped, URL-filtered SVG bypasses the authored-HTML sanitizer.
       node.children = [{ type: "raw", value: svg }];
     } catch (error) {
-      const message = `Unable to render Mermaid diagram: ${error instanceof Error ? error.message : "Unknown error"}`;
+      const message = `Unable to render Mermaid diagram: ${errorMessage(error, "Unknown error")}`;
       node.tagName = "div";
       node.properties = { className: ["diagram", "diagram-mermaid", "diagram-error"] };
       node.children = [

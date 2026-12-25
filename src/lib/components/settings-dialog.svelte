@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/errors.ts';
   import type { PageController } from '../../routes/page-controller.svelte.ts';
   import NoteCreationSettings from "./note-creation-settings.svelte";
   import BackupEncryptionSettings from "./backup-encryption-settings.svelte";
@@ -131,7 +132,7 @@
 		} catch (error) {
 			if (account !== github.githubUser?.id || generation !== repositoryGeneration) return;
             repositoryState = 'error';
-			repositoryMessage = error instanceof Error ? error.message : 'Repositories could not be loaded.';
+			repositoryMessage = errorMessage(error, 'Repositories could not be loaded.');
 		}
 	}
 
@@ -149,7 +150,7 @@
 		} catch (error) {
 			if (opened !== page.vault || generation !== usageGeneration) return;
             usageState = 'error';
-			usageMessage = error instanceof Error ? error.message : 'Storage usage is unavailable.';
+			usageMessage = errorMessage(error, 'Storage usage is unavailable.');
 		}
 	}
 
@@ -174,7 +175,7 @@
 			await loadUsage();
 		} catch (error) {
 			if (!(error instanceof DOMException && error.name === 'AbortError')) {
-				usageMessage = error instanceof Error ? error.message : 'The folder could not be connected.';
+				usageMessage = errorMessage(error, 'The folder could not be connected.');
 			}
 		} finally {
 			nativeStorageState = 'idle';
@@ -189,7 +190,7 @@
 			await page.vault.disconnectNativeDirectory();
 			await loadUsage();
 		} catch (error) {
-			usageMessage = error instanceof Error ? error.message : 'The folder could not be disconnected.';
+			usageMessage = errorMessage(error, 'The folder could not be disconnected.');
 		} finally {
 			nativeStorageState = 'idle';
 		}
@@ -226,7 +227,7 @@
             if (opened !== page.vault) return;
             clearTarget = {vault:opened,version};
             clearState = 'confirming';
-            } catch(error) { clearState = 'error'; clearMessage = error instanceof Error ? error.message : 'The vault could not be prepared.'; }
+            } catch(error) { clearState = 'error'; clearMessage = errorMessage(error, 'The vault could not be prepared.'); }
 			return;
 		}
 		if (!clearTarget || clearTarget.vault !== page.vault) { clearState = 'idle'; return; }
@@ -238,7 +239,7 @@
 			usage = undefined;
 		} catch (error) {
 			clearState = 'error';
-			clearMessage = error instanceof Error ? error.message : 'The vault could not be cleared.';
+			clearMessage = errorMessage(error, 'The vault could not be cleared.');
 		}
 	}
 

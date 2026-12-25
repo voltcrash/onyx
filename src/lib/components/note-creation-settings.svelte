@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/errors.ts';
   import { untrack } from 'svelte';
   import type { NoteCreationPreferences } from '#lib/note-creation.ts';
   let { preferences, onSave }: { preferences: NoteCreationPreferences; onSave: (value: NoteCreationPreferences) => void } = $props();
@@ -6,7 +7,7 @@
   let message = $state('');
   function save(): void {
     try { onSave(draft); message = 'Note creation preferences saved.'; }
-    catch (cause) { message = cause instanceof Error ? cause.message : 'Preferences could not be saved.'; }
+    catch (cause) { message = errorMessage(cause, 'Preferences could not be saved.'); }
   }
 </script>
 <section aria-label="Templates and daily notes">

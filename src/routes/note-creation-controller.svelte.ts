@@ -1,3 +1,4 @@
+import { errorMessage } from "#lib/errors.ts";
 import type { Vault } from "#lib/storage/vault.ts";
 import type { NoteMetadata } from "#lib/storage/types.ts";
 import { fileStem, isPathWithin, joinPath, noteFilePath, parentPath } from "#lib/paths.ts";
@@ -82,7 +83,7 @@ export function createNoteCreationController(host: {
       await createAtPath(vault, normalizeNotePath(path), template);
       if (vault === host.vault()) open = false;
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "The note could not be created.";
+      error = errorMessage(cause, "The note could not be created.");
     } finally {
       busy = false;
     }
@@ -113,9 +114,7 @@ export function createNoteCreationController(host: {
         throw new Error("The daily note template does not exist");
       await createAtPath(vault, path, template, now);
     } catch (cause) {
-      host.showError(
-        cause instanceof Error ? cause.message : "The daily note could not be opened.",
-      );
+      host.showError(errorMessage(cause, "The daily note could not be opened."));
     }
   }
   return {

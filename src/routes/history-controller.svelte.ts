@@ -1,3 +1,4 @@
+import { errorMessage } from "#lib/errors.ts";
 import type { Vault } from "#lib/storage/vault.ts";
 import type { NoteSnapshot } from "#lib/storage/types.ts";
 
@@ -48,7 +49,7 @@ export function createHistoryController(host: {
       snapshots = await vault.listNoteSnapshots(noteId);
       selected = snapshots.find((snapshot) => snapshot.id === snapshotId);
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "The snapshot could not be restored.";
+      error = errorMessage(cause, "The snapshot could not be restored.");
     } finally {
       busy = false;
     }

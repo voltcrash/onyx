@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/errors.ts';
   import type { BackupNoteChange } from '#lib/backup-merge.ts';
   import { LockedBackupError, unlockBackupKey } from '#lib/backup-crypto.ts';
   import { noteFilePath } from '#lib/paths.ts';
@@ -17,7 +18,7 @@
       await unlockBackupKey(error.encryption, passphrase);
       retry = load();
     } catch (cause) {
-      unlockError = cause instanceof Error ? cause.message : 'Could not unlock the backup.';
+      unlockError = errorMessage(cause, 'Could not unlock the backup.');
     } finally {
       passphrase = '';
       unlocking = false;
@@ -66,7 +67,7 @@
         {#if unlockError}<p role="alert">{unlockError}</p>{/if}
       </form>
     {:else}
-      <p role="status">Could not compare notes. {error instanceof Error ? error.message : ''}</p>
+      <p role="status">Could not compare notes. {errorMessage(error, '')}</p>
     {/if}
   {/await}
 </section>
