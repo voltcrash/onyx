@@ -8,6 +8,13 @@ type SortableNote = Pick<
 >;
 const noteNames = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
+function compareNames(left: SortableNote, right: SortableNote): number {
+  return noteNames.compare(
+    left.title || fileStem(noteFilePath(left)),
+    right.title || fileStem(noteFilePath(right)),
+  );
+}
+
 export function compareSidebarNotes(
   left: SortableNote,
   right: SortableNote,
@@ -15,13 +22,14 @@ export function compareSidebarNotes(
 ): number {
   const pinned = Number(right.pinned === true) - Number(left.pinned === true);
   if (pinned) return pinned;
-  const leftName = left.title || fileStem(noteFilePath(left));
-  const rightName = right.title || fileStem(noteFilePath(right));
-  const name = noteNames.compare(leftName, rightName);
-  const order = sort.by === "name" ? name : left[sort.by].localeCompare(right[sort.by]);
+  // Dates are ISO strings, so their text order is their time order.
+  const order =
+    sort.by === "name"
+      ? compareNames(left, right)
+      : Number(left[sort.by] > right[sort.by]) - Number(left[sort.by] < right[sort.by]);
   return (
     (sort.direction === "asc" ? order : -order) ||
-    name ||
+    (sort.by === "name" ? 0 : compareNames(left, right)) ||
     noteFilePath(left).localeCompare(noteFilePath(right)) ||
     left.id.localeCompare(right.id)
   );
