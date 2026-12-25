@@ -120,6 +120,7 @@ export class MarkdownEditor {
   readonly #editable = new Compartment();
   readonly #history = new Compartment();
   #text: { doc: Text; value: string } | undefined;
+  #lineTops: number[] | undefined;
 
   constructor(parent: HTMLElement, options: MarkdownEditorOptions) {
     const replaceWith = (view: EditorView, value: string, start: number, end = start) => {
@@ -201,6 +202,7 @@ export class MarkdownEditor {
             },
           }),
           EditorView.updateListener.of((update) => {
+            if (update.geometryChanged) this.#lineTops = undefined;
             if (update.selectionSet) options.onSelectionChange();
             if (update.geometryChanged) options.onLayout();
             if (!update.docChanged) return;
@@ -329,12 +331,15 @@ export class MarkdownEditor {
     const offset = view.documentTop - view.scrollDOM.getBoundingClientRect().top;
     const top = offset + view.scrollDOM.scrollTop;
     const doc = view.state.doc;
-    const anchors: ScrollAnchor[] = [];
-    for (let line = 1; line <= doc.lines; line += 1) {
-      anchors.push({ line: line - 1, top: top + view.lineBlockAt(doc.line(line).from).top });
+    if (!this.#lineTops) {
+      const tops: number[] = [];
+      for (let line = 1; line <= doc.lines; line += 1) {
+        tops.push(view.lineBlockAt(doc.line(line).from).top);
+      }
+      tops.push(view.contentHeight);
+      this.#lineTops = tops;
     }
-    anchors.push({ line: doc.lines, top: top + view.contentHeight });
-    return anchors;
+    return this.#lineTops.map((lineTop, line) => ({ line, top: top + lineTop }));
   }
 
   destroy(): void {
