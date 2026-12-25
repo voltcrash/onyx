@@ -1,3 +1,4 @@
+import { extend } from "#lib/extend.ts";
 import { errorMessage } from "#lib/errors.ts";
 import type { TransferState } from "#lib/components/app-types.ts";
 import type { CopyableNoteFormat, NoteFormat } from "#lib/components/note-formats.ts";
@@ -28,26 +29,31 @@ interface ControllerHost {
   readonly noteTitle: string;
   selectNote: (id: string) => Promise<void>;
 }
+
+class TransferProgress {
+  printing = $state(false);
+  printHtml = $state("");
+  transferState = $state<TransferState>("idle");
+  transferMessage = $state("");
+  folderInput: HTMLInputElement | undefined = $state();
+  zipInput: HTMLInputElement | undefined = $state();
+}
+
 export function createTransferController(host: ControllerHost) {
+  const self = new TransferProgress();
   const noteOutput = createNoteOutput(() => host.preview.loadMarkdownModule());
-  let printing = $state(false);
-  let printHtml = $state("");
-  let transferState = $state<TransferState>("idle");
-  let transferMessage = $state("");
-  let folderInput: HTMLInputElement | undefined = $state();
-  let zipInput: HTMLInputElement | undefined = $state();
 
   /** Runs one import or export at a time, on a vault whose draft is saved. */
   async function transfer(
     fallback: string,
     action: (vault: Vault) => Promise<unknown>,
   ): Promise<void> {
-    if (!host.vault || transferState === "working") return;
-    transferState = "working";
-    transferMessage = "";
+    if (!host.vault || self.transferState === "working") return;
+    self.transferState = "working";
+    self.transferMessage = "";
     try {
       if (await host.settleDraft()) await action(host.vault);
-      transferState = "idle";
+      self.transferState = "idle";
     } catch (error) {
       showTransferError(error, fallback);
     }
@@ -69,7 +75,7 @@ export function createTransferController(host: ControllerHost) {
       const { readMarkdownFolder } = await import("#lib/markdown-transfer.ts");
       await importNotes(vault, readMarkdownFolder(files));
     });
-    if (folderInput) folderInput.value = "";
+    if (self.folderInput) self.folderInput.value = "";
   }
 
   async function importZip(files: FileList | null): Promise<void> {
@@ -79,7 +85,7 @@ export function createTransferController(host: ControllerHost) {
       const { readMarkdownZip } = await import("#lib/markdown-transfer.ts");
       await importNotes(vault, await readMarkdownZip(file));
     });
-    if (zipInput) zipInput.value = "";
+    if (self.zipInput) self.zipInput.value = "";
   }
 
   async function savePdf(): Promise<void> {
@@ -88,16 +94,16 @@ export function createTransferController(host: ControllerHost) {
     const path = host.activeNoteSourcePath;
     await import("./styles/print.css");
     const renderer = await host.preview.loadMarkdownModule();
-    printHtml = renderer.renderMarkdown(source, (destination) =>
+    self.printHtml = renderer.renderMarkdown(source, (destination) =>
       resolveLocalAttachmentUrl(destination, path, attachments),
     );
-    printing = true;
+    self.printing = true;
     try {
       await tick();
       window.print();
     } finally {
-      printing = false;
-      printHtml = "";
+      self.printing = false;
+      self.printHtml = "";
     }
   }
 
@@ -119,11 +125,11 @@ export function createTransferController(host: ControllerHost) {
   }
 
   async function copyToClipboard(write: () => Promise<void>): Promise<void> {
-    if (transferState === "working") return;
+    if (self.transferState === "working") return;
     try {
       await write();
     } catch (error) {
-      transferMessage = errorMessage(error, "The clipboard could not be written.");
+      self.transferMessage = errorMessage(error, "The clipboard could not be written.");
     }
   }
 
@@ -166,7 +172,7 @@ export function createTransferController(host: ControllerHost) {
   }
 
   async function exportFolder(): Promise<void> {
-    if (!host.vault || transferState === "working") return;
+    if (!host.vault || self.transferState === "working") return;
     const fallback = "The notes could not be exported to that folder.";
     if (typeof globalThis.showDirectoryPicker !== "function") {
       showTransferError(
@@ -191,10 +197,10 @@ export function createTransferController(host: ControllerHost) {
   }
 
   function showTransferError(error: unknown, fallback: string): void {
-    transferState = "error";
-    transferMessage = errorMessage(error, fallback);
+    self.transferState = "error";
+    self.transferMessage = errorMessage(error, fallback);
   }
-  return {
+  return extend(self, {
     importFolder,
     importZip,
     copyToClipboard,
@@ -203,32 +209,5 @@ export function createTransferController(host: ControllerHost) {
     exportZip,
     exportFolder,
     showTransferError,
-    get transferState() {
-      return transferState;
-    },
-    get transferMessage() {
-      return transferMessage;
-    },
-    set transferMessage(value) {
-      transferMessage = value;
-    },
-    get folderInput() {
-      return folderInput;
-    },
-    set folderInput(value) {
-      folderInput = value;
-    },
-    get zipInput() {
-      return zipInput;
-    },
-    set zipInput(value) {
-      zipInput = value;
-    },
-    get printing() {
-      return printing;
-    },
-    get printHtml() {
-      return printHtml;
-    },
-  };
+  });
 }
