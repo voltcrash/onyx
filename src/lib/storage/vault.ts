@@ -736,15 +736,7 @@ export class Vault {
   ): Promise<void> {
     await this.#withLock(async () => {
       const version = await this.#database.getVaultVersion();
-      const metadata = await this.#database.getNotes();
-      const notes = await Promise.all(
-        metadata.map(async (note) => ({
-          ...note,
-          markdown:
-            (await this.#database.getNoteMarkdown(note.id)) ??
-            (await this.#filesystem.readText(note.path)),
-        })),
-      );
+      const notes = await this.#withMarkdown(await this.#database.getNotes());
       const attachments = await this.#database.getAttachments();
       const folders = await this.#database.getFileFolders();
       const previous = new Map(notes.map((note) => [note.id, JSON.stringify(note)]));
@@ -1008,17 +1000,10 @@ export class Vault {
         this.#database.getBackupOperations(),
         this.#database.getVaultVersion(),
       ]);
-      const existingNoteContents = await Promise.all(
-        existingNotes.map(async (note) => ({
-          markdown:
-            (await this.#database.getNoteMarkdown(note.id)) ??
-            (await this.#filesystem.readText(note.path)),
-          note,
-        })),
-      );
-      const existingNoteFiles = existingNoteContents.map(({ markdown, note }) => ({
+      const existingNoteContents = await this.#withMarkdown(existingNotes);
+      const existingNoteFiles = existingNoteContents.map(({ markdown, path }) => ({
         contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
-        path: note.path,
+        path,
       }));
       const existingAttachmentFiles = await Promise.all(
         existingAttachments.map(async (attachment) => ({
@@ -1031,9 +1016,7 @@ export class Vault {
       const importedAttachments: AttachmentMetadata[] = [];
       const importedFiles: VaultRestoreFile[] = [];
       const importedOperations: BackupOperation[] = [];
-      const markdownById = new Map(
-        existingNoteContents.map(({ markdown, note }) => [note.id, markdown]),
-      );
+      const markdownById = new Map(existingNoteContents.map(({ id, markdown }) => [id, markdown]));
       for (const input of inputs) {
         const noteId = crypto.randomUUID();
         const notePath = `notes/${noteId}.md`;
@@ -1273,12 +1256,7 @@ export class Vault {
   }> {
     return this.#withLock(async (context) => {
       const manifest = await this.createBackupManifest({ context });
-      const notes = await Promise.all(
-        manifest.notes.map(async (note) => ({
-          ...note,
-          markdown: await this.#readNoteMarkdown(note.id, note.path),
-        })),
-      );
+      const notes = await this.#withMarkdown(manifest.notes);
       const attachments = await Promise.all(
         manifest.attachments.map(async (metadata) => ({
           metadata,
@@ -1635,6 +1613,19 @@ export class Vault {
 
   async #readNoteMarkdown(id: string, path: string): Promise<string> {
     return (await this.#database.getNoteMarkdown(id)) ?? (await this.#filesystem.readText(path));
+  }
+
+  /** Adds each note's text, reading the vault's contents in one request. */
+  async #withMarkdown(notes: NoteMetadata[]): Promise<Note[]> {
+    const contents = new Map(
+      (await this.#database.getNoteContents()).map(({ noteId, markdown }) => [noteId, markdown]),
+    );
+    return Promise.all(
+      notes.map(async (note) => ({
+        ...note,
+        markdown: contents.get(note.id) ?? (await this.#filesystem.readText(note.path)),
+      })),
+    );
   }
 
   async #restoreNoteFile(
