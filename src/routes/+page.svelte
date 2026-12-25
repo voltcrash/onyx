@@ -75,58 +75,7 @@
 
 {#if page.settingsOpen}
 	{#await import('#lib/components/settings-dialog.svelte') then { default: SettingsDialog }}
-		<SettingsDialog
-			creationPreferences={page.creation.preferences}
-			onCreationPreferences={page.creation.setPreferences}
-			onConfigureEncryption={page.github.configureEncryption}
-			vault={page.vault}
-			vaultName={page.vaultName}
-			isOnline={page.isOnline}
-			githubUser={page.github.githubUser}
-			githubState={page.github.githubState}
-			githubMessage={page.github.githubMessage}
-			githubBackup={page.github.githubBackup}
-			pendingBackupCount={page.pendingBackupCount}
-			backupState={page.github.backupState}
-			backupMessage={page.github.backupMessage}
-			backupCommitUrl={page.github.backupCommitUrl}
-			transferState={page.transfer.transferState}
-			theme={page.preferences.theme}
-			resolvedTheme={page.preferences.resolvedTheme}
-			colorTheme={page.preferences.colorTheme}
-			fonts={page.preferences.fonts}
-			fontCategories={page.preferences.fontCategories}
-			attachmentFolder={page.attachmentFolder}
-			attachmentsHidden={page.attachmentsHidden}
-			onAttachmentsHiddenChange={page.setAttachmentsHidden}
-			onRenameAttachmentFolder={page.renameAttachmentFolder}
-			shortcuts={page.preferences.shortcuts}
-			primaryModifier={page.preferences.primaryModifier}
-			onThemeChange={page.preferences.setTheme}
-			onColorThemeChange={page.preferences.setColorTheme}
-			onFontChange={page.preferences.setFont}
-			onFontCategoryChange={page.preferences.setFontCategory}
-			onResetFonts={page.preferences.resetFonts}
-			scrollSync={page.scrollSync}
-			onToggleScrollSync={page.toggleScrollSync}
-			onShortcutChange={page.preferences.setShortcut}
-			onResetShortcuts={page.preferences.resetShortcuts}
-			bind:section={page.settingsSection}
-			onClose={page.closeSettings}
-			onConnectGithub={() => void page.github.connectGitHub()}
-			onDisconnectGithub={() => void page.github.disconnectGitHub()}
-			onSelectRepository={(state) => page.selectBackupRepository(state)}
-			onForgetRepository={() => void page.forgetBackupRepository()}
-			onAutoBackupChange={(enabled) => void page.github.setAutoBackup(enabled)}
-			onBackup={() => void page.beginBackup()}
-			onRestore={() => { page.settingsOpen = false; void page.openRestore(); }}
-			onImportFolder={() => page.transfer.folderInput?.click()}
-			onImportZip={() => page.transfer.zipInput?.click()}
-			onExportFolder={() => void page.exportFolder()}
-			onExportZip={() => void page.exportZip()}
-			onPrepareVaultDeletion={page.settleDraft}
-			onDeleteVault={page.clearVault}
-		/>
+		<SettingsDialog {page} />
 	{/await}
 {/if}
 
