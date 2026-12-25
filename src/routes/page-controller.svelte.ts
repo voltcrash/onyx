@@ -116,7 +116,7 @@ type SidebarState = { collapsed: boolean; open: boolean };
 
 export function createPageController() {
   function resetSearch(): void {
-    if (searchTimer) window.clearTimeout(searchTimer);
+    window.clearTimeout(searchTimer);
     searchTimer = undefined;
     searchSequence += 1;
   }
@@ -787,10 +787,9 @@ export function createPageController() {
       stopPreferenceWatch();
       stopPreferenceWarnings();
       void draft.cancelPending();
-      if (searchTimer) window.clearTimeout(searchTimer);
-      if (previewFrame !== undefined) window.cancelAnimationFrame(previewFrame);
-      if (previewSettleTimer !== undefined) window.clearTimeout(previewSettleTimer);
-      if (serviceWorkerTimer) window.clearTimeout(serviceWorkerTimer);
+      window.clearTimeout(searchTimer);
+      cancelPreview();
+      window.clearTimeout(serviceWorkerTimer);
       githubController.dispose();
       unsubscribeVault?.();
       preview.dispose();
@@ -1410,25 +1409,27 @@ export function createPageController() {
   // Coalesce bursts of input without waiting for the editor to become idle.
   function queuePreview(value: string): void {
     pendingPreviewMarkdown = value;
-    if (previewSettleTimer !== undefined) window.clearTimeout(previewSettleTimer);
-    previewSettleTimer = window.setTimeout(() => {
-      previewSettleTimer = undefined;
-      if (previewFrame !== undefined) window.cancelAnimationFrame(previewFrame);
-      previewFrame = undefined;
+    const show = () => {
+      cancelPreview();
       previewMarkdown = pendingPreviewMarkdown;
-    }, PREVIEW_SETTLE_MS);
-    if (previewFrame !== undefined) return;
-    previewFrame = window.requestAnimationFrame(() => {
+    };
+    window.clearTimeout(previewSettleTimer);
+    previewSettleTimer = window.setTimeout(show, PREVIEW_SETTLE_MS);
+    previewFrame ??= window.requestAnimationFrame(() => {
       previewFrame = undefined;
       previewMarkdown = pendingPreviewMarkdown;
     });
   }
 
-  function updatePreviewImmediately(value: string): void {
+  function cancelPreview(): void {
     if (previewFrame !== undefined) window.cancelAnimationFrame(previewFrame);
-    if (previewSettleTimer !== undefined) window.clearTimeout(previewSettleTimer);
+    window.clearTimeout(previewSettleTimer);
     previewFrame = undefined;
     previewSettleTimer = undefined;
+  }
+
+  function updatePreviewImmediately(value: string): void {
+    cancelPreview();
     pendingPreviewMarkdown = value;
     previewMarkdown = value;
   }
@@ -1495,23 +1496,19 @@ export function createPageController() {
   }
 
   function toggleSourcePane(): void {
-    if (singlePaneMode) {
-      showOnlyPane(sourcePaneVisible ? "rendered" : "source");
-      return;
+    if (singlePaneMode) showOnlyPane(sourcePaneVisible ? "rendered" : "source");
+    else if (!sourcePaneVisible || renderedPaneVisible) {
+      sourcePaneVisible = !sourcePaneVisible;
+      writeLocalStorage("onyx:output-pane-visible", String(sourcePaneVisible));
     }
-    if (sourcePaneVisible && !renderedPaneVisible) return;
-    sourcePaneVisible = !sourcePaneVisible;
-    writeLocalStorage("onyx:output-pane-visible", String(sourcePaneVisible));
   }
 
   function toggleRenderedPane(): void {
-    if (singlePaneMode) {
-      showOnlyPane(renderedPaneVisible ? "source" : "rendered");
-      return;
+    if (singlePaneMode) showOnlyPane(renderedPaneVisible ? "source" : "rendered");
+    else if (!renderedPaneVisible || sourcePaneVisible) {
+      renderedPaneVisible = !renderedPaneVisible;
+      writeLocalStorage("onyx:rendered-pane-visible", String(renderedPaneVisible));
     }
-    if (renderedPaneVisible && !sourcePaneVisible) return;
-    renderedPaneVisible = !renderedPaneVisible;
-    writeLocalStorage("onyx:rendered-pane-visible", String(renderedPaneVisible));
   }
 
   function toggleScrollSync(): void {
@@ -1532,32 +1529,21 @@ export function createPageController() {
     return { start: editor.selectionStart, end: editor.selectionEnd };
   }
 
-  function undo(): boolean {
-    return editor?.undo() ?? false;
-  }
-
-  function redo(): boolean {
-    return editor?.redo() ?? false;
-  }
-
-  function replaceEditorSelection(selection: EditorSelection, replacement: string): boolean {
-    const start = Math.min(selection.start, selection.end);
-    const end = Math.max(selection.start, selection.end);
-    if (start === end && replacement.length === 0) return false;
-    if (!editor) return false;
+  function replaceEditorSelection({ start, end }: EditorSelection, replacement: string): boolean {
+    if (!editor || (start === end && !replacement)) return false;
     const current = editor.value;
+    const caret = start + replacement.length;
     editor.setSelectionRange(start, end);
     editor.edit(`${current.slice(0, start)}${replacement}${current.slice(end)}`, {
-      start: start + replacement.length,
-      end: start + replacement.length,
+      start: caret,
+      end: caret,
     });
     editor.focus();
     return true;
   }
 
   function runEditorIndent(target: EventTarget | null, outdent: boolean): boolean {
-    if (editorBlocked) return false;
-    if (!editor || !isEditorTarget(target)) return false;
+    if (editorBlocked || !editor || !isEditorTarget(target)) return false;
     const edit = indentEditorLines(
       editor.value,
       editor.selectionStart,
@@ -1569,37 +1555,30 @@ export function createPageController() {
   }
 
   function toggleCheckboxAtCaret(): boolean {
-    if (editorBlocked) return false;
-    if (!editor) return false;
+    if (editorBlocked || !editor) return false;
     const edit = toggleCheckboxes(editor.value, editor.selectionStart, editor.selectionEnd);
     if (!edit) return false;
     editor.edit(edit.value, edit);
     return true;
   }
 
-  function writeEditorClipboard(text: string): boolean {
-    const clipboard = navigator.clipboard;
-    if (!clipboard || typeof clipboard.writeText !== "function") return false;
-    void Promise.resolve(clipboard.writeText(text)).catch((error: unknown) => {
+  /** Copies the selected text, returning the selection, or undefined when nothing was copied. */
+  function copyEditorSelection(target: EventTarget | null): EditorSelection | undefined {
+    const selection = getEditorSelection(target);
+    if (!editor || !selection || selection.start === selection.end || !navigator.clipboard) return;
+    const text = editor.value.slice(selection.start, selection.end);
+    void navigator.clipboard.writeText(text).catch((error: unknown) => {
       transferController.showTransferError(error, "The clipboard could not be written.");
     });
-    return true;
+    return selection;
   }
 
-  function copyEditorSelection(target: EventTarget | null = document.activeElement): boolean {
-    const selection = getEditorSelection(target);
-    if (!editor || !selection || selection.start === selection.end) return false;
-    return writeEditorClipboard(editor.value.slice(selection.start, selection.end));
+  function cutEditorSelection(target: EventTarget | null): boolean {
+    const selection = copyEditorSelection(target);
+    return selection !== undefined && replaceEditorSelection(selection, "");
   }
 
-  function cutEditorSelection(target: EventTarget | null = document.activeElement): boolean {
-    const selection = getEditorSelection(target);
-    if (!editor || !selection || selection.start === selection.end) return false;
-    if (!writeEditorClipboard(editor.value.slice(selection.start, selection.end))) return false;
-    return replaceEditorSelection(selection, "");
-  }
-
-  function selectAllEditorContent(target: EventTarget | null = document.activeElement): boolean {
+  function selectAllEditorContent(target: EventTarget | null): boolean {
     if (!editor || !isEditorTarget(target)) return false;
     editor.focus();
     editor.select();
@@ -1607,24 +1586,17 @@ export function createPageController() {
   }
 
   function handleEditorPaste(event: ClipboardEvent): void {
-    if (!isEditorTarget(event.currentTarget)) return;
-    const files = transferFiles(event.clipboardData);
-    if (files.length) {
-      const selection = getEditorSelection(event.currentTarget);
-      if (!selection) return;
-      event.preventDefault();
-      void workspaceCommand(attachFiles)(files, selection);
-      return;
-    }
-    const text = event.clipboardData?.getData("text/plain");
-    if (text === undefined) return;
     const selection = getEditorSelection(event.currentTarget);
-    if (!selection) return;
+    if (!editor || !selection) return;
+    const files = transferFiles(event.clipboardData);
+    const text = event.clipboardData?.getData("text/plain");
+    if (!files.length && text === undefined) return;
     event.preventDefault();
-    const from = Math.min(selection.start, selection.end);
-    const to = Math.max(selection.start, selection.end);
-    const selectedText = (editor?.value ?? markdown).slice(from, to);
-    replaceEditorSelection(selection, pasteUrlOverSelection(selectedText, text) ?? text);
+    if (files.length) void workspaceCommand(attachFiles)(files, selection);
+    else if (text !== undefined) {
+      const selected = editor.value.slice(selection.start, selection.end);
+      replaceEditorSelection(selection, pasteUrlOverSelection(selected, text) ?? text);
+    }
   }
 
   function handleEditorDragOver(event: DragEvent): void {
@@ -1665,11 +1637,8 @@ export function createPageController() {
       return;
     const currentVault = vault;
     const noteId = activeNoteId;
-    const target = selection ??
-      getEditorSelection() ?? {
-        start: markdown.length,
-        end: markdown.length,
-      };
+    const end = markdown.length;
+    const target = selection ?? getEditorSelection() ?? { start: end, end };
     const urls: LocalAttachmentUrl[] = [];
     const sourcePath = activeNoteSourcePath;
     const folder = attachmentFolder;
@@ -1711,13 +1680,9 @@ export function createPageController() {
       }
       localAttachmentUrls = [...localAttachmentUrls, ...urls];
       adopted = true;
-      const start = Math.min(target.start, target.end, markdown.length);
-      const before = markdown.slice(0, start);
+      const before = markdown.slice(0, target.start);
       const separator = before && !before.endsWith("\n") && snippets.length > 1 ? "\n" : "";
-      replaceEditorSelection(
-        { ...target, start, end: Math.min(Math.max(target.start, target.end), markdown.length) },
-        `${separator}${snippets.join("\n")}`,
-      );
+      replaceEditorSelection(target, `${separator}${snippets.join("\n")}`);
       vaultAttachments = await currentVault.listAttachments();
       pendingBackupCount = await currentVault.countPendingBackupOperations();
       storageError = "";
@@ -1838,7 +1803,7 @@ export function createPageController() {
     searchSequence += 1;
     searchState = { status: "pending", query: value };
     notePage = 0;
-    if (searchTimer) window.clearTimeout(searchTimer);
+    window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
       searchTimer = undefined;
       void runSearch(value);
@@ -2084,9 +2049,9 @@ export function createPageController() {
 
   function runEditorShortcut(action: ShortcutAction, target: EventTarget | null): boolean {
     if (action === "cutSelection") return cutEditorSelection(target);
-    if (action === "copySelection") return copyEditorSelection(target);
-    if (action === "undo") return undo() || isEditorTarget(target);
-    if (action === "redo") return redo() || isEditorTarget(target);
+    if (action === "copySelection") return copyEditorSelection(target) !== undefined;
+    if (action === "undo") return editor?.undo() || isEditorTarget(target);
+    if (action === "redo") return editor?.redo() || isEditorTarget(target);
     if (action === "selectAll") return selectAllEditorContent(target);
     return false;
   }
