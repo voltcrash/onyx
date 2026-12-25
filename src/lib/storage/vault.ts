@@ -56,7 +56,7 @@ const DEFAULT_DIRECTORY_NAME = "onyx";
 const DERIVED_TAGS_VERSION = 1;
 
 /** Trashed notes are permanently deleted after 30 days. */
-export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
+const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 
 export class Vault {
   readonly #database: VaultDatabase;
@@ -657,11 +657,8 @@ export class Vault {
     ).length;
   }
 
-  async purgeExpiredTrash(
-    now: Date = new Date(),
-    retentionMs: number = TRASH_RETENTION_MS,
-  ): Promise<string[]> {
-    const cutoff = now.getTime() - retentionMs;
+  async purgeExpiredTrash(): Promise<string[]> {
+    const cutoff = Date.now() - TRASH_RETENTION_MS;
     const expired = (await this.listTrashedNotes()).filter((note) => {
       const deletedAt = note.deletedAt ? Date.parse(note.deletedAt) : Number.NaN;
       return !Number.isNaN(deletedAt) && deletedAt <= cutoff;
@@ -669,10 +666,6 @@ export class Vault {
     return this.#purgeNotes(
       expired.map((note) => ({ id: note.id, expectedDeletedAt: note.deletedAt })),
     );
-  }
-
-  listFolders(): Promise<FolderMetadata[]> {
-    return this.#withLock(() => this.#database.getFileFolders());
   }
 
   async updateFolders(
@@ -748,7 +741,7 @@ export class Vault {
       const files = [
         ...tree.notes.map((note) => ({
           path: note.path,
-          contents: new Blob([note.markdown], { type: "text/markdown;charset=utf-8" }),
+          contents: markdownBlob(note.markdown),
         })),
         ...(await Promise.all(
           tree.attachments.map(async (attachment) => ({
@@ -953,7 +946,7 @@ export class Vault {
       ]);
       const existingNoteContents = await this.#withMarkdown(existingNotes);
       const existingNoteFiles = existingNoteContents.map(({ markdown, path }) => ({
-        contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
+        contents: markdownBlob(markdown),
         path,
       }));
       const existingAttachmentFiles = await Promise.all(
@@ -983,7 +976,7 @@ export class Vault {
           sourcePath: input.sourcePath,
         });
         importedFiles.push({
-          contents: new Blob([input.markdown], { type: "text/markdown;charset=utf-8" }),
+          contents: markdownBlob(input.markdown),
           path: notePath,
         });
         markdownById.set(noteId, input.markdown);
@@ -1046,9 +1039,8 @@ export class Vault {
     });
   }
 
-  listAttachments(noteId?: string): Promise<AttachmentMetadata[]> {
+  listAttachments(): Promise<AttachmentMetadata[]> {
     return this.#withLock(async () => {
-      if (noteId) return this.#database.getAttachments(noteId);
       const [notes, attachments] = await Promise.all([
         this.#database.getNotes(),
         this.#database.getAttachments(),
@@ -1105,7 +1097,7 @@ export class Vault {
         size: input.contents.size,
         createdAt: now,
         updatedAt: now,
-        sourcePath: folder ? `${folder}/${name}` : name,
+        sourcePath: `${folder}/${name}`,
       };
       await this.#filesystem.write(attachment.path, input.contents);
       try {
@@ -1138,11 +1130,11 @@ export class Vault {
     });
   }
 
-  async search(query: string, tags: string[] = []): Promise<VaultSearchResult[]> {
+  async search(query: string): Promise<VaultSearchResult[]> {
     return this.#withLock(async () => {
       const parsed = parseSearchQuery(query);
       const terms = [...new Set(tokenizeSearchTerms(normalizeSearchText(parsed.text)))];
-      const requiredTags = normalizeTags([...tags, ...parsed.tags]);
+      const requiredTags = normalizeTags(parsed.tags);
       if (terms.length === 0 && requiredTags.length === 0) {
         return activeNotes(await this.#database.getNotes()).map((note) => ({
           note,
@@ -1248,7 +1240,7 @@ export class Vault {
             noteContents.get(note.id) ?? (await this.#readNoteMarkdown(note.id, note.path));
           changes.set(note.path, {
             path: note.path,
-            contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
+            contents: markdownBlob(markdown),
           });
         }
         for (const attachment of manifest.attachments) {
@@ -1274,11 +1266,16 @@ export class Vault {
     });
   }
 
+  async #currentBackupTarget(expected: GithubBackupState): Promise<GithubBackupState> {
+    const current = await this.#database.getGithubBackupState();
+    if (!current || githubTargetKey(current) !== githubTargetKey(expected))
+      throw new Error("The backup target changed. Start a new backup.");
+    return current;
+  }
+
   async recordPendingGithubCommit(expected: GithubBackupState, sha: string): Promise<void> {
     await this.#withLock(async () => {
-      const current = await this.#database.getGithubBackupState();
-      if (!current || githubTargetKey(current) !== githubTargetKey(expected))
-        throw new Error("The backup target changed. Start a new backup.");
+      const current = await this.#currentBackupTarget(expected);
       await this.#database.setGithubBackupState({ ...current, pendingCommitSha: sha });
     });
   }
@@ -1288,9 +1285,7 @@ export class Vault {
     operationIds: string[],
   ): Promise<GithubBackupState> {
     return this.#withLock(async () => {
-      const current = await this.#database.getGithubBackupState();
-      if (!current || githubTargetKey(current) !== githubTargetKey(state))
-        throw new Error("The backup target changed. Start a new backup.");
+      const current = await this.#currentBackupTarget(state);
       const next = {
         ...state,
         autoBackup: current.autoBackup,
@@ -1318,24 +1313,21 @@ export class Vault {
     return this.#withLock(() => this.#database.getGithubBackupState());
   }
 
-  saveGithubBackupState(
-    state: Omit<GithubBackupState, "updatedAt">,
-    options: VaultOperationOptions = {},
-  ): Promise<void> {
+  saveGithubBackupState(state: Omit<GithubBackupState, "updatedAt">): Promise<void> {
     return this.#withLock(async () => {
       await this.#database.setGithubBackupState({
         ...state,
         updatedAt: new Date().toISOString(),
       });
       this.#publish({ kind: "backup" });
-    }, options.context);
+    });
   }
 
-  clearGithubBackupState(options: VaultOperationOptions = {}): Promise<void> {
+  clearGithubBackupState(): Promise<void> {
     return this.#withLock(async () => {
       await this.#database.deleteGithubBackupState();
       this.#publish({ kind: "backup" });
-    }, options.context);
+    });
   }
 
   async clear(expectedVersion?: number): Promise<void> {
@@ -1787,6 +1779,10 @@ function assertBrowser(): void {
   if (typeof window === "undefined" || typeof navigator === "undefined") {
     throw new Error("The vault can only be opened in a browser");
   }
+}
+
+function markdownBlob(markdown: string): Blob {
+  return new Blob([markdown], { type: "text/markdown;charset=utf-8" });
 }
 
 function isQuotaExceededError(error: unknown): boolean {
