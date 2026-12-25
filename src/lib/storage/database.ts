@@ -454,69 +454,26 @@ export class VaultDatabase {
     });
   }
 
-  trashNote(
+  /** Trashes a note, or restores it when `deletedAt` is undefined. */
+  setNoteTrashed(
     noteId: string,
-    deletedAt: string,
-    updatedAt: string,
-    operation: BackupOperation,
-    attachmentOperations: BackupOperation[] = [],
+    changes: { deletedAt?: string; sourcePath?: string; updatedAt: string },
+    operations: BackupOperation[],
   ): Promise<boolean> {
     return this.#write(
       ["notes", "searchDocuments", "backupQueue", "settings"],
       async (transaction) => {
-        const current = await requestResult<NoteMetadata | undefined>(
-          transaction.objectStore("notes").get(noteId),
-        );
+        const { updatedAt } = changes;
+        const notes = transaction.objectStore("notes");
+        const current = await requestResult<NoteMetadata | undefined>(notes.get(noteId));
         if (!current) return false;
-        if (current.deletedAt) return true;
-        transaction.objectStore("notes").put({
-          ...current,
-          deletedAt,
-          updatedAt,
-          revision: current.revision + 1,
-        });
-        const document = await requestResult<SearchDocument | undefined>(
-          transaction.objectStore("searchDocuments").get(noteId),
-        );
-        if (document) {
-          transaction.objectStore("searchDocuments").put({ ...document, updatedAt });
-        }
-        await queueOperations(transaction, [operation, ...attachmentOperations]);
-        await advanceVaultVersion(transaction);
-        return true;
-      },
-    );
-  }
-
-  restoreNote(
-    noteId: string,
-    updatedAt: string,
-    operation: BackupOperation,
-    attachmentOperations: BackupOperation[] = [],
-    sourcePath?: string,
-  ): Promise<boolean> {
-    return this.#write(
-      ["notes", "searchDocuments", "backupQueue", "settings"],
-      async (transaction) => {
-        const current = await requestResult<NoteMetadata | undefined>(
-          transaction.objectStore("notes").get(noteId),
-        );
-        if (!current) return false;
-        if (!current.deletedAt) return true;
+        if (Boolean(current.deletedAt) === Boolean(changes.deletedAt)) return true;
         const { deletedAt: _deletedAt, ...rest } = current;
-        transaction.objectStore("notes").put({
-          ...rest,
-          ...(sourcePath !== undefined ? { sourcePath } : {}),
-          updatedAt,
-          revision: current.revision + 1,
-        });
-        const document = await requestResult<SearchDocument | undefined>(
-          transaction.objectStore("searchDocuments").get(noteId),
-        );
-        if (document) {
-          transaction.objectStore("searchDocuments").put({ ...document, updatedAt });
-        }
-        await queueOperations(transaction, [operation, ...attachmentOperations]);
+        notes.put({ ...rest, ...changes, revision: current.revision + 1 });
+        const documents = transaction.objectStore("searchDocuments");
+        const document = await requestResult<SearchDocument | undefined>(documents.get(noteId));
+        if (document) documents.put({ ...document, updatedAt });
+        await queueOperations(transaction, operations);
         await advanceVaultVersion(transaction);
         return true;
       },
