@@ -10,10 +10,10 @@
 		Sun, Trash2, TriangleAlert, WifiOff, X
 	} from '@lucide/svelte';
 	import { listGithubRepositories, type GithubRepository } from '#lib/github.ts';
-	import { defaultFontChoices, fontCategories as fontCategoryOptions, fontOptionsFor, fontRoles, type FontCategory } from '#lib/fonts.ts';
+	import { defaultFontChoices, fontCategories, fontOptionsFor, fontRoles, type FontCategory } from '#lib/fonts.ts';
 	import { colorThemeOptions, type ThemePreference } from '#lib/theme.ts';
 	import { persistenceDeniedMessage } from '#lib/browser-storage.ts';
-	import { formatShortcut, shortcutActions, shortcutFromEvent, shortcutParts, shortcutsEqual, type ShortcutAction } from '#lib/keyboard-shortcuts.ts';
+	import { formatShortcut, shortcutActions, shortcutFromEvent, shortcutParts, shortcutsEqual, type KeyboardShortcut, type ShortcutAction } from '#lib/keyboard-shortcuts.ts';
 	import type { Vault } from '#lib/storage/vault.ts';
 	import type { VaultStorageUsage } from '#lib/storage/types.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -166,31 +166,15 @@
 		}
 	}
 
-	async function connectNativeDirectory(): Promise<void> {
+	async function changeNativeDirectory(state: 'connecting' | 'disconnecting', change: (vault: Vault) => Promise<unknown>, failure: string): Promise<void> {
 		if (!page.vault || nativeStorageState !== 'idle') return;
-		nativeStorageState = 'connecting';
+		nativeStorageState = state;
 		usageMessage = '';
 		try {
-			await page.vault.connectNativeDirectory();
+			await change(page.vault);
 			await loadUsage();
 		} catch (error) {
-			if (!(error instanceof DOMException && error.name === 'AbortError')) {
-				usageMessage = errorMessage(error, 'The folder could not be connected.');
-			}
-		} finally {
-			nativeStorageState = 'idle';
-		}
-	}
-
-	async function disconnectNativeDirectory(): Promise<void> {
-		if (!page.vault || nativeStorageState !== 'idle') return;
-		nativeStorageState = 'disconnecting';
-		usageMessage = '';
-		try {
-			await page.vault.disconnectNativeDirectory();
-			await loadUsage();
-		} catch (error) {
-			usageMessage = errorMessage(error, 'The folder could not be disconnected.');
+			if (!(error instanceof DOMException && error.name === 'AbortError')) usageMessage = errorMessage(error, failure);
 		} finally {
 			nativeStorageState = 'idle';
 		}
@@ -256,22 +240,20 @@
 		return `${size < 10 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
 	}
 
-	const dateTimeFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
-	function formatDate(value?: string): string {
-		if (!value) return 'Never';
-		return dateTimeFormatter.format(new Date(value));
-	}
-
-	function beginShortcutCapture(action: ShortcutAction): void {
+	function recordShortcut(action?: ShortcutAction): void {
 		recordingShortcut = action;
 		shortcutMessage = '';
+	}
+
+	function setShortcut(action: ShortcutAction, shortcut: KeyboardShortcut | null): void {
+		preferences.setShortcut(action, shortcut);
+		recordShortcut();
 	}
 
 	function captureShortcut(event: KeyboardEvent, action: ShortcutAction): void {
 		event.preventDefault();
 		event.stopPropagation();
-		if (event.key === 'Escape') { recordingShortcut = undefined; shortcutMessage = ''; return; }
+		if (event.key === 'Escape') { recordShortcut(); return; }
         const shortcut = shortcutFromEvent(event, preferences.primaryModifier);
 		if (!shortcut) return;
 		const conflict = shortcutActions.find(({ id }) => id !== action && shortcutsEqual(preferences.shortcuts[id], shortcut));
@@ -279,15 +261,7 @@
 			shortcutMessage = `${formatShortcut(shortcut, preferences.primaryModifier)} is already assigned to ${conflict.label}.`;
 			return;
 		}
-		preferences.setShortcut(action, shortcut);
-		recordingShortcut = undefined;
-		shortcutMessage = '';
-	}
-
-	function clearShortcut(action: ShortcutAction): void {
-		preferences.setShortcut(action, null);
-		recordingShortcut = undefined;
-		shortcutMessage = '';
+		setShortcut(action, shortcut);
 	}
 
 	const hintClass =
@@ -361,7 +335,7 @@
 							<label for={`font-${role.id}`}>{role.label}</label>
 							<div class="font-selects grid [grid-template-columns:minmax(118px,_5fr)_minmax(0,_8fr)] gap-2 min-w-0">
 								<select id={`font-${role.id}-type`} aria-label={`${role.label} font type`} value={preferences.fontCategories[role.id]} onchange={(event) => preferences.setFontCategory(role.id, event.currentTarget.value as FontCategory)}>
-									{#each fontCategoryOptions as category (category.id)}
+									{#each fontCategories as category (category.id)}
 										<option value={category.id}>{category.label}</option>
 									{/each}
 								</select>
@@ -417,7 +391,7 @@
 				{:else if page.settingsSection === 'shortcuts'}
 					<div class={sectionHeadingClass}>
 						<div><h3>Keyboard shortcuts</h3><p class={hintClass}>Select a shortcut, then press a new key combination. Your primary modifier is detected automatically.</p></div>
-						<button class={secondaryButtonClass} onclick={() => { preferences.resetShortcuts(); recordingShortcut = undefined; shortcutMessage = ''; }}>Restore defaults</button>
+						<button class={secondaryButtonClass} onclick={() => { preferences.resetShortcuts(); recordShortcut(); }}>Restore defaults</button>
 					</div>
 					<p class={hintClass}>In the editor, <kbd>Tab</kbd> indents. Press <kbd>Esc</kbd> then <kbd>Tab</kbd> to move to the next control.</p>
 					{#if shortcutMessage}<p class={errorHintClass} role="alert">{shortcutMessage}</p>{/if}
@@ -432,7 +406,7 @@
 										class:recording={recordingShortcut === action.id}
 										class:placeholder={recordingShortcut === action.id || !shortcut}
 										aria-label={`Change ${action.label} shortcut`}
-										onclick={() => beginShortcutCapture(action.id)}
+										onclick={() => recordShortcut(action.id)}
 										onkeydown={(event) => recordingShortcut === action.id && captureShortcut(event, action.id)}
 										onblur={() => { if (recordingShortcut === action.id) recordingShortcut = undefined; }}
 									>
@@ -447,7 +421,7 @@
 											Not set
 										{/if}
 									</button>
-									<button class="shortcut-clear border-0 bg-transparent text-muted cursor-pointer text-ui-11 [&:hover]:text-ink [&:disabled]:[cursor:default] [&:disabled]:opacity-35" aria-label={`Clear ${action.label} shortcut`} disabled={!shortcut} onclick={() => clearShortcut(action.id)}>Clear</button>
+									<button class="shortcut-clear border-0 bg-transparent text-muted cursor-pointer text-ui-11 [&:hover]:text-ink [&:disabled]:[cursor:default] [&:disabled]:opacity-35" aria-label={`Clear ${action.label} shortcut`} disabled={!shortcut} onclick={() => setShortcut(action.id, null)}>Clear</button>
 								</div>
 							</div>
 						{/each}
@@ -469,7 +443,7 @@
 								<div><dt>GitHub account</dt><dd>@{github.githubBackup.githubAccountLogin || 'Needs re-selection'}</dd></div>
 								<div><dt>Branch</dt><dd>{github.githubBackup.branch}</dd></div>
 								<div><dt>Directory</dt><dd>{github.githubBackup.directory || 'repository root'}</dd></div>
-								<div><dt>Last backup</dt><dd>{formatDate(github.githubBackup.lastBackedUpAt)}</dd></div>
+								<div><dt>Last backup</dt><dd>{github.githubBackup.lastBackedUpAt ? page.formatCommitDate(github.githubBackup.lastBackedUpAt) : 'Never'}</dd></div>
 								<div><dt>Last commit</dt><dd>{github.githubBackup.lastCommitSha ? github.githubBackup.lastCommitSha.slice(0, 7) : 'None yet'}</dd></div>
 								<div><dt>Pending changes</dt><dd>{page.pendingBackupCount === 0 ? 'Up to date' : `${page.pendingBackupCount} ${page.pendingBackupCount === 1 ? 'change' : 'changes'}`}</dd></div>
 							</dl>
@@ -552,10 +526,10 @@
 							{#if usage.fileStorage.nativeDirectoryAvailable}
 								{#if usage.fileStorage.nativeDirectoryPermission === 'granted'}
 									<p class={hintClass}>Connected to <strong>{usage.fileStorage.nativeDirectoryName}</strong>. Disconnecting leaves its files in place and continues in OPFS.</p>
-									<div class={actionsClass}><button disabled={nativeStorageState !== 'idle'} onclick={() => void disconnectNativeDirectory()}>Disconnect folder</button></div>
+									<div class={actionsClass}><button disabled={nativeStorageState !== 'idle'} onclick={() => void changeNativeDirectory('disconnecting', (vault) => vault.disconnectNativeDirectory(), 'The folder could not be disconnected.')}>Disconnect folder</button></div>
 								{:else}
 									<p class={hintClass}>{usage.fileStorage.nativeDirectoryName ? usage.fileStorage.nativeDirectoryPermission === 'error' ? `${usage.fileStorage.nativeDirectoryName} could not be updated. Onyx continues in OPFS; reconnect the folder to try again.` : `Access to ${usage.fileStorage.nativeDirectoryName} needs permission again. Until then, Onyx continues in OPFS.` : 'Choose a dedicated folder to keep accessible copies of this vault on your device.'}</p>
-									<div class={actionsClass}><button class={primaryButtonClass} disabled={nativeStorageState !== 'idle'} onclick={() => void connectNativeDirectory()}>{nativeStorageState === 'connecting' ? 'Connecting…' : usage.fileStorage.nativeDirectoryName ? 'Reconnect folder' : 'Choose folder'}</button></div>
+									<div class={actionsClass}><button class={primaryButtonClass} disabled={nativeStorageState !== 'idle'} onclick={() => void changeNativeDirectory('connecting', (vault) => vault.connectNativeDirectory(), 'The folder could not be connected.')}>{nativeStorageState === 'connecting' ? 'Connecting…' : usage.fileStorage.nativeDirectoryName ? 'Reconnect folder' : 'Choose folder'}</button></div>
 								{/if}
 							{:else}
 								<p class={hintClass}>This browser does not expose a persistent user-selected folder. Use OPFS with Import & export or upload/download workflows.</p>
