@@ -1,12 +1,12 @@
-export { default as Root } from "./context-menu.svelte";
+import { ContextMenu as Primitive } from "bits-ui";
+export const Root = Primitive.Root;
+export const Sub = Primitive.Sub;
+export const RadioGroup = Primitive.RadioGroup;
 export { default as Content } from "./context-menu-content.svelte";
 export { default as SubContent } from "./context-menu-sub-content.svelte";
 export { default as Trigger } from "./context-menu-trigger.svelte";
 export { default as Item } from "./context-menu-item.svelte";
-export { default as Sub } from "./context-menu-sub.svelte";
 export { default as SubTrigger } from "./context-menu-sub-trigger.svelte";
 export { default as Separator } from "./context-menu-separator.svelte";
-export { default as Portal } from "./context-menu-portal.svelte";
-export { default as RadioGroup } from "./context-menu-radio-group.svelte";
 export { default as RadioItem } from "./context-menu-radio-item.svelte";
 export { default as CheckboxItem } from "./context-menu-checkbox-item.svelte";
