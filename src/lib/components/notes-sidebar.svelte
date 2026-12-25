@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/errors.ts';
   import type { PageController } from '../../routes/page-controller.svelte.ts';
   import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
   import type { SidebarSort } from "#lib/browser-storage.ts";
@@ -312,7 +313,7 @@
 			else await page.renameFolder(state.path, name);
 			if (naming === state) cancelNaming();
 		} catch (error) {
-			if (naming === state) namingError = error instanceof Error ? error.message : 'The name could not be saved.';
+			if (naming === state) namingError = errorMessage(error, 'The name could not be saved.');
 		} finally {
 			if (naming === state) {
 				namingBusy = false;
@@ -606,33 +607,13 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 <aside class="sidebar [overscroll-behavior-x:none] [grid-row:1_/_-1] [grid-column:1] flex flex-col min-h-0 pt-3 px-3 pb-2 [border-right:1px_solid_var(--line)] bg-sidebar [.sidebar-collapsed_&]:hidden [&_h1]:m-0 [&_h1]:[font-family:'Newsreader_Variable',_Georgia,_'Times_New_Roman',_serif] [&_h1]:text-ui-24 [&_h1]:font-medium [&_h1]:[letter-spacing:-0.035em] [.sidebar-right_&]:[grid-column:2] [.sidebar-right_&]:[border-right:0] [.sidebar-right_&]:[border-left:1px_solid_var(--line)] [@media((max-width:_900px))]:fixed! [@media((max-width:_900px))]:[inset:0_auto_0_0]! [@media((max-width:_900px))]:z-20! [@media((max-width:_900px))]:flex! [@media((max-width:_900px))]:w-64.5! [@media((max-width:_900px))]:[box-shadow:var(--shadow-panel)]! [@media((max-width:_900px))]:[transform:translateX(-105%)]! [@media((max-width:_900px))]:[transition:transform_0.22s_ease]! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:fixed! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:[inset:0_auto_0_0]! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:z-20! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:flex! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:w-64.5! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:[box-shadow:var(--shadow-panel)]! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:[transform:translateX(-105%)]! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:[transition:transform_0.22s_ease]! [@media((max-width:_900px))]:[.sidebar-right_&]:[inset:0_0_0_auto]! [@media((max-width:_900px))]:[.sidebar-right_&]:[transform:translateX(105%)]! [@media((max-width:_900px))]:[.sidebar-right.sidebar-collapsed_&]:[inset:0_0_0_auto]! [@media((max-width:_900px))]:[.sidebar-right.sidebar-collapsed_&]:[transform:translateX(105%)]! [@media((max-width:_900px))]:[.sidebar-open_&]:[transform:translateX(0)]! [@media((max-width:_900px))]:[.sidebar-right.sidebar-open_&]:[transform:translateX(0)]!" aria-label="Notes" oncontextmenu={openSidebarContextMenu} bind:this={sidebarElement} ontouchstart={handleSidebarTouchStart} ontouchend={handleSidebarTouchEnd} ontouchcancel={() => (touchStart = undefined)}>
-	<div class="notes-heading flex items-center justify-between gap-1.5 mt-0 mr-1.75 mb-3 ml-1.75"><div class="notes-title flex items-center min-w-0 gap-1.75"><VaultSwitcher vaults={page.vaults} activeVaultId={page.activeVaultId} disabled={transferring} onSelectVault={page.selectVault} onCreateVault={page.createVault} onRenameVault={page.renameVault} /></div><div class="notes-actions flex items-center gap-1.5"><button class="icon-button search-palette-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" type="button" aria-label="Open the command palette" aria-haspopup="listbox" aria-expanded={page.paletteOpen} aria-controls="command-palette" title={`Search notes and commands (${formatShortcut(page.preferences.shortcuts.commandPalette, page.preferences.primaryModifier)})`} onclick={page.openPalette}><Search size={19} aria-hidden="true" /></button><button class="icon-button sidebar-toggle border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7 [touch-action:none] [-webkit-touch-callout:none] select-none" onpointerdown={page.startSidebarDrag} aria-label="Hide notes sidebar" title={`Toggle sidebar (${formatShortcut(page.preferences.shortcuts.toggleSidebar, page.preferences.primaryModifier)})`} onclick={page.toggleSidebar}><PanelLeft size={19} /></button></div></div>
+	<div class="notes-heading flex items-center justify-between gap-1.5 mt-0 mr-1.75 mb-3 ml-1.75"><div class="notes-title flex items-center min-w-0 gap-1.75"><VaultSwitcher {page} /></div><div class="notes-actions flex items-center gap-1.5"><button class="icon-button search-palette-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" type="button" aria-label="Open the command palette" aria-haspopup="listbox" aria-expanded={page.paletteOpen} aria-controls="command-palette" title={`Search notes and commands (${formatShortcut(page.preferences.shortcuts.commandPalette, page.preferences.primaryModifier)})`} onclick={page.openPalette}><Search size={19} aria-hidden="true" /></button><button class="icon-button sidebar-toggle border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7 [touch-action:none] [-webkit-touch-callout:none] select-none" onpointerdown={page.startSidebarDrag} aria-label="Hide notes sidebar" title={`Toggle sidebar (${formatShortcut(page.preferences.shortcuts.toggleSidebar, page.preferences.primaryModifier)})`} onclick={page.toggleSidebar}><PanelLeft size={19} /></button></div></div>
 	{#if page.paletteOpen}
 		{#await Promise.all([import('./command-palette.svelte'), import('#lib/lazy-styles.ts').then((styles) => styles.loadMenuStyles())]) then [{ default: CommandPalette }]}
 		<CommandPalette items={page.paletteItems} controls={paletteControls} query={page.searchQuery} loading={page.searchPending} error={page.searchError} bind:searchInput={page.searchInput} onQueryChange={page.queueSearch} onClose={page.closePalette} />
 		{/await}
 	{:else if page.find.isOpen}
-		<FindReplace
-			query={page.find.query}
-			replacement={page.find.replacement}
-			matchCase={page.find.matchCase}
-			wholeWord={page.find.wholeWord}
-			matchCount={page.find.matches.length}
-			activeMatch={page.find.activeMatch}
-			canEdit={page.findCanEdit}
-			primaryModifier={page.preferences.primaryModifier}
-			bind:findInput={page.find.input}
-			bind:replaceInput={page.find.replaceInput}
-			onQueryChange={page.find.setQuery}
-			onReplacementChange={page.find.setReplacement}
-			onMatchCaseChange={page.find.setMatchCase}
-			onWholeWordChange={page.find.setWholeWord}
-			onPrevious={page.find.previous}
-			onNext={page.find.next}
-			onReplace={page.find.replace}
-			onReplaceAll={page.find.replaceAll}
-			onClose={page.find.close}
-		/>
+		<FindReplace {page} />
 	{:else if page.fileTree.trashOpen}
 		<div class="sidebar-panel trash-panel flex-1 min-h-0 flex flex-col overflow-y-auto [scrollbar-width:thin]" aria-label="Trash">
 			<div class="trash-panel-header flex items-start justify-between gap-2 pt-2.75 pr-1 pb-1.5 pl-2.5">
