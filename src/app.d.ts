@@ -13,10 +13,7 @@ declare global {
   function showDirectoryPicker(options?: {
     id?: string;
     mode?: "read" | "readwrite";
-    startIn?: FileSystemHandle | WellKnownDirectory;
   }): Promise<FileSystemDirectoryHandle>;
-
-  type WellKnownDirectory = "desktop" | "documents" | "downloads" | "music" | "pictures" | "videos";
 
   namespace App {
     // interface Error {}
