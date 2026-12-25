@@ -514,6 +514,7 @@ test("creates from a template and opens a configurable daily note without replac
   await page.getByPlaceholder("Search notes or commands…").fill("Open today's daily note");
   await page.getByRole("option", { name: /Open today's daily note/ }).click();
   await expectMarkdown(editor, "# Kept daily entry");
+  await expect(page.getByRole("button", { name: /Saved locally/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Markdown editor" })).toBeEnabled();
   await page.keyboard.press("ControlOrMeta+Shift+d");
