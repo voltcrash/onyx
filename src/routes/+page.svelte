@@ -71,14 +71,7 @@
 	<div class="print-document paper-surface" aria-hidden="true"><article class="prose">{@html page.transfer.printHtml}</article></div>
 {/if}
 
-<StatusNotices
-	backupMessage={page.github.backupMessage}
-	backupState={page.github.backupState}
-	backupCommitUrl={page.github.backupCommitUrl}
-	transferMessage={page.transfer.transferMessage}
-	onDismissBackup={() => (page.github.backupMessage = '')}
-	onDismissTransfer={() => (page.transfer.transferMessage = '')}
-/>
+<StatusNotices {page} />
 
 {#if page.settingsOpen}
 	{#await import('#lib/components/settings-dialog.svelte') then { default: SettingsDialog }}
