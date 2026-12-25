@@ -287,7 +287,9 @@ export function continueListOnEnter(value: string, caret: number): ListEnterResu
       inCode = true;
     for (const child of node.children ?? []) checkCode(child);
   }
-  checkCode(parseMarkdownSource(value.slice(0, lineEnd)));
+  // Code needs a fence somewhere above or an indent on this line, so most lists need no parse.
+  const head = value.slice(0, lineEnd);
+  if (/`{3}|~{3}/.test(head) || /\t| {4}/.test(line)) checkCode(parseMarkdownSource(head));
   if (inCode) return;
   const [, indent, marker, gap, rest] = match as [string, string, string, string, string];
   const task = rest.match(/^\[([ xX])\](\s+|$)([\s\S]*)$/);
