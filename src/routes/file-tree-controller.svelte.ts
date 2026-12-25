@@ -220,7 +220,12 @@ export function createFileTreeController(host: ControllerHost) {
   async function deleteFolder(path: string): Promise<void> {
     const vault = await settledVault();
     if (!vault) return;
-    const removeAttachments = isPathWithin(path, host.attachmentFolder);
+    // Trashed notes keep their attachments, so a folder that shows none has none to remove.
+    const removeAttachments =
+      isPathWithin(path, host.attachmentFolder) &&
+      (await vault.listAttachments()).some(
+        ({ sourcePath }) => sourcePath && isPathWithin(sourcePath, path),
+      );
     await vault.updateFileTree((tree) => {
       const now = new Date().toISOString();
       for (const note of tree.notes)
