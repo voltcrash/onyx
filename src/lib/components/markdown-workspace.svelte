@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PageController } from '../../routes/page-controller.svelte.ts';
-	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CloudOff, HardDrive, PanelLeft, PencilLine, X } from '@lucide/svelte';
 	import { MarkdownEditor } from '#lib/markdown-editor.ts';
 	import { enhanceMermaidPreview } from '#lib/mermaid-preview.ts';
@@ -11,26 +11,19 @@
 
 	let { page }: { page: PageController } = $props();
 
-	type RenderedLink = { open: () => void };
-
 	// Links Onyx follows itself: tags, wiki links and relative Markdown note links.
-	function renderedLink(event: MouseEvent): RenderedLink | undefined {
+	function renderedLink(event: MouseEvent): (() => void) | undefined {
 		if (event.defaultPrevented || event.button !== 0) return;
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-		const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-		if (!anchor || !renderedPaneElement?.contains(anchor)) return;
+		const anchor = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
+		if (!anchor) return;
 		if (anchor.getAttribute('target')?.toLowerCase() === '_blank') return;
 		const { tag, wikilink } = anchor.dataset;
-		if (tag && page.openTag) return { open: () => page.openTag(tag) };
-		if (wikilink && page.openWikiLink && !anchor.classList.contains('wikilink-embed')) {
-			return { open: () => page.openWikiLink(wikilink) };
-		}
-		const href = anchor.getAttribute('href');
-		if (!page.openNoteLink || !href || href.startsWith('#')) return;
-		if (/^[a-z][a-z\d+.-]*:/i.test(href)) return;
-		if (href.startsWith('/') || href.startsWith('\\')) return;
-		if (!/\.(?:md|markdown)(?:[?#]|$)/i.test(href)) return;
-		return { open: () => page.openNoteLink(href) };
+		if (tag) return () => page.openTag(tag);
+		if (wikilink && !anchor.classList.contains('wikilink-embed')) return () => void page.openWikiLink(wikilink);
+		const href = anchor.getAttribute('href')!;
+		if (/^(?:[#/\\]|[a-z][a-z\d+.-]*:)/i.test(href) || !/\.(?:md|markdown)(?:[?#]|$)/i.test(href)) return;
+		return () => void page.openNoteLink(href);
 	}
 
 	function handleRenderedMouseDown(event: MouseEvent): void {
@@ -41,7 +34,7 @@
 		const link = renderedLink(event);
 		if (!link) return;
 		event.preventDefault();
-		link.open();
+		link();
 	}
 
 	let shell = $state<HTMLElement>();
@@ -137,7 +130,7 @@
 		event.preventDefault();
 		resizePointerId = event.pointerId;
 		resizeHandle = event.currentTarget as HTMLElement;
-		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		resizeHandle.setPointerCapture(event.pointerId);
 	}
 
 	function trackResize(event: PointerEvent): void {
@@ -276,24 +269,14 @@
 	let syncFrame = 0;
 
 	function scrollerOf(pane: Pane): HTMLElement | undefined {
-		if (pane === 'rendered') return renderedPaneElement;
-		return page.editor?.scrollDOM;
-	}
-
-	function proseAnchors(scroller: HTMLElement): ScrollAnchor[] {
-		const article = scroller.querySelector('article.prose');
-		return article ? elementAnchors(scroller, [...article.children].map((element, index) => [element, page.renderedBlockLines[index]])) : [];
+		return pane === 'rendered' ? renderedPaneElement : page.editor?.scrollDOM;
 	}
 
 	function paneAnchors(pane: Pane, scroller: HTMLElement): ScrollAnchor[] {
-		let points: ScrollAnchor[];
-		if (pane === 'rendered') {
-			points = proseAnchors(scroller);
-		} else if (page.editor && scroller === page.editor.scrollDOM) {
-			points = page.editor.lineAnchors();
-		} else {
-			points = proseAnchors(scroller);
-		}
+		const blocks = pane === 'rendered' ? scroller.querySelector('article.prose')?.children : undefined;
+		const points = pane === 'source'
+			? page.editor!.lineAnchors()
+			: elementAnchors(scroller, [...(blocks ?? [])].map((element, index) => [element, page.renderedBlockLines[index]]));
 		return scrollAnchors(points, page.markdownLineCount, scroller.scrollHeight);
 	}
 
@@ -416,25 +399,15 @@
 		untrack(cancelInteractions);
 	});
 
-	onDestroy(() => {
-		if (typeof window === 'undefined') return;
-		disposed = true;
-		moveSequence += 1;
-		cancelInteractions();
-		cancelAnimationFrame(syncFrame);
-		stopGlide();
-		for (const animation of paneAnimations) animation.cancel();
-		paneAnimations.clear();
-	});
-
-		onMount(() => {
-		const fontSet = document.fonts;
-		if (!fontSet) return;
-		const refreshAfterFontLoad = () => {
-			queueScrollSync(scrollDriver);
+	onMount(() => {
+		const refreshAfterFontLoad = () => queueScrollSync(scrollDriver);
+		document.fonts.addEventListener('loadingdone', refreshAfterFontLoad);
+		return () => {
+			document.fonts.removeEventListener('loadingdone', refreshAfterFontLoad);
+			disposed = true;
+			cancelInteractions();
+			for (const animation of paneAnimations) animation.cancel();
 		};
-		fontSet.addEventListener('loadingdone', refreshAfterFontLoad);
-		return () => fontSet.removeEventListener('loadingdone', refreshAfterFontLoad);
 	});
 </script>
 
