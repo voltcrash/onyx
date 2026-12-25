@@ -1,8 +1,8 @@
-import type { VaultFileStorage } from "./filesystem.js";
+import type { VaultFilesystem } from "./filesystem.js";
 
 export async function repairNoteFiles(
   files: Array<{ id: string; path: string; markdown: string }>,
-  filesystem: Pick<VaultFileStorage, "readText" | "writeText">,
+  filesystem: Pick<VaultFilesystem, "readText" | "writeText">,
   pending: Set<string>,
 ): Promise<void> {
   for (let offset = 0; offset < files.length; offset += 8) {

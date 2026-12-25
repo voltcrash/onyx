@@ -1106,7 +1106,7 @@ export class Vault {
           attachmentOperation("upsert", attachment, now),
         );
       } catch (error) {
-        await this.#filesystem.remove(attachment.path, { ignoreMissing: true }).catch(() => {});
+        await this.#filesystem.remove(attachment.path).catch(() => {});
         throw error;
       }
       this.#publish({ kind: "note", noteId: input.noteId });
@@ -1573,7 +1573,7 @@ export class Vault {
   ): Promise<never> {
     try {
       if (previousMarkdown === undefined) {
-        await this.#filesystem.remove(path, { ignoreMissing: true });
+        await this.#filesystem.remove(path);
       } else {
         await this.#filesystem.writeText(path, previousMarkdown);
       }
