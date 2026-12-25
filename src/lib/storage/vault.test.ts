@@ -565,14 +565,14 @@ describe("Vault browsing", () => {
     ];
     const database = {
       getNotes: vi.fn().mockResolvedValue(notes),
-      getSearchDocuments: vi.fn().mockRejectedValue(new Error("Body reads are unnecessary")),
+      getSearchRecords: vi.fn().mockRejectedValue(new Error("Body reads are unnecessary")),
     };
     const coordination = { runExclusive: <T>(task: () => Promise<T>) => task() };
     const vault = Reflect.construct(Vault, [database, {}, coordination]) as Vault;
     for (const query of ["", "  "]) {
       expect((await vault.search(query)).map((result) => result.note.id)).toEqual(["new", "old"]);
     }
-    expect(database.getSearchDocuments).not.toHaveBeenCalled();
+    expect(database.getSearchRecords).not.toHaveBeenCalled();
   });
 });
 

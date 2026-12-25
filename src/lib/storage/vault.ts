@@ -1238,15 +1238,15 @@ export class Vault {
         }));
       }
       if (terms.length === 0) {
-        const [documents, notes] = await Promise.all([
-          this.#database.getSearchDocuments(),
-          this.#database.getNotes(),
-        ]);
-        const metadataById = new Map(
-          notes.filter((note) => !note.deletedAt).map((note) => [note.id, note]),
+        const tagged = activeNotes(await this.#database.getNotes()).filter((note) =>
+          requiredTags.every((tag) => note.tags.includes(tag)),
         );
+        if (tagged.length === 0) return [];
+        const { documents, notes } = await this.#database.getSearchRecords(
+          tagged.map((note) => note.id),
+        );
+        const metadataById = new Map(notes.map((note) => [note.id, note]));
         return documents
-          .filter((document) => requiredTags.every((tag) => document.tags.includes(tag)))
           .map((document) => scoreDocument(document, [], metadataById.get(document.noteId), []))
           .filter((result): result is VaultSearchResult => result !== undefined)
           .sort((left, right) => compareDescending(left.note.updatedAt, right.note.updatedAt));

@@ -261,10 +261,6 @@ export class VaultDatabase {
     });
   }
 
-  getSearchDocuments(): Promise<SearchDocument[]> {
-    return this.#getAll<SearchDocument>("searchDocuments");
-  }
-
   getNoteContents(): Promise<Array<{ noteId: string; markdown: string }>> {
     return this.#getAll<{ noteId: string; markdown: string }>("noteContents");
   }
