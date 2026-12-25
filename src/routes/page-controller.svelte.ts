@@ -2409,7 +2409,16 @@ export function createPageController() {
   async function refreshPaletteNotes(): Promise<void> {
     const openedVault = vault;
     const notes = openedVault ? await openedVault.listNotes() : [];
-    if (openedVault === vault) paletteNotes = notes;
+    // Replacing the list looks up backlinks again, so an unchanged one is kept.
+    const unchanged =
+      notes.length === paletteNotes.length &&
+      notes.every(({ id, revision, updatedAt }, index) => {
+        const current = paletteNotes[index]!;
+        return (
+          id === current.id && revision === current.revision && updatedAt === current.updatedAt
+        );
+      });
+    if (openedVault === vault && !unchanged) paletteNotes = notes;
   }
 
   function closePalette(): void {
