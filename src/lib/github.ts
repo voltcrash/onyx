@@ -21,6 +21,7 @@ const GITHUB_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_ATTEMPTS = 4;
 const MAX_RETRY_DELAY_MS = 30_000;
 const GITHUB_FILE_CONCURRENCY = 4;
+const MANIFEST_PATH = ".onyx.json";
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 
 let accessToken: string | undefined;
@@ -263,7 +264,7 @@ async function backupVaultToGithubUnlocked(
       )
     : undefined;
   const repositoryPath = repositoryApiPath(backupState);
-  const branchPath = backupState.branch.split("/").map(encodeURIComponent).join("/");
+  const branchPath = encodedBranch(backupState);
   let parentSha: string | undefined;
   let baseTreeSha: string | undefined;
   let remoteBlobs = new Map<string, string>();
@@ -285,15 +286,16 @@ async function backupVaultToGithubUnlocked(
       `${repositoryPath}/git/trees/${baseTreeSha}?recursive=1`,
     );
     if (remoteTree.truncated) throw new Error("The GitHub backup is too large to update safely");
-    remoteBlobs = new Map(
-      remoteTree.tree
-        .filter((entry) => entry.type === "blob")
-        .map((entry) => [entry.path, entry.sha]),
-    );
+    remoteBlobs = vaultBlobs(remoteTree, backupState.directory);
   }
 
-  const prefix = backupState.directory.replace(/^\/+|\/+$/g, "");
-  const manifestPath = prefix ? `${prefix}/.onyx.json` : ".onyx.json";
+  const directory = normalizedDirectory(backupState.directory);
+  const treeEntry = (path: string, sha: string | null) => ({
+    path: directory ? `${directory}/${path}` : path,
+    mode: "100644",
+    type: "blob",
+    sha,
+  });
   const reviewedHeadMatches = !options.reviewedHead || options.reviewedHead === parentSha;
   // Each backup rewrites the manifest from this device's notes, so building on a backup this device
   // has not seen would drop the other device's notes from the next restore.
@@ -301,7 +303,7 @@ async function backupVaultToGithubUnlocked(
     parentSha &&
     parentSha !== backupState.lastCommitSha &&
     parentSha !== backupState.pendingCommitSha &&
-    remoteBlobs.has(manifestPath) &&
+    remoteBlobs.has(MANIFEST_PATH) &&
     (!options.replaceNewerBackup || !reviewedHeadMatches)
   ) {
     const remoteSha = parentSha;
@@ -350,7 +352,7 @@ async function backupVaultToGithubUnlocked(
       compareBackupNotes(...(await readVersions(true))),
     );
   }
-  const remoteManifestSha = remoteBlobs.get(manifestPath);
+  const remoteManifestSha = remoteBlobs.get(MANIFEST_PATH);
   let previousManifest: VaultBackupManifest | undefined;
   if (
     remoteManifestSha &&
@@ -371,56 +373,31 @@ async function backupVaultToGithubUnlocked(
   }
   const pendingTree = (
     await mapWithConcurrency(snapshot.changes, async (change) => {
-      const path = prefix ? `${prefix}/${change.path}` : change.path;
-      if (!change.contents) {
-        return remoteBlobs.has(path)
-          ? { path, mode: "100644" as const, type: "blob" as const, sha: null }
-          : undefined;
-      }
+      const { path } = change;
+      if (!change.contents) return remoteBlobs.has(path) ? treeEntry(path, null) : undefined;
       const contents = encryptionKey
-        ? await encryptBackupFile(change.contents, encryptionKey, change.path)
+        ? await encryptBackupFile(change.contents, encryptionKey, path)
         : change.contents;
       if (remoteBlobs.get(path) === (await gitBlobSha(contents))) return undefined;
-      const blob = await createGithubBlob(repositoryPath, contents);
-      return { path, mode: "100644" as const, type: "blob" as const, sha: blob.sha };
+      return treeEntry(path, (await createGithubBlob(repositoryPath, contents)).sha);
     })
   ).filter((entry) => entry !== undefined);
   if (previousManifest) {
-    const currentOwnedPaths = new Set([
-      ...backupManifest.notes.map((note) => (prefix ? `${prefix}/${note.path}` : note.path)),
-      ...backupManifest.attachments.map((attachment) =>
-        prefix ? `${prefix}/${attachment.path}` : attachment.path,
-      ),
-    ]);
+    const currentPaths = manifestPaths(backupManifest);
     const pendingPaths = new Set(pendingTree.map((entry) => entry.path));
-    for (const path of [
-      ...previousManifest.notes.map((note) => note.path),
-      ...previousManifest.attachments.map((attachment) => attachment.path),
-    ]) {
-      if (!isVaultFile(path)) continue;
-      const fullPath = prefix ? `${prefix}/${path}` : path;
-      if (
-        !currentOwnedPaths.has(fullPath) &&
-        !pendingPaths.has(fullPath) &&
-        remoteBlobs.has(fullPath)
-      ) {
-        pendingTree.push({ path: fullPath, mode: "100644", type: "blob", sha: null });
-        pendingPaths.add(fullPath);
-      }
+    for (const path of manifestPaths(previousManifest)) {
+      const entry = treeEntry(path, null);
+      if (!currentPaths.has(path) && !pendingPaths.has(entry.path) && remoteBlobs.has(path))
+        pendingTree.push(entry);
     }
   }
   const manifest = new Blob([JSON.stringify(backupManifest)], { type: "application/json" });
-  const manifestUnchanged = remoteBlobs.get(manifestPath) === (await gitBlobSha(manifest));
+  const manifestUnchanged = remoteBlobs.get(MANIFEST_PATH) === (await gitBlobSha(manifest));
   const tree = manifestUnchanged
     ? pendingTree
     : [
         ...pendingTree,
-        {
-          path: manifestPath,
-          mode: "100644" as const,
-          type: "blob" as const,
-          sha: (await createGithubBlob(repositoryPath, manifest)).sha,
-        },
+        treeEntry(MANIFEST_PATH, (await createGithubBlob(repositoryPath, manifest)).sha),
       ];
 
   if (tree.length === 0) {
@@ -523,7 +500,7 @@ async function restoreVaultFromGithubUnlocked(
   );
   const selectedTree = await getGithubTree(repositoryPath, selectedCommit.tree.sha);
   const currentReference = await githubRequest<GithubReferenceResponse>(
-    `${repositoryPath}/git/ref/heads/${backupState.branch.split("/").map(encodeURIComponent).join("/")}`,
+    `${repositoryPath}/git/ref/heads/${encodedBranch(backupState)}`,
   );
   const currentCommit =
     currentReference.object.sha === selectedCommit.sha
@@ -537,7 +514,7 @@ async function restoreVaultFromGithubUnlocked(
       : await getGithubTree(repositoryPath, currentCommit.tree.sha);
   const selectedBlobs = vaultBlobs(selectedTree, backupState.directory);
   const currentBlobs = vaultBlobs(currentTree, backupState.directory);
-  const manifestSha = selectedBlobs.get(".onyx.json");
+  const manifestSha = selectedBlobs.get(MANIFEST_PATH);
   const manifest = manifestSha
     ? await parseBackupManifest(await downloadGithubBlob(repositoryPath, manifestSha))
     : undefined;
@@ -871,6 +848,10 @@ function repositoryApiPath(state: GithubBackupState): `/repos/${string}` {
   return `/repos/${encodeURIComponent(state.owner)}/${encodeURIComponent(state.repository)}`;
 }
 
+function encodedBranch(state: GithubBackupState): string {
+  return state.branch.split("/").map(encodeURIComponent).join("/");
+}
+
 export async function validateGithubBackupRepository(state: GithubBackupState): Promise<void> {
   const user = authenticatedUser;
   if (!user) throw new Error("Sign in with GitHub before configuring a backup repository");
@@ -1046,16 +1027,15 @@ async function parseBackupManifest(blob: Blob): Promise<VaultBackupManifest> {
   return manifest as VaultBackupManifest;
 }
 
+function manifestPaths({ notes, attachments }: VaultBackupManifest): Set<string> {
+  return new Set([...notes, ...attachments].map((file) => file.path));
+}
+
 function manifestBlobs(
   blobs: Map<string, string>,
   manifest?: VaultBackupManifest,
 ): Array<[string, string]> {
-  const paths = manifest
-    ? new Set([
-        ...manifest.notes.map((note) => note.path),
-        ...manifest.attachments.map((attachment) => attachment.path),
-      ])
-    : undefined;
+  const paths = manifest && manifestPaths(manifest);
   return [...blobs].filter(([path]) => isVaultFile(path) && (!paths || paths.has(path)));
 }
 
@@ -1085,7 +1065,7 @@ async function readGithubBackup(
   );
   const tree = await getGithubTree(repositoryPath, commit.tree.sha);
   const blobs = vaultBlobs(tree, directory);
-  const manifestSha = blobs.get(".onyx.json");
+  const manifestSha = blobs.get(MANIFEST_PATH);
   if (!manifestSha) throw new Error("The backup has no Onyx manifest to merge");
   const manifest = await parseBackupManifest(await downloadGithubBlob(repositoryPath, manifestSha));
   const encryptionKey = manifest.encryption
