@@ -1351,28 +1351,16 @@ export function createPageController() {
     const note = await currentVault.getNote(id);
     if (!note || note.deletedAt) return;
     const folder = attachmentFolder;
-    const attachments = await Promise.all(
-      (await currentVault.listAttachments())
-        .filter(
-          (attachment) =>
-            attachment.noteId === note.id ||
-            (attachment.sourcePath !== undefined && isPathWithin(attachment.sourcePath, folder)),
-        )
-        .map((attachment) => currentVault.getAttachment(attachment.id)),
+    const attachments = await currentVault.readAttachments(
+      (attachment) =>
+        attachment.noteId === note.id ||
+        (attachment.sourcePath !== undefined && isPathWithin(attachment.sourcePath, folder)),
     );
-    const nextUrls = attachments.flatMap((attachment): LocalAttachmentUrl[] =>
-      attachment
-        ? [
-            {
-              name: attachment.metadata.name,
-              sourcePath: attachment.metadata.sourcePath,
-              url: URL.createObjectURL(
-                safeAttachmentBlob(attachment.file, attachment.metadata.type),
-              ),
-            },
-          ]
-        : [],
-    );
+    const nextUrls = attachments.map(({ metadata, file }): LocalAttachmentUrl => ({
+      name: metadata.name,
+      sourcePath: metadata.sourcePath,
+      url: URL.createObjectURL(safeAttachmentBlob(file, metadata.type)),
+    }));
     // Prepare previews when switching notes; with no active note, show the editor immediately.
     if (activeNoteId && sequence === noteLoadSequence) {
       await preview.render(note.markdown, {

@@ -1119,6 +1119,26 @@ export class Vault {
     });
   }
 
+  /** Reads every attachment outside the trash that `include` accepts. */
+  readAttachments(
+    include: (attachment: AttachmentMetadata) => boolean,
+  ): Promise<Array<{ metadata: AttachmentMetadata; file: File }>> {
+    return this.#withLock(async () => {
+      const [notes, attachments] = await Promise.all([
+        this.#database.getNotes(),
+        this.#database.getAttachments(),
+      ]);
+      return Promise.all(
+        untrashedAttachments(notes, attachments)
+          .filter(include)
+          .map(async (metadata) => ({
+            metadata,
+            file: await this.#filesystem.read(metadata.path),
+          })),
+      );
+    });
+  }
+
   /** Stores a file for a note under `folder`, renaming it if that vault path is already taken. */
   async addAttachment(input: AddAttachmentInput): Promise<AttachmentMetadata> {
     return this.#withLock(async () => {
