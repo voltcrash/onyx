@@ -15,10 +15,10 @@ import {
 } from "../markdown-utils.js";
 import { isPathWithin, movePath, noteFilePath, parentPath } from "../paths.js";
 import {
+  createWikiLinkMover,
   createWikiLinkResolver,
   linksReach,
   noteLinks,
-  rewriteMovedWikiLinks,
   type NoteLinks,
 } from "../wikilinks.js";
 import { extractTags, normalizeTag, parseSearchQuery } from "../tags.js";
@@ -56,7 +56,7 @@ const DEFAULT_DIRECTORY_NAME = "onyx";
 const DERIVED_TAGS_VERSION = 1;
 
 /** Trashed notes are permanently deleted after 30 days. */
-export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
+const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 
 export class Vault {
   readonly #database: VaultDatabase;
@@ -411,15 +411,7 @@ export class Vault {
           markdown,
           searchDocument,
           createSearchPostings(searchDocument),
-          {
-            id: crypto.randomUUID(),
-            kind: "note:upsert",
-            entityId: id,
-            noteId: id,
-            path,
-            revision: metadata.revision,
-            createdAt: now,
-          },
+          backupOperation("note:upsert", id, id, path, now, metadata.revision),
         );
       } catch (error) {
         if (fileSaved && !(error instanceof VaultConflictError)) {
@@ -563,32 +555,13 @@ export class Vault {
       if (!note || note.deletedAt) return false;
       const attachments = await this.#database.getAttachments(noteId);
       const now = new Date().toISOString();
-      const attachmentOperations: BackupOperation[] = attachments.map(
-        (attachment): BackupOperation => ({
-          id: crypto.randomUUID(),
-          kind: "attachment:delete",
-          entityId: attachment.id,
-          noteId,
-          path: attachment.path,
-          revision: 1,
-          createdAt: now,
-        }),
-      );
-      const operation: BackupOperation = {
-        id: crypto.randomUUID(),
-        kind: "note:delete",
-        entityId: noteId,
+      const trashed = await this.#database.setNoteTrashed(
         noteId,
-        path: note.path,
-        revision: note.revision + 1,
-        createdAt: now,
-      };
-      const trashed = await this.#database.trashNote(
-        noteId,
-        now,
-        now,
-        operation,
-        attachmentOperations,
+        { deletedAt: now, updatedAt: now },
+        [
+          noteOperation("delete", note, now),
+          ...attachments.map((attachment) => attachmentOperation("delete", attachment, now)),
+        ],
       );
       if (trashed) this.#publish({ kind: "note", noteId });
       return trashed;
@@ -615,33 +588,14 @@ export class Vault {
       const sourcePath =
         note.sourcePath && taken.has(note.sourcePath.toLocaleLowerCase())
           ? uniqueRestoreSourcePath(note.sourcePath, taken)
-          : undefined;
-      const attachmentOperations: BackupOperation[] = attachments.map(
-        (attachment): BackupOperation => ({
-          id: crypto.randomUUID(),
-          kind: "attachment:upsert",
-          entityId: attachment.id,
-          noteId,
-          path: attachment.path,
-          revision: 1,
-          createdAt: now,
-        }),
-      );
-      const operation: BackupOperation = {
-        id: crypto.randomUUID(),
-        kind: "note:upsert",
-        entityId: noteId,
+          : note.sourcePath;
+      const restored = await this.#database.setNoteTrashed(
         noteId,
-        path: note.path,
-        revision: note.revision + 1,
-        createdAt: now,
-      };
-      const restored = await this.#database.restoreNote(
-        noteId,
-        now,
-        operation,
-        attachmentOperations,
-        sourcePath,
+        { updatedAt: now, ...(sourcePath ? { sourcePath } : {}) },
+        [
+          noteOperation("upsert", note, now),
+          ...attachments.map((attachment) => attachmentOperation("upsert", attachment, now)),
+        ],
       );
       if (restored) this.#publish({ kind: "note", noteId });
       return restored;
@@ -667,19 +621,8 @@ export class Vault {
       ).flat();
       const now = new Date().toISOString();
       const operations: BackupOperation[] = [
-        ...attachments.map((attachment) =>
-          backupOperation(
-            "attachment:delete",
-            attachment.id,
-            attachment.noteId,
-            attachment.path,
-            1,
-            now,
-          ),
-        ),
-        ...notes.map((note) =>
-          backupOperation("note:delete", note.id, note.id, note.path, note.revision + 1, now),
-        ),
+        ...attachments.map((attachment) => attachmentOperation("delete", attachment, now)),
+        ...notes.map((note) => noteOperation("delete", note, now)),
       ];
       const removed = new Set([
         ...notes.map((note) => note.path),
@@ -714,11 +657,8 @@ export class Vault {
     ).length;
   }
 
-  async purgeExpiredTrash(
-    now: Date = new Date(),
-    retentionMs: number = TRASH_RETENTION_MS,
-  ): Promise<string[]> {
-    const cutoff = now.getTime() - retentionMs;
+  async purgeExpiredTrash(): Promise<string[]> {
+    const cutoff = Date.now() - TRASH_RETENTION_MS;
     const expired = (await this.listTrashedNotes()).filter((note) => {
       const deletedAt = note.deletedAt ? Date.parse(note.deletedAt) : Number.NaN;
       return !Number.isNaN(deletedAt) && deletedAt <= cutoff;
@@ -726,10 +666,6 @@ export class Vault {
     return this.#purgeNotes(
       expired.map((note) => ({ id: note.id, expectedDeletedAt: note.deletedAt })),
     );
-  }
-
-  listFolders(): Promise<FolderMetadata[]> {
-    return this.#withLock(() => this.#database.getFileFolders());
   }
 
   async updateFolders(
@@ -776,17 +712,8 @@ export class Vault {
         id: string,
         noteId: string,
         path: string,
-        revision = 1,
-      ) =>
-        operations.push({
-          id: crypto.randomUUID(),
-          kind,
-          entityId: id,
-          noteId,
-          path,
-          revision,
-          createdAt: now,
-        });
+        revision?: number,
+      ) => operations.push(backupOperation(kind, id, noteId, path, now, revision));
       for (const note of tree.notes) {
         if (previous.get(note.id) === JSON.stringify(note)) continue;
         note.revision += 1;
@@ -814,7 +741,7 @@ export class Vault {
       const files = [
         ...tree.notes.map((note) => ({
           path: note.path,
-          contents: new Blob([note.markdown], { type: "text/markdown;charset=utf-8" }),
+          contents: markdownBlob(note.markdown),
         })),
         ...(await Promise.all(
           tree.attachments.map(async (attachment) => ({
@@ -879,23 +806,12 @@ export class Vault {
           )
           .map((attachment) => attachment.sourcePath!.toLocaleLowerCase()),
       );
-      const resolvePrevious = createWikiLinkResolver(previousNotes);
-      const resolveNext = createWikiLinkResolver(nextNotes);
-      const nextById = new Map(nextNotes.map((candidate) => [candidate.id, candidate]));
+      const moveWikiLinks = createWikiLinkMover(previousNotes, nextNotes);
       for (const linkingNote of nextNotes) {
         const oldPath = linkingNote.id === noteId ? previousPath : noteFilePath(linkingNote);
         const newPath = noteFilePath(linkingNote);
         linkingNote.markdown = rewriteLocalLinks(
-          rewriteMovedWikiLinks(
-            linkingNote.markdown,
-            previousNotes,
-            nextNotes,
-            oldPath,
-            newPath,
-            resolvePrevious,
-            resolveNext,
-            nextById,
-          ),
+          moveWikiLinks(linkingNote.markdown, oldPath, newPath),
           oldPath,
           newPath,
           (path) => {
@@ -970,9 +886,7 @@ export class Vault {
         }
       }
       assertMovedAttachmentPaths(tree.attachments, movedAttachmentIds);
-      const resolvePrevious = createWikiLinkResolver(previousNotes);
-      const resolveNext = createWikiLinkResolver(nextNotes);
-      const nextById = new Map(nextNotes.map((candidate) => [candidate.id, candidate]));
+      const moveWikiLinks = createWikiLinkMover(previousNotes, nextNotes);
       for (const note of tree.notes) {
         if (note.deletedAt) continue;
         const previousPath = noteFilePath(note);
@@ -980,16 +894,7 @@ export class Vault {
           ? movePath(previousPath, from, to)
           : previousPath;
         note.markdown = rewriteLocalLinks(
-          rewriteMovedWikiLinks(
-            note.markdown,
-            previousNotes,
-            nextNotes,
-            previousPath,
-            nextPath,
-            resolvePrevious,
-            resolveNext,
-            nextById,
-          ),
+          moveWikiLinks(note.markdown, previousPath, nextPath),
           previousPath,
           nextPath,
           (path) =>
@@ -1019,7 +924,7 @@ export class Vault {
       ]);
       const existingNoteContents = await this.#withMarkdown(existingNotes);
       const existingNoteFiles = existingNoteContents.map(({ markdown, path }) => ({
-        contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
+        contents: markdownBlob(markdown),
         path,
       }));
       const existingAttachmentFiles = await Promise.all(
@@ -1049,19 +954,13 @@ export class Vault {
           sourcePath: input.sourcePath,
         });
         importedFiles.push({
-          contents: new Blob([input.markdown], { type: "text/markdown;charset=utf-8" }),
+          contents: markdownBlob(input.markdown),
           path: notePath,
         });
         markdownById.set(noteId, input.markdown);
-        importedOperations.push({
-          id: crypto.randomUUID(),
-          kind: "note:upsert",
-          entityId: noteId,
-          noteId,
-          path: notePath,
-          revision: 1,
-          createdAt: importedAt,
-        });
+        importedOperations.push(
+          backupOperation("note:upsert", noteId, noteId, notePath, importedAt),
+        );
 
         for (const attachment of input.attachments) {
           const attachmentId = crypto.randomUUID();
@@ -1078,15 +977,9 @@ export class Vault {
             sourcePath: attachment.sourcePath,
           });
           importedFiles.push({ contents: attachment.contents, path: attachmentPath });
-          importedOperations.push({
-            id: crypto.randomUUID(),
-            kind: "attachment:upsert",
-            entityId: attachmentId,
-            noteId,
-            path: attachmentPath,
-            revision: 1,
-            createdAt: importedAt,
-          });
+          importedOperations.push(
+            backupOperation("attachment:upsert", attachmentId, noteId, attachmentPath, importedAt),
+          );
         }
       }
 
@@ -1124,9 +1017,8 @@ export class Vault {
     });
   }
 
-  listAttachments(noteId?: string): Promise<AttachmentMetadata[]> {
+  listAttachments(): Promise<AttachmentMetadata[]> {
     return this.#withLock(async () => {
-      if (noteId) return this.#database.getAttachments(noteId);
       const [notes, attachments] = await Promise.all([
         this.#database.getNotes(),
         this.#database.getAttachments(),
@@ -1183,16 +1075,16 @@ export class Vault {
         size: input.contents.size,
         createdAt: now,
         updatedAt: now,
-        sourcePath: folder ? `${folder}/${name}` : name,
+        sourcePath: `${folder}/${name}`,
       };
       await this.#filesystem.write(attachment.path, input.contents);
       try {
         await this.#database.putAttachment(
           attachment,
-          backupOperation("attachment:upsert", id, input.noteId, attachment.path, 1, now),
+          attachmentOperation("upsert", attachment, now),
         );
       } catch (error) {
-        await this.#filesystem.remove(attachment.path, { ignoreMissing: true }).catch(() => {});
+        await this.#filesystem.remove(attachment.path).catch(() => {});
         throw error;
       }
       this.#publish({ kind: "note", noteId: input.noteId });
@@ -1204,30 +1096,23 @@ export class Vault {
     return this.#withLock(async () => {
       const attachment = await this.#database.getAttachment(id);
       if (!attachment) return undefined;
-      const operation = backupOperation(
-        "attachment:delete",
-        attachment.id,
-        attachment.noteId,
-        attachment.path,
-        1,
-        new Date().toISOString(),
-      );
+      const operation = attachmentOperation("delete", attachment, new Date().toISOString());
       const retained = (await this.#listCommittedFiles()).filter(
         (file) => file.path !== attachment.path,
       );
       await this.#filesystem.replace(retained, (generation) =>
-        this.#database.deleteAttachments([attachment.id], [operation], generation),
+        this.#database.deleteNotes([], [attachment.id], [operation], generation),
       );
       this.#publish({ kind: "note", noteId: attachment.noteId });
       return attachment;
     });
   }
 
-  async search(query: string, tags: string[] = []): Promise<VaultSearchResult[]> {
+  async search(query: string): Promise<VaultSearchResult[]> {
     return this.#withLock(async () => {
       const parsed = parseSearchQuery(query);
       const terms = [...new Set(tokenizeSearchTerms(normalizeSearchText(parsed.text)))];
-      const requiredTags = normalizeTags([...tags, ...parsed.tags]);
+      const requiredTags = normalizeTags(parsed.tags);
       if (terms.length === 0 && requiredTags.length === 0) {
         return activeNotes(await this.#database.getNotes()).map((note) => ({
           note,
@@ -1333,7 +1218,7 @@ export class Vault {
             noteContents.get(note.id) ?? (await this.#readNoteMarkdown(note.id, note.path));
           changes.set(note.path, {
             path: note.path,
-            contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
+            contents: markdownBlob(markdown),
           });
         }
         for (const attachment of manifest.attachments) {
@@ -1359,11 +1244,16 @@ export class Vault {
     });
   }
 
+  async #currentBackupTarget(expected: GithubBackupState): Promise<GithubBackupState> {
+    const current = await this.#database.getGithubBackupState();
+    if (!current || githubTargetKey(current) !== githubTargetKey(expected))
+      throw new Error("The backup target changed. Start a new backup.");
+    return current;
+  }
+
   async recordPendingGithubCommit(expected: GithubBackupState, sha: string): Promise<void> {
     await this.#withLock(async () => {
-      const current = await this.#database.getGithubBackupState();
-      if (!current || githubTargetKey(current) !== githubTargetKey(expected))
-        throw new Error("The backup target changed. Start a new backup.");
+      const current = await this.#currentBackupTarget(expected);
       await this.#database.setGithubBackupState({ ...current, pendingCommitSha: sha });
     });
   }
@@ -1373,9 +1263,7 @@ export class Vault {
     operationIds: string[],
   ): Promise<GithubBackupState> {
     return this.#withLock(async () => {
-      const current = await this.#database.getGithubBackupState();
-      if (!current || githubTargetKey(current) !== githubTargetKey(state))
-        throw new Error("The backup target changed. Start a new backup.");
+      const current = await this.#currentBackupTarget(state);
       const next = {
         ...state,
         autoBackup: current.autoBackup,
@@ -1403,24 +1291,21 @@ export class Vault {
     return this.#withLock(() => this.#database.getGithubBackupState());
   }
 
-  saveGithubBackupState(
-    state: Omit<GithubBackupState, "updatedAt">,
-    options: VaultOperationOptions = {},
-  ): Promise<void> {
+  saveGithubBackupState(state: Omit<GithubBackupState, "updatedAt">): Promise<void> {
     return this.#withLock(async () => {
       await this.#database.setGithubBackupState({
         ...state,
         updatedAt: new Date().toISOString(),
       });
       this.#publish({ kind: "backup" });
-    }, options.context);
+    });
   }
 
-  clearGithubBackupState(options: VaultOperationOptions = {}): Promise<void> {
+  clearGithubBackupState(): Promise<void> {
     return this.#withLock(async () => {
       await this.#database.deleteGithubBackupState();
       this.#publish({ kind: "backup" });
-    }, options.context);
+    });
   }
 
   async clear(expectedVersion?: number): Promise<void> {
@@ -1434,19 +1319,8 @@ export class Vault {
         this.#database.getAttachments(),
       ]);
       const operations = [
-        ...attachments.map((attachment) =>
-          backupOperation(
-            "attachment:delete",
-            attachment.id,
-            attachment.noteId,
-            attachment.path,
-            1,
-            now,
-          ),
-        ),
-        ...notes.map((note) =>
-          backupOperation("note:delete", note.id, note.id, note.path, note.revision + 1, now),
-        ),
+        ...attachments.map((attachment) => attachmentOperation("delete", attachment, now)),
+        ...notes.map((note) => noteOperation("delete", note, now)),
       ];
       const pending = await this.#database.getBackupOperations();
       await this.#filesystem.replace([], (generation) =>
@@ -1677,7 +1551,7 @@ export class Vault {
   ): Promise<never> {
     try {
       if (previousMarkdown === undefined) {
-        await this.#filesystem.remove(path, { ignoreMissing: true });
+        await this.#filesystem.remove(path);
       } else {
         await this.#filesystem.writeText(path, previousMarkdown);
       }
@@ -1824,28 +1698,23 @@ function restoreOperation(
   restoredAt: string,
 ): BackupOperation | undefined {
   const note = path.match(/^notes\/([^/]+)\.md$/);
-  if (note) {
-    return {
-      id: crypto.randomUUID(),
-      kind: exists ? "note:upsert" : "note:delete",
-      entityId: note[1],
-      noteId: note[1],
+  if (note)
+    return backupOperation(
+      exists ? "note:upsert" : "note:delete",
+      note[1],
+      note[1],
       path,
-      revision: 1,
-      createdAt: restoredAt,
-    };
-  }
+      restoredAt,
+    );
   const attachment = path.match(/^attachments\/([^/]+)\/([^/]+)$/);
   if (!attachment) return undefined;
-  return {
-    id: crypto.randomUUID(),
-    kind: exists ? "attachment:upsert" : "attachment:delete",
-    entityId: attachment[2],
-    noteId: attachment[1],
+  return backupOperation(
+    exists ? "attachment:upsert" : "attachment:delete",
+    attachment[2],
+    attachment[1],
     path,
-    revision: 1,
-    createdAt: restoredAt,
-  };
+    restoredAt,
+  );
 }
 
 function uniqueRestoreSourcePath(sourcePath: string, taken: Set<string>): string {
@@ -1888,6 +1757,10 @@ function assertBrowser(): void {
   if (typeof window === "undefined" || typeof navigator === "undefined") {
     throw new Error("The vault can only be opened in a browser");
   }
+}
+
+function markdownBlob(markdown: string): Blob {
+  return new Blob([markdown], { type: "text/markdown;charset=utf-8" });
 }
 
 function isQuotaExceededError(error: unknown): boolean {
@@ -1945,10 +1818,26 @@ function backupOperation(
   entityId: string,
   noteId: string,
   path: string,
-  revision: number,
   createdAt: string,
+  revision = 1,
 ): BackupOperation {
   return { id: crypto.randomUUID(), kind, entityId, noteId, path, revision, createdAt };
+}
+
+function noteOperation(
+  change: "delete" | "upsert",
+  { id, path, revision }: NoteMetadata,
+  createdAt: string,
+): BackupOperation {
+  return backupOperation(`note:${change}`, id, id, path, createdAt, revision + 1);
+}
+
+function attachmentOperation(
+  change: "delete" | "upsert",
+  { id, noteId, path }: AttachmentMetadata,
+  createdAt: string,
+): BackupOperation {
+  return backupOperation(`attachment:${change}`, id, noteId, path, createdAt);
 }
 
 function assertMovedAttachmentPaths(

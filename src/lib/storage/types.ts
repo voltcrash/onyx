@@ -1,10 +1,8 @@
 import type { BackupEncryption } from "../backup-crypto.ts";
 import type { FolderIcon } from "../folder-icons.js";
 
-export type VaultId = string;
-
 export interface NoteMetadata {
-  id: VaultId;
+  id: string;
   title: string;
   path: string;
   tags: string[];
@@ -29,7 +27,7 @@ export interface NoteSnapshot {
 }
 
 export interface FolderMetadata {
-  id: VaultId;
+  id: string;
   path: string;
   createdAt: string;
   updatedAt: string;
@@ -38,14 +36,14 @@ export interface FolderMetadata {
 }
 
 export interface SaveNoteInput {
-  id?: VaultId;
+  id?: string;
   expectedRevision?: number;
   title: string;
   markdown: string;
   sourcePath?: string;
 }
 
-export interface ImportAttachmentInput {
+interface ImportAttachmentInput {
   contents: Blob;
   name: string;
   sourcePath: string;
@@ -62,12 +60,12 @@ export interface AddAttachmentInput {
   contents: Blob;
   folder: string;
   name: string;
-  noteId: VaultId;
+  noteId: string;
 }
 
 export interface AttachmentMetadata {
-  id: VaultId;
-  noteId: VaultId;
+  id: string;
+  noteId: string;
   name: string;
   path: string;
   type: string;
@@ -93,7 +91,7 @@ export interface GithubBackupState {
   updatedAt: string;
 }
 
-export type BackupOperationKind =
+type BackupOperationKind =
   | "attachment:delete"
   | "attachment:upsert"
   | "note:delete"
@@ -102,16 +100,16 @@ export type BackupOperationKind =
 
 export interface BackupOperation {
   sequence?: number;
-  id: VaultId;
+  id: string;
   kind: BackupOperationKind;
-  entityId: VaultId;
-  noteId: VaultId;
+  entityId: string;
+  noteId: string;
   path: string;
   revision: number;
   createdAt: string;
 }
 
-export interface VaultBackupChange {
+interface VaultBackupChange {
   contents: Blob | null;
   path: string;
 }
@@ -121,11 +119,11 @@ export interface VaultBackupSnapshot {
   operationIds: string[];
 }
 
-export type VaultChangeKind = "backup" | "note" | "vault";
+type VaultChangeKind = "backup" | "note" | "vault";
 
 export interface VaultChangeEvent {
   kind: VaultChangeKind;
-  noteId?: VaultId;
+  noteId?: string;
   occurredAt: string;
   sourceId: string;
 }

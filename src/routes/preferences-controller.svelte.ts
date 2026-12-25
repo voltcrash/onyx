@@ -1,3 +1,4 @@
+import { extend } from "#lib/extend.ts";
 import { readSidebarSort, writeSidebarSort, type SidebarSort } from "#lib/browser-storage.ts";
 import {
   applyFontChoices,
@@ -5,6 +6,7 @@ import {
   defaultFontChoices,
   fontCategory,
   fontOptionsFor,
+  fontRoles,
   readFontCategories,
   readFontChoices,
   writeFontCategory,
@@ -13,10 +15,15 @@ import {
   type FontChoices,
   type FontRole,
 } from "#lib/fonts.ts";
+import themeCatalog from "#lib/theme-catalog.json";
 import { loadFont } from "#lib/font-loader.ts";
 import {
   defaultKeyboardShortcuts,
   formatShortcut,
+  detectPrimaryModifier,
+  shortcutActions,
+  shortcutsEqual,
+  readKeyboardShortcuts,
   writeKeyboardShortcuts,
   type KeyboardShortcut,
   type KeyboardShortcuts,
@@ -26,89 +33,80 @@ import {
 import {
   applyColorTheme,
   applyTheme,
+  readColorTheme,
+  readThemePreference,
+  watchSystemTheme,
   type ColorTheme,
   type ResolvedTheme,
   type ThemePreference,
 } from "#lib/theme.ts";
 
+class Preferences {
+  sidebarSort = $state<SidebarSort>({ by: "name", direction: "asc" });
+  theme = $state<ThemePreference>("system");
+  resolvedTheme = $state<ResolvedTheme>("light");
+  colorTheme = $state<ColorTheme>("ember");
+  fonts = $state<FontChoices>({ ...defaultFontChoices });
+  fontCategories = $state<FontCategories>({ ...defaultFontCategories });
+  shortcuts = $state<KeyboardShortcuts>(structuredClone(defaultKeyboardShortcuts));
+  primaryModifier = $state<PrimaryModifier>("meta");
+
+  fontsAreDefault = $derived(
+    fontRoles.every(({ id }) => this.fonts[id] === defaultFontChoices[id]),
+  );
+  shortcutsAreDefault = $derived(
+    shortcutActions.every(({ id }) =>
+      shortcutsEqual(this.shortcuts[id], defaultKeyboardShortcuts[id]),
+    ),
+  );
+}
+
 export function createPreferencesController() {
-  let sidebarSort = $state<SidebarSort>({ by: "name", direction: "asc" });
-  let theme = $state<ThemePreference>("system");
-
-  let resolvedTheme = $state<ResolvedTheme>("light");
-
-  let colorTheme = $state<ColorTheme>("ember");
-
-  let fonts = $state<FontChoices>({ ...defaultFontChoices });
-
-  let fontCategories = $state<FontCategories>({ ...defaultFontCategories });
-
-  let shortcuts = $state<KeyboardShortcuts>(structuredClone(defaultKeyboardShortcuts));
-
-  let primaryModifier = $state<PrimaryModifier>("meta");
+  const self = new Preferences();
 
   let fontRevision = 0;
 
+  /** Applies the choices now, and again once the fonts that `roles` need have loaded. */
+  function applyFonts(choices: FontChoices, roles: FontRole[]): void {
+    const revision = ++fontRevision;
+    self.fonts = choices;
+    applyFontChoices(choices);
+    const custom = roles.filter((role) => choices[role] !== defaultFontChoices[role]);
+    if (custom.length === 0) return;
+    const reapply = () => {
+      if (fontRevision === revision) applyFontChoices(choices);
+    };
+    void Promise.all(custom.map((role) => loadFont(choices[role]))).then(reapply, reapply);
+  }
+
   function applyStoredFontChoices(): void {
-    const storedFonts = readFontChoices();
-    fontRevision += 1;
-    const revision = fontRevision;
-    fonts = storedFonts;
-    fontCategories = readFontCategories(storedFonts);
-    const customRoles = (Object.keys(storedFonts) as FontRole[]).filter(
-      (role) => storedFonts[role] !== defaultFontChoices[role],
-    );
-    applyFontChoices(storedFonts);
-    if (customRoles.length === 0) return;
-    void Promise.all(customRoles.map((role) => loadFont(storedFonts[role]))).then(
-      () => {
-        if (fontRevision === revision) applyFontChoices(storedFonts);
-      },
-      () => {
-        if (fontRevision === revision) applyFontChoices(storedFonts);
-      },
-    );
+    const stored = readFontChoices();
+    self.fontCategories = readFontCategories(stored);
+    applyFonts(stored, Object.keys(stored) as FontRole[]);
   }
 
   function setFont(role: FontRole, id: string): void {
-    fontRevision += 1;
-    const revision = fontRevision;
-    const nextFonts = { ...fonts, [role]: id };
-    fonts = nextFonts;
-    const nextCategories = { ...fontCategories, [role]: fontCategory(role, id) };
-    fontCategories = nextCategories;
-    writeFontCategory(role, nextCategories[role]!);
-    applyFontChoices(nextFonts);
-    if (id === defaultFontChoices[role]) {
-      return;
-    }
-    void loadFont(id).then(
-      () => {
-        if (fontRevision === revision) applyFontChoices(nextFonts);
-      },
-      () => {
-        if (fontRevision === revision) applyFontChoices(nextFonts);
-      },
-    );
+    const category = fontCategory(role, id);
+    self.fontCategories = { ...self.fontCategories, [role]: category };
+    writeFontCategory(role, category);
+    applyFonts({ ...self.fonts, [role]: id }, [role]);
   }
 
   function resetFonts(): void {
-    fontRevision += 1;
-    fonts = { ...defaultFontChoices };
-    fontCategories = { ...defaultFontCategories };
-    for (const role of Object.keys(fontCategories) as FontRole[]) {
-      writeFontCategory(role, fontCategories[role]!);
+    self.fontCategories = { ...defaultFontCategories };
+    for (const role of Object.keys(self.fontCategories) as FontRole[]) {
+      writeFontCategory(role, self.fontCategories[role]);
     }
-    applyFontChoices(fonts);
+    applyFonts({ ...defaultFontChoices }, []);
   }
 
   function setFontCategory(role: FontRole, category: FontCategory): void {
-    if (fontCategories[role] === category) return;
+    if (self.fontCategories[role] === category) return;
     fontRevision += 1;
-    fontCategories = { ...fontCategories, [role]: category };
+    self.fontCategories = { ...self.fontCategories, [role]: category };
     writeFontCategory(role, category);
-    const candidates = fontOptionsFor(role, category);
-    const current = fonts[role]!;
+    const candidates = fontOptionsFor(category);
+    const current = self.fonts[role];
     const nextId = candidates.some((option) => option.id === current)
       ? current
       : (candidates[0]?.id ?? current);
@@ -116,38 +114,68 @@ export function createPreferencesController() {
   }
 
   function shortcutLabel(action: ShortcutAction): string | undefined {
-    const shortcut = shortcuts[action];
-    return shortcut ? formatShortcut(shortcut, primaryModifier) : undefined;
+    const shortcut = self.shortcuts[action];
+    return shortcut ? formatShortcut(shortcut, self.primaryModifier) : undefined;
   }
 
   function setShortcut(action: ShortcutAction, shortcut: KeyboardShortcut | null): void {
-    shortcuts = { ...shortcuts, [action]: shortcut };
-    writeKeyboardShortcuts(shortcuts);
+    self.shortcuts = { ...self.shortcuts, [action]: shortcut };
+    writeKeyboardShortcuts(self.shortcuts);
   }
 
   function resetShortcuts(): void {
-    shortcuts = structuredClone(defaultKeyboardShortcuts);
-    writeKeyboardShortcuts(shortcuts);
+    self.shortcuts = structuredClone(defaultKeyboardShortcuts);
+    writeKeyboardShortcuts(self.shortcuts);
   }
 
   function setTheme(preference: ThemePreference): void {
-    theme = preference;
-    resolvedTheme = applyTheme(preference);
+    self.theme = preference;
+    self.resolvedTheme = applyTheme(preference);
   }
 
   function setColorTheme(nextTheme: ColorTheme): void {
-    colorTheme = nextTheme;
+    self.colorTheme = nextTheme;
     applyColorTheme(nextTheme);
   }
-  return {
-    get sidebarSort() {
-      return sidebarSort;
-    },
-    loadSidebarSort() {
-      sidebarSort = readSidebarSort();
-    },
+
+  /** Reads the stored preferences. The startup script has usually painted the theme already. */
+  function load(): void {
+    const { dataset } = document.documentElement;
+    self.primaryModifier = detectPrimaryModifier();
+    self.sidebarSort = readSidebarSort();
+    self.shortcuts = readKeyboardShortcuts();
+    self.theme = readThemePreference();
+    self.resolvedTheme = dataset.theme === "dark" ? "dark" : "light";
+    if (dataset.themePreference !== self.theme) self.resolvedTheme = applyTheme(self.theme);
+    self.colorTheme = readColorTheme();
+    if (dataset.colorTheme !== self.colorTheme) applyColorTheme(self.colorTheme);
+    applyStoredFontChoices();
+  }
+
+  /** Follows the system theme and changes made in other tabs. */
+  function watch(): () => void {
+    const onStorage = ({ key }: StorageEvent) => {
+      if (key === null || key === themeCatalog.storageKeys.mode) setTheme(readThemePreference());
+      if (key === null || key === themeCatalog.storageKeys.color) setColorTheme(readColorTheme());
+      if (key === null || key.startsWith("onyx:font-")) applyStoredFontChoices();
+      if (key === null || key === "onyx:keyboard-shortcuts")
+        self.shortcuts = readKeyboardShortcuts();
+    };
+    window.addEventListener("storage", onStorage);
+    const stopThemeWatch = watchSystemTheme(() => {
+      if (self.theme === "system") setTheme(self.theme);
+    });
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      stopThemeWatch();
+    };
+  }
+
+  return extend(self, {
+    load,
+    watch,
     setSidebarSort(this: void, value: SidebarSort) {
-      sidebarSort = value;
+      self.sidebarSort = value;
       writeSidebarSort(value);
     },
     setFont,
@@ -158,54 +186,5 @@ export function createPreferencesController() {
     resetShortcuts,
     setTheme,
     setColorTheme,
-    applyStoredFontChoices,
-    get theme() {
-      return theme;
-    },
-    set theme(value) {
-      theme = value;
-    },
-    get resolvedTheme() {
-      return resolvedTheme;
-    },
-    set resolvedTheme(value) {
-      resolvedTheme = value;
-    },
-    get colorTheme() {
-      return colorTheme;
-    },
-    set colorTheme(value) {
-      colorTheme = value;
-    },
-    get fonts() {
-      return fonts;
-    },
-    set fonts(value) {
-      fonts = value;
-    },
-    get fontCategories() {
-      return fontCategories;
-    },
-    set fontCategories(value) {
-      fontCategories = value;
-    },
-    get shortcuts() {
-      return shortcuts;
-    },
-    set shortcuts(value) {
-      shortcuts = value;
-    },
-    get primaryModifier() {
-      return primaryModifier;
-    },
-    set primaryModifier(value) {
-      primaryModifier = value;
-    },
-    get fontRevision() {
-      return fontRevision;
-    },
-    set fontRevision(value) {
-      fontRevision = value;
-    },
-  };
+  });
 }

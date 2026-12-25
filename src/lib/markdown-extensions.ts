@@ -10,7 +10,7 @@ import { wikiLinkHref } from "./wikilinks.js";
  * helpers. GitHub-compatible behavior must not depend on Onyx-only syntax.
  */
 
-export interface MdastNode {
+interface MdastNode {
   children?: MdastNode[];
   data?: {
     hName?: string;
@@ -28,7 +28,7 @@ export interface MdastNode {
 // while "onyx" (the product default) adds Onyx note-taking extensions.
 export type MarkdownDialect = "github" | "onyx";
 
-export interface MarkdownExtensionOptions {
+interface MarkdownExtensionOptions {
   dialect?: MarkdownDialect;
 }
 
@@ -43,56 +43,19 @@ const OPAQUE_PARENTS = new Set([
   "toml",
 ]);
 
-// GitHub has no `~text~`/`^text^` inline marks: tildes follow GFM strikethrough
-// and superscript remains available via safe HTML `<sup>`.
-const INLINE_MARKS: Array<{ delimiter: string; tagName: string }> = [
-  { delimiter: "==", tagName: "mark" },
-];
-
 const WIKI_LINK = /(!?)\[\[([^\]|\n]+?)(?:\|([^\]\n]+?))?\]\]/g;
 
 const CALLOUT_MARKER = /^\[!([A-Za-z][\w-]*)\][-+]?[ \t]*(.*)$/;
 
 // GitHub documents five alert types; other callout kinds are Onyx-only and kept
 // separate from GitHub-compatible alert semantics.
-export const GITHUB_ALERT_TYPES = ["caution", "important", "note", "tip", "warning"] as const;
-export type GitHubAlertType = (typeof GITHUB_ALERT_TYPES)[number];
-
-const GITHUB_ALERT_TITLES: Record<GitHubAlertType, string> = {
-  caution: "Caution",
-  important: "Important",
-  note: "Note",
-  tip: "Tip",
-  warning: "Warning",
-};
-
-// Onyx-only callout titles; GitHub-compatible alerts resolve via GITHUB_ALERT_TITLES.
-const CALLOUT_TITLES: Record<string, string> = {
-  abstract: "Abstract",
-  bug: "Bug",
-  caution: "Caution",
-  danger: "Danger",
-  example: "Example",
-  failure: "Failure",
-  important: "Important",
-  info: "Info",
-  note: "Note",
-  question: "Question",
-  quote: "Quote",
-  success: "Success",
-  summary: "Summary",
-  tip: "Tip",
-  todo: "Todo",
-  warning: "Warning",
-};
+const GITHUB_ALERT_TYPES = new Set(["caution", "important", "note", "tip", "warning"]);
 
 export const remarkInlineMarks: Plugin<[MarkdownExtensionOptions?]> = (options) => (tree) => {
   // `==highlight==` is Onyx-only; the GitHub dialect leaves it as text.
   if (options?.dialect === "github") return;
   visitParents(tree as MdastNode, (parent) => {
-    for (const { delimiter, tagName } of INLINE_MARKS) {
-      parent.children = wrapDelimited(parent.children ?? [], delimiter, tagName);
-    }
+    parent.children = wrapHighlights(parent.children!);
   });
 };
 
@@ -160,42 +123,17 @@ export const remarkGithubInlineMath: Plugin<[]> = () => (tree, file) => {
   });
 };
 
-// Fenced diagram languages render client-side from a safe placeholder holding
-// the raw source as text. The source is never executed during rendering, and
-// failures keep the readable source instead of breaking the note.
-function fencedDiagramNode(language: string, source: string): MdastNode {
-  return {
-    type: "diagram",
-    data: {
-      hName: "pre",
-      hProperties: { className: [`diagram`, `diagram-${language}`] },
-      hChildren: [{ type: "text", value: source }],
-    },
-    children: [{ type: "text", value: source }],
-  };
-}
-
-function remarkFencedLanguage(language: string): Plugin<[]> {
-  return () => (tree) => {
-    visitParents(tree as MdastNode, (parent) => {
-      replaceFencedCode(parent, language, (child) => ({
-        ...fencedDiagramNode(language, child.value ?? ""),
-        position: child.position,
-      }));
-    });
-  };
-}
-
-// Keep the source as text through sanitizing; the HTML pipeline renders it with Pele.
-export const remarkMermaid = remarkFencedLanguage("mermaid");
-
-// GitHub renders ```geojson fences as maps. Onyx has no map viewer, so valid
-// documents get a deterministic structural summary above their source.
-export function describeGeoJSON(value: unknown): string | undefined {
-  if (typeof value !== "object" || value === null) return;
-  const root = value as { features?: unknown; geometry?: { type?: unknown }; type?: unknown };
-  if (typeof root.type !== "string") return;
-  switch (root.type) {
+// GitHub renders ```geojson fences as maps, ```topojson fences as maps from Topology objects and
+// ```stl fences as 3D models. Onyx has no viewer for them, so valid documents get a deterministic
+// structural summary above their source.
+function describeGeoJSON(value: unknown): string | undefined {
+  const root = value as {
+    features?: unknown;
+    geometries?: unknown;
+    geometry?: { type?: unknown };
+    type?: unknown;
+  } | null;
+  switch (root?.type) {
     case "FeatureCollection": {
       const count = Array.isArray(root.features) ? root.features.length : 0;
       return `GeoJSON FeatureCollection · ${count} feature${count === 1 ? "" : "s"}`;
@@ -203,9 +141,7 @@ export function describeGeoJSON(value: unknown): string | undefined {
     case "Feature":
       return `GeoJSON Feature · ${typeof root.geometry?.type === "string" ? root.geometry.type : "unknown geometry"}`;
     case "GeometryCollection": {
-      const count = Array.isArray((root as { geometries?: unknown }).geometries)
-        ? (root as { geometries: unknown[] }).geometries.length
-        : 0;
+      const count = Array.isArray(root.geometries) ? root.geometries.length : 0;
       return `GeoJSON GeometryCollection · ${count} geometr${count === 1 ? "y" : "ies"}`;
     }
     case "Point":
@@ -215,50 +151,17 @@ export function describeGeoJSON(value: unknown): string | undefined {
     case "Polygon":
     case "MultiPolygon":
       return `GeoJSON ${root.type}`;
-    default:
-      return;
   }
 }
 
-// GitHub renders ```topojson fences as maps from Topology objects.
-export function describeTopoJSON(value: unknown): string | undefined {
-  if (typeof value !== "object" || value === null) return;
-  const root = value as { objects?: unknown; type?: unknown };
-  if (root.type !== "Topology" || typeof root.objects !== "object" || root.objects === null) {
-    return;
-  }
-  const names = Object.keys(root.objects);
-  return `TopoJSON Topology · ${names.length} object${names.length === 1 ? "" : "s"}`;
+function describeTopoJSON(value: unknown): string | undefined {
+  const root = value as { objects?: unknown; type?: unknown } | null;
+  if (root?.type !== "Topology" || typeof root.objects !== "object" || !root.objects) return;
+  const count = Object.keys(root.objects).length;
+  return `TopoJSON Topology · ${count} object${count === 1 ? "" : "s"}`;
 }
 
-export const remarkTopoJSON: Plugin<[]> = () => (tree) => {
-  visitParents(tree as MdastNode, (parent) => {
-    replaceFencedCode(parent, "topojson", (child) => {
-      const source = child.value ?? "";
-      let summary: string | undefined;
-      try {
-        summary = describeTopoJSON(JSON.parse(source));
-      } catch {
-        summary = undefined;
-      }
-      const node =
-        summary === undefined
-          ? {
-              ...fencedDiagramNode("topojson", `Invalid TopoJSON\n${source}`),
-              data: {
-                hName: "pre",
-                hProperties: { className: ["diagram", "diagram-topojson", "diagram-error"] },
-              },
-            }
-          : fencedDiagramNode("topojson", `${summary}\n${source}`);
-      return { ...node, position: child.position };
-    });
-  });
-};
-
-// GitHub renders ```stl fences (ASCII STL) as 3D models. Onyx has no 3D
-// viewer, so valid solids get a facet summary above their source.
-export function describeSTL(source: string): string | undefined {
+function describeSTL(source: string): string | undefined {
   const lines = source
     .trim()
     .split("\n")
@@ -272,47 +175,52 @@ export function describeSTL(source: string): string | undefined {
   return `STL model · ${facets} facet${facets === 1 ? "" : "s"}`;
 }
 
-export const remarkSTL: Plugin<[]> = () => (tree) => {
-  visitParents(tree as MdastNode, (parent) => {
-    replaceFencedCode(parent, "stl", (child) => {
-      const source = child.value ?? "";
-      const summary = describeSTL(source);
-      const node =
-        summary === undefined
-          ? {
-              ...fencedDiagramNode("stl", `Invalid STL\n${source}`),
-              data: {
-                hName: "pre",
-                hProperties: { className: ["diagram", "diagram-stl", "diagram-error"] },
-              },
-            }
-          : fencedDiagramNode("stl", `${summary}\n${source}`);
-      return { ...node, position: child.position };
-    });
-  });
-};
+const FENCED_DATA = new Map([
+  [
+    "geojson",
+    { name: "GeoJSON", describe: (source: string) => describeGeoJSON(JSON.parse(source)) },
+  ],
+  [
+    "topojson",
+    { name: "TopoJSON", describe: (source: string) => describeTopoJSON(JSON.parse(source)) },
+  ],
+  ["stl", { name: "STL", describe: describeSTL }],
+]);
 
-export const remarkGeoJSON: Plugin<[]> = () => (tree) => {
+// Fenced diagrams become a safe placeholder holding the raw source as text, which the HTML
+// pipeline renders with Pele for Mermaid. The source is never executed during rendering, and
+// failures keep the readable source instead of breaking the note.
+export const remarkFencedDiagrams: Plugin<[]> = () => (tree) => {
   visitParents(tree as MdastNode, (parent) => {
-    replaceFencedCode(parent, "geojson", (child) => {
-      const source = child.value ?? "";
-      let summary: string | undefined;
-      try {
-        summary = describeGeoJSON(JSON.parse(source));
-      } catch {
-        summary = undefined;
+    parent.children = parent.children!.map((child) => {
+      const language = child.type === "code" ? (child.lang ?? "").toLowerCase() : "";
+      const data = FENCED_DATA.get(language);
+      if (!data && language !== "mermaid") return child;
+      let value = child.value ?? "";
+      let invalid = false;
+      if (data) {
+        let summary: string | undefined;
+        try {
+          summary = data.describe(value);
+        } catch {
+          // Reported as invalid below.
+        }
+        invalid = summary === undefined;
+        value = `${summary ?? `Invalid ${data.name}`}\n${value}`;
       }
-      const node =
-        summary === undefined
-          ? {
-              ...fencedDiagramNode("geojson", `Invalid GeoJSON\n${source}`),
-              data: {
-                hName: "pre",
-                hProperties: { className: ["diagram", "diagram-geojson", "diagram-error"] },
-              },
-            }
-          : fencedDiagramNode("geojson", `${summary}\n${source}`);
-      return { ...node, position: child.position };
+      const children = [{ type: "text", value }];
+      return {
+        type: "diagram",
+        data: {
+          hName: "pre",
+          hProperties: {
+            className: ["diagram", `diagram-${language}`, ...(invalid ? ["diagram-error"] : [])],
+          },
+          hChildren: invalid ? undefined : children,
+        },
+        children,
+        position: child.position,
+      };
     });
   });
 };
@@ -320,34 +228,41 @@ export const remarkGeoJSON: Plugin<[]> = () => (tree) => {
 export const remarkWikiLinks: Plugin<[MarkdownExtensionOptions?]> = (options) => (tree) => {
   // Wiki links are Onyx-only; the GitHub dialect leaves them as text.
   if (options?.dialect === "github") return;
-  visitParents(
-    tree as MdastNode,
-    (parent) => {
-      const children = parent.children ?? [];
-      if (!children.some((child) => child.type === "text" && child.value?.includes("[["))) return;
-      parent.children = children.flatMap((child) =>
-        child.type === "text" ? splitWikiLinks(child) : [child],
-      );
-    },
-    true,
-  );
+  replaceText(tree as MdastNode, WIKI_LINK, (child, match) => {
+    const [raw, embed, target, label] = match;
+    const start = match.index;
+    if (literalAt(child, start + (embed ? 1 : 0), 2) || literalAt(child, start + raw.length - 2, 2))
+      return;
+    return {
+      type: "wikiLink",
+      data: {
+        hName: "a",
+        hProperties: {
+          className: embed ? ["wikilink", "wikilink-embed"] : ["wikilink"],
+          dataWikilink: target!.trim(),
+          ...(embed ? {} : { href: wikiLinkHref(target!) }),
+        },
+      },
+      children: [{ type: "text", value: (label ?? target)!.trim() }],
+    };
+  });
 };
 
 export const remarkTags: Plugin<[MarkdownExtensionOptions?]> = (options) => (tree) => {
   // Tags are Onyx-only; the GitHub dialect leaves them as text.
   if (options?.dialect === "github") return;
-  visitParents(
-    tree as MdastNode,
-    (parent) => {
-      if (parent.type === "link" || parent.type === "wikiLink" || parent.type === "tag") return;
-      const children = parent.children ?? [];
-      if (!children.some((child) => child.type === "text" && child.value?.includes("#"))) return;
-      parent.children = children.flatMap((child) =>
-        child.type === "text" ? splitTags(child) : [child],
-      );
-    },
-    true,
-  );
+  replaceText(tree as MdastNode, INLINE_TAG, (child, match) => {
+    const tag = literalAt(child, match.index) ? "" : normalizeTag(match[1]!);
+    if (!tag) return;
+    return {
+      type: "tag",
+      data: {
+        hName: "a",
+        hProperties: { className: ["tag"], dataTag: tag, href: `?tag=${encodeURIComponent(tag)}` },
+      },
+      children: [{ type: "text", value: match[0] }],
+    };
+  });
 };
 
 export const remarkCallouts: Plugin<[MarkdownExtensionOptions?]> = (options) => (tree) => {
@@ -366,15 +281,13 @@ export const remarkCallouts: Plugin<[MarkdownExtensionOptions?]> = (options) => 
       const marker = line?.match(CALLOUT_MARKER);
       if (!marker || literalAt(first, 0, marker[0].indexOf("]") + 1)) continue;
       const kind = marker[1]!.toLowerCase();
-      const githubAlert = (GITHUB_ALERT_TYPES as readonly string[]).includes(kind);
+      const githubAlert = GITHUB_ALERT_TYPES.has(kind);
       if (githubAlert && nested) continue;
       if (githubOnly && !githubAlert) continue;
       const trailing = marker[2]?.trim() ?? "";
       // GitHub has no custom alert titles: trailing marker-line text folds into
       // the body. Onyx-only callouts keep their custom-title behavior.
-      const title = githubAlert
-        ? GITHUB_ALERT_TITLES[kind as GitHubAlertType]
-        : trailing || (CALLOUT_TITLES[kind] ?? capitalize(kind));
+      const title = (!githubAlert && trailing) || capitalize(kind);
       const bodyStart =
         githubAlert && trailing
           ? line!.indexOf(trailing, line!.indexOf("]") + 1)
@@ -402,21 +315,6 @@ export const remarkCallouts: Plugin<[MarkdownExtensionOptions?]> = (options) => 
   });
 };
 
-/** Swaps fenced code in `language` among a parent's children, leaving other parents untouched. */
-function replaceFencedCode(
-  parent: MdastNode,
-  language: string,
-  replace: (child: MdastNode) => MdastNode,
-): void {
-  const children = parent.children ?? [];
-  for (let index = 0; index < children.length; index += 1) {
-    const child = children[index]!;
-    if (child.type === "code" && (child.lang ?? "").toLowerCase() === language) {
-      children[index] = replace(child);
-    }
-  }
-}
-
 function visitParents(
   node: MdastNode,
   callback: (node: MdastNode) => void,
@@ -432,134 +330,87 @@ function capitalize(value: string): string {
   return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
-function splitWikiLinks(child: MdastNode): MdastNode[] {
-  const value = child.value ?? "";
-  const nodes: MdastNode[] = [];
-  let cursor = 0;
-  for (const match of value.matchAll(WIKI_LINK)) {
-    const [raw, embed, target, label] = match;
-    const start = match.index;
-    if (literalAt(child, start + (embed ? 1 : 0), 2) || literalAt(child, start + raw.length - 2, 2))
-      continue;
-    if (start > cursor) nodes.push(sliceText(child, cursor, start));
-    cursor = start + raw.length;
-    nodes.push({
-      type: "wikiLink",
-      data: {
-        hName: "a",
-        hProperties: {
-          className: embed ? ["wikilink", "wikilink-embed"] : ["wikilink"],
-          dataWikilink: target!.trim(),
-          ...(embed ? {} : { href: wikiLinkHref(target!) }),
-        },
-      },
-      children: [{ type: "text", value: (label ?? target)!.trim() }],
-    });
-  }
-  if (cursor === 0) return [child];
-  if (cursor < value.length) nodes.push(sliceText(child, cursor));
-  return nodes;
+/** Swaps matches in the text outside links for the nodes `build` returns. */
+function replaceText(
+  tree: MdastNode,
+  pattern: RegExp,
+  build: (child: MdastNode, match: RegExpExecArray) => MdastNode | undefined,
+): void {
+  visitParents(
+    tree,
+    (parent) => {
+      parent.children = parent.children!.flatMap((child) => {
+        if (child.type !== "text") return [child];
+        const value = child.value ?? "";
+        const nodes: MdastNode[] = [];
+        let cursor = 0;
+        for (const match of value.matchAll(pattern)) {
+          const node = build(child, match);
+          if (!node) continue;
+          if (match.index > cursor) nodes.push(sliceText(child, cursor, match.index));
+          nodes.push(node);
+          cursor = match.index + match[0].length;
+        }
+        if (cursor === 0) return [child];
+        if (cursor < value.length) nodes.push(sliceText(child, cursor));
+        return nodes;
+      });
+    },
+    true,
+  );
 }
 
-function splitTags(child: MdastNode): MdastNode[] {
-  const value = child.value ?? "";
-  const nodes: MdastNode[] = [];
-  let cursor = 0;
-  for (const match of value.matchAll(INLINE_TAG)) {
-    if (literalAt(child, match.index)) continue;
-    const tag = normalizeTag(match[1]!);
-    if (!tag) continue;
-    if (match.index > cursor) nodes.push(sliceText(child, cursor, match.index));
-    cursor = match.index + match[0].length;
-    nodes.push({
-      type: "tag",
-      data: {
-        hName: "a",
-        hProperties: { className: ["tag"], dataTag: tag, href: `?tag=${encodeURIComponent(tag)}` },
-      },
-      children: [{ type: "text", value: match[0] }],
-    });
-  }
-  if (cursor === 0) return [child];
-  if (cursor < value.length) nodes.push(sliceText(child, cursor));
-  return nodes;
-}
+type Token = { canClose: boolean; canOpen: boolean } | MdastNode;
 
-type Token =
-  | { kind: "delimiter"; canClose: boolean; canOpen: boolean }
-  | { kind: "node"; node: MdastNode }
-  | { kind: "text"; value: string };
+const HIGHLIGHT = "==";
 
 /**
  * Pairs a delimiter across siblings so `==**bold**==` wraps the parsed strong node too.
  * An opener needs non-space to its right and a closer non-space to its left, which keeps
- * prose like `a ~ b` and arithmetic like `2 ^ 3` untouched.
+ * prose like `a == b` untouched.
  */
-function wrapDelimited(children: MdastNode[], delimiter: string, tagName: string): MdastNode[] {
-  if (!children.some((child) => child.type === "text" && child.value?.includes(delimiter))) {
+function wrapHighlights(children: MdastNode[]): MdastNode[] {
+  if (!children.some((child) => child.type === "text" && child.value?.includes(HIGHLIGHT))) {
     return children;
   }
-  const tokens: Token[] = [];
-  for (const child of children) {
-    if (child.type !== "text") {
-      tokens.push({ kind: "node", node: child });
-      continue;
-    }
-    const value = child.value ?? "";
-    let cursor = 0;
-    for (
-      let index = value.indexOf(delimiter);
-      index !== -1;
-      index = value.indexOf(delimiter, cursor)
-    ) {
-      if (index > cursor) tokens.push({ kind: "node", node: sliceText(child, cursor, index) });
-      if (literalAt(child, index, delimiter.length)) {
-        tokens.push({ kind: "node", node: sliceText(child, index, index + delimiter.length) });
-        cursor = index + delimiter.length;
-        continue;
-      }
-      cursor = index + delimiter.length;
-      const before = index === 0 ? "" : value[index - 1]!;
-      const after = value[cursor] ?? "";
-      tokens.push({
-        kind: "delimiter",
-        canOpen: after === "" || !/\s/.test(after),
-        canClose: before === "" || !/\s/.test(before),
-      });
-    }
-    if (cursor < value.length) tokens.push({ kind: "node", node: sliceText(child, cursor) });
-  }
-
   const result: Token[] = [];
   let openAt = -1;
-  for (const token of tokens) {
-    if (token.kind !== "delimiter") {
+  for (const token of children.flatMap(splitHighlights)) {
+    if ("type" in token) {
       result.push(token);
-      continue;
-    }
-    if (openAt !== -1 && token.canClose && result.length > openAt + 1) {
-      const inner = result.splice(openAt + 1).map((entry) => toNode(entry, delimiter));
-      result.pop();
-      result.push({
-        kind: "node",
-        node: { type: "inlineMark", data: { hName: tagName }, children: inner },
-      });
+    } else if (openAt !== -1 && token.canClose && result.length > openAt + 1) {
+      const inner = result.splice(openAt).slice(1).map(toNode);
+      result.push({ type: "inlineMark", data: { hName: "mark" }, children: inner });
       openAt = -1;
-      continue;
-    }
-    if (token.canOpen) {
-      openAt = result.length;
+    } else {
+      if (token.canOpen) openAt = result.length;
       result.push(token);
-      continue;
     }
-    result.push(token);
   }
-  return mergeText(result.map((entry) => toNode(entry, delimiter)));
+  return mergeText(result.map(toNode));
 }
 
-function toNode(token: Token, delimiter: string): MdastNode {
-  if (token.kind === "node") return token.node;
-  return { type: "text", value: token.kind === "text" ? token.value : delimiter };
+function splitHighlights(child: MdastNode): Token[] {
+  if (child.type !== "text") return [child];
+  const value = child.value ?? "";
+  const tokens: Token[] = [];
+  let cursor = 0;
+  for (const { index } of value.matchAll(/==/g)) {
+    const end = index + HIGHLIGHT.length;
+    if (index > cursor) tokens.push(sliceText(child, cursor, index));
+    tokens.push(
+      literalAt(child, index, HIGHLIGHT.length)
+        ? sliceText(child, index, end)
+        : { canOpen: !/\s/.test(value[end] ?? ""), canClose: !/\s/.test(value[index - 1] ?? "") },
+    );
+    cursor = end;
+  }
+  if (cursor < value.length) tokens.push(sliceText(child, cursor));
+  return tokens;
+}
+
+function toNode(token: Token): MdastNode {
+  return "type" in token ? token : { type: "text", value: HIGHLIGHT };
 }
 
 function mergeText(nodes: MdastNode[]): MdastNode[] {

@@ -1,5 +1,9 @@
-import { frontmatterBounds } from "./markdown-source.js";
-import { literalAt, parseMarkdownSource, visitProse } from "./markdown-source.js";
+import {
+  frontmatterBounds,
+  literalAt,
+  parseMarkdownSource,
+  visitProse,
+} from "./markdown-source.js";
 
 // A tag starts after whitespace or at a line start, so URL fragments, entities and heading markers
 // are not tags. It needs one non-digit, which keeps issue references like #42 as plain text.

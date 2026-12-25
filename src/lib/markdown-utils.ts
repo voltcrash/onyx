@@ -10,9 +10,12 @@ import {
   basename,
   decodePath,
   encodePath,
+  isMarkdownPath,
+  noteFilePath,
   parentPath,
   relativePath,
   resolveRelativePath,
+  splitLinkSuffix,
 } from "./paths.js";
 
 export interface LocalAttachmentUrl {
@@ -92,33 +95,23 @@ function isWhitespace(code: number): boolean {
   );
 }
 
-export interface RelativeNoteLink {
-  path: string;
-  fragment: string;
-}
+// Links with a scheme, in-page anchors, and paths from a site root.
+const EXTERNAL_DESTINATION = /^(?:[a-z][a-z\d+.-]*:|#|[\\/])/i;
 
 export function parseRelativeNoteLink(
   destination: string,
   noteSourcePath: string | undefined,
-): RelativeNoteLink | undefined {
+): { path: string; fragment: string } | undefined {
   const trimmed = destination.trim();
-  if (!trimmed) return;
-  if (trimmed.startsWith("#")) return;
-  if (/^[a-z][a-z\d+.-]*:/i.test(trimmed)) return;
-  if (trimmed.startsWith("/") || trimmed.startsWith("\\")) return;
-  const hashIndex = trimmed.indexOf("#");
-  const fragment = hashIndex === -1 ? "" : trimmed.slice(hashIndex + 1);
-  const beforeHash = hashIndex === -1 ? trimmed : trimmed.slice(0, hashIndex);
-  const queryIndex = beforeHash.indexOf("?");
-  const pathPart = queryIndex === -1 ? beforeHash : beforeHash.slice(0, queryIndex);
-  if (!pathPart || !/\.(?:md|markdown)$/i.test(pathPart)) return;
-  const decodedPath = decodePath(pathPart);
-  const resolved = resolveRelativePath(parentPath(noteSourcePath ?? ""), decodedPath);
-  if (!resolved) return;
-  return { path: resolved, fragment };
+  if (!trimmed || EXTERNAL_DESTINATION.test(trimmed)) return;
+  const [pathPart] = splitLinkSuffix(trimmed);
+  if (!isMarkdownPath(pathPart)) return;
+  const path = resolveRelativePath(parentPath(noteSourcePath ?? ""), decodePath(pathPart));
+  const hash = trimmed.indexOf("#");
+  return path ? { path, fragment: hash === -1 ? "" : trimmed.slice(hash + 1) } : undefined;
 }
 
-export interface NotePathCandidate {
+interface NotePathCandidate {
   id: string;
   sourcePath?: string;
   title?: string;
@@ -126,15 +119,9 @@ export interface NotePathCandidate {
 
 export function findNoteIdForPath(notes: NotePathCandidate[], path: string): string | undefined {
   const key = path.toLocaleLowerCase();
-  const pathFor = (note: NotePathCandidate): string => {
-    const sourcePath = note.sourcePath?.trim();
-    if (sourcePath) return sourcePath;
-    const fallback = (note.title || "Untitled").replace(/[\\/]+/g, "-").trim() || "Untitled";
-    return `${fallback}.md`;
-  };
   return (
-    notes.find((note) => pathFor(note) === path) ??
-    notes.find((note) => pathFor(note).toLocaleLowerCase() === key)
+    notes.find((note) => noteFilePath(note) === path) ??
+    notes.find((note) => noteFilePath(note).toLocaleLowerCase() === key)
   )?.id;
 }
 
@@ -144,9 +131,7 @@ export function resolveLocalAttachmentUrl(
   attachments: LocalAttachmentUrl[],
 ): string | undefined {
   const attachment = findLocalAttachment(destination, noteSourcePath, attachments);
-  if (!attachment) return;
-  const suffix = destination.match(/[?#].*$/)?.[0] ?? "";
-  return attachment.url + suffix;
+  return attachment && attachment.url + splitLinkSuffix(destination)[1];
 }
 
 export function findLocalAttachment<T extends Pick<LocalAttachmentUrl, "name" | "sourcePath">>(
@@ -154,25 +139,20 @@ export function findLocalAttachment<T extends Pick<LocalAttachmentUrl, "name" | 
   noteSourcePath: string | undefined,
   attachments: T[],
 ): T | undefined {
-  if (/^(?:[a-z][a-z\d+.-]*:|#|[\\/])/i.test(destination)) return;
-  const suffixIndex = destination.search(/[?#]/);
-  const path = suffixIndex === -1 ? destination : destination.slice(0, suffixIndex);
-  const decodedPath = decodePath(path);
+  if (EXTERNAL_DESTINATION.test(destination)) return;
+  const decodedPath = decodePath(splitLinkSuffix(destination)[0]);
   const resolvedPath = resolveRelativePath(parentPath(noteSourcePath ?? ""), decodedPath);
   if (!resolvedPath) return;
   return (
     attachments.find(
       (candidate) =>
-        candidate.sourcePath !== undefined && normalizePath(candidate.sourcePath) === resolvedPath,
+        candidate.sourcePath !== undefined &&
+        resolveRelativePath("", candidate.sourcePath) === resolvedPath,
     ) ??
     attachments.find(
       (candidate) => candidate.sourcePath === undefined && candidate.name === basename(decodedPath),
     )
   );
-}
-
-function normalizePath(path: string): string | undefined {
-  return resolveRelativePath("", path);
 }
 
 export const DEFAULT_ATTACHMENT_FOLDER = "attachments";
@@ -224,10 +204,8 @@ export function rewriteLocalLinks(
   function rewrite(match: string, opening: string, rawDestination: string): string {
     const bracketed = rawDestination.startsWith("<");
     const destination = bracketed ? rawDestination.slice(1, -1) : rawDestination;
-    if (/^(?:[a-z][a-z\d+.-]*:|#|[\\/])/i.test(destination)) return match;
-    const suffixIndex = destination.search(/[?#]/);
-    const path = suffixIndex === -1 ? destination : destination.slice(0, suffixIndex);
-    const suffix = suffixIndex === -1 ? "" : destination.slice(suffixIndex);
+    if (EXTERNAL_DESTINATION.test(destination)) return match;
+    const [path, suffix] = splitLinkSuffix(destination);
     const resolved = resolveRelativePath(previousDirectory, decodePath(path));
     const target = resolved ? mapPath(resolved) : undefined;
     if (!target) return match;
@@ -256,22 +234,30 @@ export function rewriteLocalLinks(
   );
 }
 
-export interface ListEnterResult {
+/** The replacement text and the selection to leave in it. */
+interface TextEdit {
   value: string;
-  caret: number;
+  start: number;
+  end: number;
 }
+
+const LIST_ITEM = /^(\s*)([-+*]|\d+[.)])(\s+)(.*)$/;
+const TASK = /^\[([ xX])\](\s+|$)([\s\S]*)$/;
 
 /**
  * Continues a bullet, ordered, or task list when Enter is pressed with the caret on one of
  * its items. Returns the replacement text and caret, or undefined to leave the key alone.
  */
-export function continueListOnEnter(value: string, caret: number): ListEnterResult | undefined {
+export function continueListOnEnter(
+  value: string,
+  caret: number,
+): { value: string; caret: number } | undefined {
   const cursor = Math.max(0, Math.min(caret, value.length));
   const lineStart = value.lastIndexOf("\n", cursor - 1) + 1;
   const lineBreak = value.indexOf("\n", cursor);
   const lineEnd = lineBreak === -1 ? value.length : lineBreak;
   const line = value.slice(lineStart, lineEnd);
-  const match = line.match(/^(\s*)([-+*]|\d+[.)])(\s+)(.*)$/);
+  const match = line.match(LIST_ITEM);
   if (!match) return;
   let inCode = false;
   function checkCode(node: SourceNode): void {
@@ -292,28 +278,17 @@ export function continueListOnEnter(value: string, caret: number): ListEnterResu
   if (/`{3}|~{3}/.test(head) || /\t| {4}/.test(line)) checkCode(parseMarkdownSource(head));
   if (inCode) return;
   const [, indent, marker, gap, rest] = match as [string, string, string, string, string];
-  const task = rest.match(/^\[([ xX])\](\s+|$)([\s\S]*)$/);
+  const task = rest.match(TASK);
   const ordered = marker.match(/^(\d+)([.)])$/);
   const prefixLength =
-    indent.length +
-    marker.length +
-    gap.length +
-    (task ? task[1]!.length + 2 + (task[2] ? task[2]!.length : 0) : 0);
+    indent.length + marker.length + gap.length + (task ? "[ ]".length + task[2]!.length : 0);
   const content = line.slice(prefixLength);
   if (!content.trim()) {
     return { value: value.slice(0, lineStart) + value.slice(lineEnd), caret: lineStart };
   }
   if (cursor < lineStart + prefixLength) return;
-  let continuation: string;
-  if (task) {
-    continuation = ordered
-      ? `${indent}${Number(ordered[1]) + 1}${ordered[2]} [ ] `
-      : `${indent}${marker} [ ] `;
-  } else if (ordered) {
-    continuation = `${indent}${Number(ordered[1]) + 1}${ordered[2]} `;
-  } else {
-    continuation = `${indent}${marker} `;
-  }
+  const nextMarker = ordered ? `${Number(ordered[1]) + 1}${ordered[2]}` : marker;
+  const continuation = `${indent}${nextMarker} ${task ? "[ ] " : ""}`;
   const inserted = `${value.slice(0, cursor)}\n${continuation}${value.slice(cursor)}`;
   const nextCaret = cursor + 1 + continuation.length;
   if (!ordered) return { value: inserted, caret: nextCaret };
@@ -362,10 +337,10 @@ function renumberFollowingItems(
   return head + lines.join("\n");
 }
 
-export interface IndentEdit {
-  value: string;
-  start: number;
-  end: number;
+/** The selection within the text, in order. */
+function orderedRange(value: string, start: number, end: number): [number, number] {
+  const clamp = (point: number): number => Math.min(Math.max(point, 0), value.length);
+  return [clamp(Math.min(start, end)), clamp(Math.max(start, end))];
 }
 
 interface TouchedLines {
@@ -379,10 +354,7 @@ interface TouchedLines {
 }
 
 function touchedLines(value: string, start: number, end: number): TouchedLines {
-  const clamp = (point: number): number => Math.min(Math.max(point, 0), value.length);
-  const anchor = clamp(start);
-  const focus = clamp(end);
-  const [first, last] = anchor <= focus ? [anchor, focus] : [focus, anchor];
+  const [first, last] = orderedRange(value, start, end);
   const lastContent = last > first && last > 0 && value[last - 1] === "\n" ? last - 1 : last;
   const firstLineStart = value.lastIndexOf("\n", first - 1) + 1;
   const lineBreak = value.indexOf("\n", lastContent);
@@ -405,11 +377,7 @@ function touchedLines(value: string, start: number, end: number): TouchedLines {
   };
 }
 
-function remapPosition(
-  touched: Pick<TouchedLines, "lines" | "starts">,
-  deltas: number[],
-  position: number,
-): number {
+function remapPosition(touched: TouchedLines, deltas: number[], position: number): number {
   let index = 0;
   for (let i = 0; i < touched.starts.length; i++) {
     if (touched.starts[i]! <= position) index = i;
@@ -424,31 +392,30 @@ function remapPosition(
   return lineStart + shift + Math.max(0, position - lineStart + delta);
 }
 
-export function indentEditorLines(
-  value: string,
-  start: number,
-  end: number,
-  direction: 1 | -1,
-): IndentEdit {
-  const touched = touchedLines(value, start, end);
-  const edits = touched.lines.map((line) => {
-    if (!line.trim() && !touched.collapsed) return { text: line, delta: 0 };
-    if (direction === 1) return { text: `  ${line}`, delta: 2 };
-    const unit = line.match(/^ {1,2}/)?.[0] ?? (line.startsWith("\t") ? "\t" : "");
-    return { text: line.slice(unit.length), delta: -unit.length };
-  });
-  const deltas = edits.map((edit) => edit.delta);
+/** Replaces the touched lines, keeping the selection on the text it covered. */
+function replaceLines(touched: TouchedLines, lines: string[]): TextEdit {
+  const deltas = lines.map((line, index) => line.length - touched.lines[index]!.length);
   return {
-    value: touched.head + edits.map((edit) => edit.text).join("\n") + touched.tail,
+    value: touched.head + lines.join("\n") + touched.tail,
     start: remapPosition(touched, deltas, touched.first),
     end: remapPosition(touched, deltas, touched.last),
   };
 }
 
-export interface WrapSelectionEdit {
-  value: string;
-  start: number;
-  end: number;
+export function indentEditorLines(
+  value: string,
+  start: number,
+  end: number,
+  direction: 1 | -1,
+): TextEdit {
+  const touched = touchedLines(value, start, end);
+  return replaceLines(
+    touched,
+    touched.lines.map((line) => {
+      if (!line.trim() && !touched.collapsed) return line;
+      return direction === 1 ? `  ${line}` : line.replace(/^(?: {1,2}|\t)/, "");
+    }),
+  );
 }
 
 const WRAP_PAIRS: Record<string, string> = {
@@ -466,13 +433,10 @@ export function wrapSelectionWith(
   start: number,
   end: number,
   key: string,
-): WrapSelectionEdit | undefined {
+): TextEdit | undefined {
   const closer = WRAP_PAIRS[key];
   if (!closer || key.length !== 1) return;
-  const clamp = (point: number): number => Math.min(Math.max(point, 0), value.length);
-  const anchor = clamp(start);
-  const focus = clamp(end);
-  const [first, last] = anchor <= focus ? [anchor, focus] : [focus, anchor];
+  const [first, last] = orderedRange(value, start, end);
   if (first === last) return;
   return {
     value: `${value.slice(0, first)}${key}${value.slice(first, last)}${closer}${value.slice(last)}`,
@@ -493,41 +457,21 @@ export function pasteUrlOverSelection(selected: string, clipboard: string): stri
   return `[${label}](${url})`;
 }
 
-export interface ToggleCheckboxesEdit {
-  value: string;
-  start: number;
-  end: number;
-}
-
-export function toggleCheckboxes(
-  value: string,
-  start: number,
-  end: number,
-): ToggleCheckboxesEdit | undefined {
+export function toggleCheckboxes(value: string, start: number, end: number): TextEdit | undefined {
   const touched = touchedLines(value, start, end);
-  let changed = false;
-  const edits = touched.lines.map((line) => {
-    const match = line.match(/^(\s*)([-+*]|\d+[.)])(\s+)(.*)$/);
-    if (!match) return { text: line, delta: 0 };
-    const [, indent, marker, , rest] = match as [string, string, string, string, string];
-    const task = rest.match(/^\[([ xX])\](\s+|$)([\s\S]*)$/);
-    let text: string;
-    if (task) {
-      const checked = task[1] === " ";
-      text = `${indent}${marker} [${checked ? "x" : " "}]${task[2]}${task[3]}`;
-    } else {
-      text = `${indent}${marker} [ ] ${rest}`;
-    }
-    changed = true;
-    return { text, delta: text.length - line.length };
-  });
-  if (!changed) return;
-  const deltas = edits.map((edit) => edit.delta);
-  return {
-    value: touched.head + edits.map((edit) => edit.text).join("\n") + touched.tail,
-    start: remapPosition(touched, deltas, touched.first),
-    end: remapPosition(touched, deltas, touched.last),
-  };
+  if (!touched.lines.some((line) => LIST_ITEM.test(line))) return;
+  return replaceLines(
+    touched,
+    touched.lines.map((line) => {
+      const match = line.match(LIST_ITEM);
+      if (!match) return line;
+      const [, indent, marker, , rest] = match as [string, string, string, string, string];
+      const task = rest.match(TASK);
+      return task
+        ? `${indent}${marker} [${task[1] === " " ? "x" : " "}]${task[2]}${task[3]}`
+        : `${indent}${marker} [ ] ${rest}`;
+    }),
+  );
 }
 
 export function toggleInlineSyntax(
@@ -537,7 +481,7 @@ export function toggleInlineSyntax(
   before: string,
   after = before,
   placeholder = "text",
-): WrapSelectionEdit {
+): TextEdit {
   const selection = value.slice(start, end) || placeholder;
   let left = start;
   let right = end;

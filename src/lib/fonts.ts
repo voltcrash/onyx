@@ -207,20 +207,16 @@ function resolveFontId(role: FontRole, id: string): string {
   return id === "system" ? LEGACY_SYSTEM_ID[role] : id;
 }
 
-export function fontOption(role: FontRole, id: string): FontOption {
+function fontOption(role: FontRole, id: string): FontOption {
   const resolved = resolveFontId(role, id);
   return fontCatalog.find((option) => option.id === resolved) ?? fontCatalog[0]!;
-}
-
-export function fontStack(role: FontRole, id: string): string {
-  return fontOption(role, id).stack;
 }
 
 export function fontCategory(role: FontRole, id: string): FontCategory {
   return fontOption(role, id).category;
 }
 
-export function fontOptionsFor(_role: FontRole, category: FontCategory): FontOption[] {
+export function fontOptionsFor(category: FontCategory): FontOption[] {
   return fontCatalog
     .filter((option) => option.category === category)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -269,7 +265,7 @@ export function readFontChoices(): FontChoices {
 export function applyFontChoices(choices: FontChoices): void {
   const root = document.documentElement;
   for (const role of Object.keys(choices) as FontRole[]) {
-    root.style.setProperty(`--font-${role}`, fontStack(role, choices[role]));
+    root.style.setProperty(`--font-${role}`, fontOption(role, choices[role]).stack);
     writeLocalStorage(storageKey(role), choices[role]);
   }
 }

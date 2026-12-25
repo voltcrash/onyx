@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/errors.ts';
   let { enabled, busy, onConfigure }: { enabled: boolean; busy: boolean; onConfigure: (passphrase: string, enabled?: boolean) => Promise<void> } = $props();
   let passphrase = $state('');
   let confirmation = $state('');
@@ -10,7 +11,7 @@
     const value = passphrase;
     passphrase = ''; confirmation = '';
     try { await onConfigure(value, enable); message = enable ? 'Encryption unlocked for this session.' : 'Encryption disabled for future backups.'; }
-    catch (cause) { message = cause instanceof Error ? cause.message : 'Encryption could not be configured.'; }
+    catch (cause) { message = errorMessage(cause, 'Encryption could not be configured.'); }
     finally { working = false; }
   }
 </script>

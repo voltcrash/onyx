@@ -21,6 +21,7 @@ const GITHUB_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_ATTEMPTS = 4;
 const MAX_RETRY_DELAY_MS = 30_000;
 const GITHUB_FILE_CONCURRENCY = 4;
+const MANIFEST_PATH = ".onyx.json";
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 
 let accessToken: string | undefined;
@@ -106,7 +107,6 @@ export interface GithubRepository {
   branch: string;
   name: string;
   owner: string;
-  private: boolean;
 }
 
 export interface GithubBackupResult {
@@ -206,20 +206,15 @@ export async function disconnectGithub(): Promise<void> {
 export async function listGithubRepositories(): Promise<GithubRepository[]> {
   const installations = await collectGithubPages<{ id: number }>(
     "/user/installations",
-    new URLSearchParams({ per_page: "100" }),
-    100,
+    { per_page: "100" },
     "installations",
   );
-  const repositories = await mapWithConcurrency(
-    installations,
-    GITHUB_FILE_CONCURRENCY,
-    (installation) =>
-      collectGithubPages<GithubRepositoryResponse>(
-        `/user/installations/${installation.id}/repositories`,
-        new URLSearchParams({ per_page: "100" }),
-        100,
-        "repositories",
-      ),
+  const repositories = await mapWithConcurrency(installations, (installation) =>
+    collectGithubPages<GithubRepositoryResponse>(
+      `/user/installations/${installation.id}/repositories`,
+      { per_page: "100" },
+      "repositories",
+    ),
   );
   return repositories
     .flat()
@@ -234,7 +229,6 @@ export async function listGithubRepositories(): Promise<GithubRepository[]> {
       branch: repository.default_branch || "main",
       name: repository.name,
       owner: repository.owner.login,
-      private: repository.private,
     }));
 }
 
@@ -270,7 +264,7 @@ async function backupVaultToGithubUnlocked(
       )
     : undefined;
   const repositoryPath = repositoryApiPath(backupState);
-  const branchPath = backupState.branch.split("/").map(encodeURIComponent).join("/");
+  const branchPath = encodedBranch(backupState);
   let parentSha: string | undefined;
   let baseTreeSha: string | undefined;
   let remoteBlobs = new Map<string, string>();
@@ -292,15 +286,16 @@ async function backupVaultToGithubUnlocked(
       `${repositoryPath}/git/trees/${baseTreeSha}?recursive=1`,
     );
     if (remoteTree.truncated) throw new Error("The GitHub backup is too large to update safely");
-    remoteBlobs = new Map(
-      remoteTree.tree
-        .filter((entry) => entry.type === "blob")
-        .map((entry) => [entry.path, entry.sha]),
-    );
+    remoteBlobs = vaultBlobs(remoteTree, backupState.directory);
   }
 
-  const prefix = backupState.directory.replace(/^\/+|\/+$/g, "");
-  const manifestPath = prefix ? `${prefix}/.onyx.json` : ".onyx.json";
+  const directory = normalizedDirectory(backupState.directory);
+  const treeEntry = (path: string, sha: string | null) => ({
+    path: directory ? `${directory}/${path}` : path,
+    mode: "100644",
+    type: "blob",
+    sha,
+  });
   const reviewedHeadMatches = !options.reviewedHead || options.reviewedHead === parentSha;
   // Each backup rewrites the manifest from this device's notes, so building on a backup this device
   // has not seen would drop the other device's notes from the next restore.
@@ -308,7 +303,7 @@ async function backupVaultToGithubUnlocked(
     parentSha &&
     parentSha !== backupState.lastCommitSha &&
     parentSha !== backupState.pendingCommitSha &&
-    remoteBlobs.has(manifestPath) &&
+    remoteBlobs.has(MANIFEST_PATH) &&
     (!options.replaceNewerBackup || !reviewedHeadMatches)
   ) {
     const remoteSha = parentSha;
@@ -357,7 +352,7 @@ async function backupVaultToGithubUnlocked(
       compareBackupNotes(...(await readVersions(true))),
     );
   }
-  const remoteManifestSha = remoteBlobs.get(manifestPath);
+  const remoteManifestSha = remoteBlobs.get(MANIFEST_PATH);
   let previousManifest: VaultBackupManifest | undefined;
   if (
     remoteManifestSha &&
@@ -377,57 +372,32 @@ async function backupVaultToGithubUnlocked(
     }
   }
   const pendingTree = (
-    await mapWithConcurrency(snapshot.changes, GITHUB_FILE_CONCURRENCY, async (change) => {
-      const path = prefix ? `${prefix}/${change.path}` : change.path;
-      if (!change.contents) {
-        return remoteBlobs.has(path)
-          ? { path, mode: "100644" as const, type: "blob" as const, sha: null }
-          : undefined;
-      }
+    await mapWithConcurrency(snapshot.changes, async (change) => {
+      const { path } = change;
+      if (!change.contents) return remoteBlobs.has(path) ? treeEntry(path, null) : undefined;
       const contents = encryptionKey
-        ? await encryptBackupFile(change.contents, encryptionKey, change.path)
+        ? await encryptBackupFile(change.contents, encryptionKey, path)
         : change.contents;
       if (remoteBlobs.get(path) === (await gitBlobSha(contents))) return undefined;
-      const blob = await createGithubBlob(repositoryPath, contents);
-      return { path, mode: "100644" as const, type: "blob" as const, sha: blob.sha };
+      return treeEntry(path, (await createGithubBlob(repositoryPath, contents)).sha);
     })
   ).filter((entry) => entry !== undefined);
   if (previousManifest) {
-    const currentOwnedPaths = new Set([
-      ...backupManifest.notes.map((note) => (prefix ? `${prefix}/${note.path}` : note.path)),
-      ...backupManifest.attachments.map((attachment) =>
-        prefix ? `${prefix}/${attachment.path}` : attachment.path,
-      ),
-    ]);
+    const currentPaths = manifestPaths(backupManifest);
     const pendingPaths = new Set(pendingTree.map((entry) => entry.path));
-    for (const path of [
-      ...previousManifest.notes.map((note) => note.path),
-      ...previousManifest.attachments.map((attachment) => attachment.path),
-    ]) {
-      if (!isVaultFile(path)) continue;
-      const fullPath = prefix ? `${prefix}/${path}` : path;
-      if (
-        !currentOwnedPaths.has(fullPath) &&
-        !pendingPaths.has(fullPath) &&
-        remoteBlobs.has(fullPath)
-      ) {
-        pendingTree.push({ path: fullPath, mode: "100644", type: "blob", sha: null });
-        pendingPaths.add(fullPath);
-      }
+    for (const path of manifestPaths(previousManifest)) {
+      const entry = treeEntry(path, null);
+      if (!currentPaths.has(path) && !pendingPaths.has(entry.path) && remoteBlobs.has(path))
+        pendingTree.push(entry);
     }
   }
   const manifest = new Blob([JSON.stringify(backupManifest)], { type: "application/json" });
-  const manifestUnchanged = remoteBlobs.get(manifestPath) === (await gitBlobSha(manifest));
+  const manifestUnchanged = remoteBlobs.get(MANIFEST_PATH) === (await gitBlobSha(manifest));
   const tree = manifestUnchanged
     ? pendingTree
     : [
         ...pendingTree,
-        {
-          path: manifestPath,
-          mode: "100644" as const,
-          type: "blob" as const,
-          sha: (await createGithubBlob(repositoryPath, manifest)).sha,
-        },
+        treeEntry(MANIFEST_PATH, (await createGithubBlob(repositoryPath, manifest)).sha),
       ];
 
   if (tree.length === 0) {
@@ -482,12 +452,11 @@ export async function listGithubBackupCommits(
   await validateGithubBackupRepository(backupState);
   const commits = await collectGithubPages<GithubCommitListResponse>(
     `${repositoryApiPath(backupState)}/commits`,
-    new URLSearchParams({
+    {
       sha: backupState.branch,
       path: normalizedDirectory(backupState.directory),
       per_page: "50",
-    }),
-    50,
+    },
   );
   return commits.map((commit) => ({
     author: commit.author?.login ?? commit.commit.author?.name ?? "Unknown author",
@@ -505,15 +474,15 @@ export async function restoreVaultFromGithub(
   options: { expectedVersion?: number; passphrase?: string } = {},
 ): Promise<GithubRestoreResult> {
   const expectedVersion = options.expectedVersion ?? (await vault.getVersion());
-  const restore = () =>
+  return vault.runBackupExclusive(() =>
     restoreVaultFromGithubUnlocked(
       vault,
       { ...backupState },
       commitSha,
       expectedVersion,
       options.passphrase,
-    );
-  return vault.runBackupExclusive(restore);
+    ),
+  );
 }
 
 async function restoreVaultFromGithubUnlocked(
@@ -531,7 +500,7 @@ async function restoreVaultFromGithubUnlocked(
   );
   const selectedTree = await getGithubTree(repositoryPath, selectedCommit.tree.sha);
   const currentReference = await githubRequest<GithubReferenceResponse>(
-    `${repositoryPath}/git/ref/heads/${backupState.branch.split("/").map(encodeURIComponent).join("/")}`,
+    `${repositoryPath}/git/ref/heads/${encodedBranch(backupState)}`,
   );
   const currentCommit =
     currentReference.object.sha === selectedCommit.sha
@@ -545,7 +514,7 @@ async function restoreVaultFromGithubUnlocked(
       : await getGithubTree(repositoryPath, currentCommit.tree.sha);
   const selectedBlobs = vaultBlobs(selectedTree, backupState.directory);
   const currentBlobs = vaultBlobs(currentTree, backupState.directory);
-  const manifestSha = selectedBlobs.get(".onyx.json");
+  const manifestSha = selectedBlobs.get(MANIFEST_PATH);
   const manifest = manifestSha
     ? await parseBackupManifest(await downloadGithubBlob(repositoryPath, manifestSha))
     : undefined;
@@ -554,7 +523,6 @@ async function restoreVaultFromGithubUnlocked(
     : undefined;
   const files = await mapWithConcurrency(
     manifestBlobs(selectedBlobs, manifest),
-    GITHUB_FILE_CONCURRENCY,
     async ([path, sha]): Promise<VaultRestoreFile> => ({
       path,
       contents: await readBackupFile(repositoryPath, path, sha, encryptionKey),
@@ -616,14 +584,8 @@ async function requestGithub<T>(
       response = completed.response;
       body = completed.data;
     } catch (error) {
-      if (
-        attempt === MAX_REQUEST_ATTEMPTS - 1 ||
-        !isRetryableRequest(init.method) ||
-        isAbortError(error)
-      ) {
-        throw error;
-      }
-      await retryDelay(exponentialDelay(attempt), init.signal);
+      if (attempt === MAX_REQUEST_ATTEMPTS - 1 || !isRetryableRequest(init.method)) throw error;
+      await retryDelay(exponentialDelay(attempt));
       continue;
     }
     if (generation !== authenticationGeneration)
@@ -645,7 +607,7 @@ async function requestGithub<T>(
       (rateLimited || RETRYABLE_STATUSES.has(response.status)) &&
       delay <= MAX_RETRY_DELAY_MS
     ) {
-      await retryDelay(delay, init.signal);
+      await retryDelay(delay);
       continue;
     }
     const message = rateLimited
@@ -728,54 +690,29 @@ function clearGithubAuthentication(): void {
 }
 
 async function fetchWithTimeout(
-  input: RequestInfo | URL,
+  url: string,
   init: RequestInit,
 ): Promise<GithubRequestResult<unknown>> {
   const controller = new AbortController();
-  const externalSignal = init.signal;
-  let timedOut = false;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  let removeExternalListener: (() => void) | undefined;
-  const timeoutRequest = new Promise<GithubRequestResult<unknown>>((_, reject) => {
+  const timedOut = new Promise<never>((_, reject) => {
     timeout = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
       reject(new GithubRequestTimeoutError());
+      controller.abort();
     }, GITHUB_REQUEST_TIMEOUT_MS);
   });
-  const requests = [timeoutRequest];
-  if (externalSignal) {
-    const externalAbort = new Promise<GithubRequestResult<unknown>>((_, reject) => {
-      const abort = () => {
-        controller.abort(externalSignal.reason);
-        reject(externalSignal.reason ?? new DOMException("The request was aborted", "AbortError"));
-      };
-      if (externalSignal.aborted) abort();
-      else {
-        externalSignal.addEventListener("abort", abort, { once: true });
-        removeExternalListener = () => externalSignal.removeEventListener("abort", abort);
-      }
+  const request = async () => {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    const data = await response.json().catch((error) => {
+      if (response.ok) throw error;
+      return undefined;
     });
-    requests.push(externalAbort);
-  }
-  requests.push(
-    Promise.resolve().then(async () => {
-      const response = await fetch(input, { ...init, signal: controller.signal });
-      const data = await response.json().catch((error) => {
-        if (response.ok) throw error;
-        return undefined;
-      });
-      return { response, data };
-    }),
-  );
+    return { response, data };
+  };
   try {
-    return await Promise.race(requests);
-  } catch (error) {
-    if (timedOut) throw new GithubRequestTimeoutError();
-    throw error;
+    return await Promise.race([timedOut, request()]);
   } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
-    removeExternalListener?.();
+    clearTimeout(timeout);
   }
 }
 
@@ -786,20 +723,16 @@ class GithubRequestTimeoutError extends Error {
   }
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
-}
-
 const MAX_GITHUB_PAGES = 100;
 
 async function collectGithubPages<T>(
   path: `/${string}`,
-  parameters: URLSearchParams,
-  pageSize: number,
+  query: Record<string, string> & { per_page: string },
   envelope?: "installations" | "repositories",
 ): Promise<T[]> {
   const items: T[] = [];
-  if (!parameters.has("page")) parameters.set("page", "1");
+  const parameters = new URLSearchParams({ ...query, page: "1" });
+  const pageSize = Number(query.per_page);
   let page = 1;
   let nextPath = withGithubQuery(path, parameters);
   const visited = new Set<string>();
@@ -876,37 +809,23 @@ function exponentialDelay(attempt: number): number {
   return base + Math.floor(Math.random() * Math.max(1, base / 4));
 }
 
-function retryDelay(milliseconds: number, signal?: AbortSignal | null): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      reject(signal?.reason ?? new DOMException("The request was aborted", "AbortError"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }, milliseconds);
-    if (signal?.aborted) abort();
-    else signal?.addEventListener("abort", abort, { once: true });
-  });
+function retryDelay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-async function mapWithConcurrency<T, R>(
-  values: T[],
-  concurrency: number,
-  map: (value: T, index: number) => Promise<R>,
-): Promise<R[]> {
+async function mapWithConcurrency<T, R>(values: T[], map: (value: T) => Promise<R>): Promise<R[]> {
   const results = Array.from<R>({ length: values.length });
   let nextIndex = 0;
   async function worker(): Promise<void> {
     while (nextIndex < values.length) {
       const index = nextIndex;
       nextIndex += 1;
-      results[index] = await map(values[index], index);
+      results[index] = await map(values[index]);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()));
+  await Promise.all(
+    Array.from({ length: Math.min(GITHUB_FILE_CONCURRENCY, values.length) }, () => worker()),
+  );
   return results;
 }
 
@@ -929,8 +848,13 @@ function repositoryApiPath(state: GithubBackupState): `/repos/${string}` {
   return `/repos/${encodeURIComponent(state.owner)}/${encodeURIComponent(state.repository)}`;
 }
 
+function encodedBranch(state: GithubBackupState): string {
+  return state.branch.split("/").map(encodeURIComponent).join("/");
+}
+
 export async function validateGithubBackupRepository(state: GithubBackupState): Promise<void> {
-  const user = requireAuthenticatedUser();
+  const user = authenticatedUser;
+  if (!user) throw new Error("Sign in with GitHub before configuring a backup repository");
   if (!Number.isSafeInteger(state.githubAccountId) || state.githubAccountId !== user.id) {
     const configuredAccount = state.githubAccountLogin
       ? `@${state.githubAccountLogin}`
@@ -966,13 +890,6 @@ export async function validateGithubBackupRepository(state: GithubBackupState): 
   if (repository.archived || repository.disabled) {
     throw new Error("Choose an active GitHub repository for backups");
   }
-}
-
-function requireAuthenticatedUser(): GithubUser {
-  if (!authenticatedUser) {
-    throw new Error("Sign in with GitHub before configuring a backup repository");
-  }
-  return authenticatedUser;
 }
 
 function validateBackupConfiguration(state: GithubBackupState): void {
@@ -1068,8 +985,11 @@ function vaultBlobs(tree: GithubTreeResponse, directory: string): Map<string, st
   );
 }
 
+const NOTE_PATH = /^notes\/[^/]+\.md$/;
+const ATTACHMENT_PATH = /^attachments\/[^/]+\/[^/]+$/;
+
 function isVaultFile(path: string): boolean {
-  return /^notes\/[^/]+\.md$/.test(path) || /^attachments\/[^/]+\/[^/]+$/.test(path);
+  return NOTE_PATH.test(path) || ATTACHMENT_PATH.test(path);
 }
 
 async function downloadGithubBlob(repositoryPath: `/repos/${string}`, sha: string): Promise<Blob> {
@@ -1099,26 +1019,23 @@ async function parseBackupManifest(blob: Blob): Promise<VaultBackupManifest> {
     manifest.version !== 1 ||
     !Array.isArray(manifest.notes) ||
     !Array.isArray(manifest.attachments) ||
-    !manifest.notes.every((note) => hasValidManifestPath(note, /^notes\/[^/]+\.md$/)) ||
-    !manifest.attachments.every((attachment) =>
-      hasValidManifestPath(attachment, /^attachments\/[^/]+\/[^/]+$/),
-    )
+    !manifest.notes.every((note) => hasValidManifestPath(note, NOTE_PATH)) ||
+    !manifest.attachments.every((attachment) => hasValidManifestPath(attachment, ATTACHMENT_PATH))
   ) {
     throw new Error("The selected commit has an invalid Onyx backup manifest");
   }
   return manifest as VaultBackupManifest;
 }
 
+function manifestPaths({ notes, attachments }: VaultBackupManifest): Set<string> {
+  return new Set([...notes, ...attachments].map((file) => file.path));
+}
+
 function manifestBlobs(
   blobs: Map<string, string>,
   manifest?: VaultBackupManifest,
 ): Array<[string, string]> {
-  const paths = manifest
-    ? new Set([
-        ...manifest.notes.map((note) => note.path),
-        ...manifest.attachments.map((attachment) => attachment.path),
-      ])
-    : undefined;
+  const paths = manifest && manifestPaths(manifest);
   return [...blobs].filter(([path]) => isVaultFile(path) && (!paths || paths.has(path)));
 }
 
@@ -1148,7 +1065,7 @@ async function readGithubBackup(
   );
   const tree = await getGithubTree(repositoryPath, commit.tree.sha);
   const blobs = vaultBlobs(tree, directory);
-  const manifestSha = blobs.get(".onyx.json");
+  const manifestSha = blobs.get(MANIFEST_PATH);
   if (!manifestSha) throw new Error("The backup has no Onyx manifest to merge");
   const manifest = await parseBackupManifest(await downloadGithubBlob(repositoryPath, manifestSha));
   const encryptionKey = manifest.encryption
@@ -1156,7 +1073,6 @@ async function readGithubBackup(
     : undefined;
   const files = await mapWithConcurrency(
     manifestBlobs(blobs, notesOnly ? { ...manifest, attachments: [] } : manifest),
-    GITHUB_FILE_CONCURRENCY,
     async ([path, sha]) => ({
       path,
       contents: await readBackupFile(repositoryPath, path, sha, encryptionKey),

@@ -127,7 +127,7 @@ function htmlTagEnd(html: string, start: number): number {
   return -1;
 }
 
-export interface HtmlDocumentOptions {
+interface HtmlDocumentOptions {
   title: string;
   body: string;
 }
@@ -185,10 +185,7 @@ export function createHtmlDocument({ title, body }: HtmlDocumentOptions): string
     </style>
   </head>
   <body>
-${body
-  .split("\n")
-  .map((line) => (line ? `    ${line}` : line))
-  .join("\n")}
+${indentLines(body, "    ")}
   </body>
 </html>
 `;
@@ -220,10 +217,7 @@ const BLOCK_TAGS = new Set([
 ]);
 
 export function markdownToPlainText(source: string): string {
-  return groupBlocks(renderMarkdownTree(source).children ?? [])
-    .map(plainGroup)
-    .filter(Boolean)
-    .join("\n\n");
+  return plainBlocks(renderMarkdownTree(source).children ?? []).join("\n\n");
 }
 
 function isBlock(node: MarkdownTreeNode): boolean {
@@ -318,7 +312,8 @@ function plainInline(node: MarkdownTreeNode): string {
 }
 
 function plainTable(table: MarkdownTreeNode): string {
-  const rows = tableRows(table).map((row) =>
+  const source = tableRows(table);
+  const rows = source.map((row) =>
     row.cells.map((cell) => (cell.children ?? []).map(plainInline).join("").trim()),
   );
   const widths = rows.reduce<number[]>(
@@ -331,7 +326,7 @@ function plainTable(table: MarkdownTreeNode): string {
       .join("  ")
       .trimEnd(),
   );
-  if (tableRows(table)[0]?.header) {
+  if (source[0]?.header) {
     lines.splice(1, 0, widths.map((width) => "-".repeat(width)).join("  "));
   }
   return lines.join("\n");

@@ -2,13 +2,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import * as source from "./markdown-source.js";
 import { extractTags } from "./tags.js";
 import {
+  createWikiLinkMover,
   createWikiLinkResolver,
   linksReach,
   noteLinks,
-  rewriteMovedWikiLinks,
-  resolveWikiLink,
   splitWikiTarget,
-  stripCode,
   wikiLinkHref,
 } from "./wikilinks.js";
 
@@ -42,22 +40,22 @@ describe("wiki link targets", () => {
   });
 });
 
-describe("resolveWikiLink", () => {
+describe("createWikiLinkResolver", () => {
   it("matches file names case-insensitively, with or without an extension", () => {
-    expect(resolveWikiLink(notes, "ideas")?.id).toBe("ideas");
-    expect(resolveWikiLink(notes, "Ideas.md")?.id).toBe("ideas");
-    expect(resolveWikiLink(notes, "Loose thought")?.id).toBe("untitled");
-    expect(resolveWikiLink(notes, "Missing")).toBeUndefined();
+    expect(createWikiLinkResolver(notes)("ideas")?.id).toBe("ideas");
+    expect(createWikiLinkResolver(notes)("Ideas.md")?.id).toBe("ideas");
+    expect(createWikiLinkResolver(notes)("Loose thought")?.id).toBe("untitled");
+    expect(createWikiLinkResolver(notes)("Missing")).toBeUndefined();
   });
 
   it("prefers the linking note's folder, then the shortest path", () => {
-    expect(resolveWikiLink(notes, "Plan")?.id).toBe("plan");
-    expect(resolveWikiLink(notes, "Plan", "archive/old/Other.md")?.id).toBe("plan-archive");
+    expect(createWikiLinkResolver(notes)("Plan")?.id).toBe("plan");
+    expect(createWikiLinkResolver(notes)("Plan", "archive/old/Other.md")?.id).toBe("plan-archive");
   });
 
   it("matches the end of a path when the name has folders", () => {
-    expect(resolveWikiLink(notes, "old/Plan")?.id).toBe("plan-archive");
-    expect(resolveWikiLink(notes, "journal/2026-10-26")?.id).toBe("daily");
+    expect(createWikiLinkResolver(notes)("old/Plan")?.id).toBe("plan-archive");
+    expect(createWikiLinkResolver(notes)("journal/2026-10-26")?.id).toBe("daily");
   });
 });
 
@@ -81,10 +79,6 @@ describe("linksToNote", () => {
   it("finds backlinks with the same case-insensitive matching as navigation", () => {
     expect(linksToNote("See [[ideas#Next|next steps]].", "Plan.md", ideas, notes)).toBe(true);
     expect(linksToNote("[[PROJECTS/PLAN]]", "Ideas.md", notes[0]!, notes)).toBe(true);
-  });
-
-  it("blanks code while keeping line positions", () => {
-    expect(stripCode("a `b` c\n```\nx\n```\nd")).toBe("a   c\n\n\n\nd");
   });
 });
 
@@ -123,7 +117,7 @@ it("does not index wiki links inside math", () => {
   expect(linksToNote("$x [[Ideas]]$", "Plan.md", notes[2]!, notes)).toBe(false);
 });
 
-describe("rewriteMovedWikiLinks", () => {
+describe("createWikiLinkMover", () => {
   it("rewrites only resolved targets, preserving fragments, aliases, and code", () => {
     const before = [
       { id: "a", title: "Old", sourcePath: "a/Old.md" },
@@ -134,14 +128,14 @@ describe("rewriteMovedWikiLinks", () => {
       note.id === "a" ? { ...note, sourcePath: "a/New.md" } : note,
     );
     const markdown = "[[Old]] [[Old#Heading|label]] `[[Old]]`\n\n```md\n[[Old]]\n```";
-    expect(rewriteMovedWikiLinks(markdown, before, after, "a/Index.md", "a/Index.md")).toBe(
+    expect(createWikiLinkMover(before, after)(markdown, "a/Index.md", "a/Index.md")).toBe(
       markdown.replace("[[Old]] [[Old#Heading|label]]", "[[New]] [[New#Heading|label]]"),
     );
-    expect(rewriteMovedWikiLinks("[[Old|label]]", before, after, "b/Index.md", "b/Index.md")).toBe(
+    expect(createWikiLinkMover(before, after)("[[Old|label]]", "b/Index.md", "b/Index.md")).toBe(
       "[[Old|label]]",
     );
     expect(
-      rewriteMovedWikiLinks("[[a/Old#Heading|label]]", before, after, "b/Index.md", "b/Index.md"),
+      createWikiLinkMover(before, after)("[[a/Old#Heading|label]]", "b/Index.md", "b/Index.md"),
     ).toBe("[[a/New#Heading|label]]");
   });
 
@@ -155,10 +149,8 @@ describe("rewriteMovedWikiLinks", () => {
       note.id === "index" ? { ...note, sourcePath: "b/Index.md" } : note,
     );
     expect(
-      rewriteMovedWikiLinks(
+      createWikiLinkMover(before, after)(
         "See [[Plan]] and [[Plan#Scope|scope]]",
-        before,
-        after,
         "a/Index.md",
         "b/Index.md",
       ),
@@ -174,15 +166,12 @@ describe("rewriteMovedWikiLinks", () => {
     const after = before.map((note) =>
       note.id === "source" ? { ...note, sourcePath: "B/Source.md" } : note,
     );
-    const rewritten = rewriteMovedWikiLinks(
+    const rewritten = createWikiLinkMover(before, after)(
       "See [[Target#Section|label]]",
-      before,
-      after,
       "A/Source.md",
       "B/Source.md",
     );
     expect(rewritten).toBe("See [[/Target#Section|label]]");
-    expect(resolveWikiLink(after, "/Target", "B/Source.md")?.id).toBe("root-target");
     expect(createWikiLinkResolver(after)("/Target", "B/Source.md")?.id).toBe("root-target");
   });
 
@@ -194,24 +183,18 @@ describe("rewriteMovedWikiLinks", () => {
     const after = before.map((note) =>
       note.id === "markdown" ? { ...note, sourcePath: "F/Plan.markdown" } : note,
     );
-    const rewritten = rewriteMovedWikiLinks(
+    const rewritten = createWikiLinkMover(before, after)(
       "See [[Other/Plan]] and [[Plan]]",
-      before,
-      after,
       "Index.md",
       "Index.md",
     );
     expect(rewritten).toBe("See [[F/Plan.markdown]] and [[Plan]]");
     // Extensionless ties preserve input order (F/Plan.md first), while explicit extensions disambiguate.
-    expect(resolveWikiLink(after, "Plan", "Index.md")?.id).toBe("md");
     expect(createWikiLinkResolver(after)("Plan", "Index.md")?.id).toBe("md");
-    expect(resolveWikiLink(after, "F/Plan.markdown", "Index.md")?.id).toBe("markdown");
     expect(createWikiLinkResolver(after)("F/Plan.markdown", "Index.md")?.id).toBe("markdown");
-    expect(resolveWikiLink(after, "/F/Plan.markdown", "Index.md")?.id).toBe("markdown");
     expect(createWikiLinkResolver(after)("/F/Plan.markdown", "Index.md")?.id).toBe("markdown");
     // Legacy leading-slash links still resolve when only a nested note matches.
     const nestedOnly = [{ id: "nested", title: "Plan", sourcePath: "projects/Plan.md" }];
-    expect(resolveWikiLink(nestedOnly, "/Plan")?.id).toBe("nested");
     expect(createWikiLinkResolver(nestedOnly)("/Plan")?.id).toBe("nested");
   });
 });
@@ -219,21 +202,20 @@ describe("rewriteMovedWikiLinks", () => {
 describe("indexed wiki link targets", () => {
   it("preserves folder preference, path suffixes, extension handling and fallback titles", () => {
     const resolve = createWikiLinkResolver(notes);
-    for (const name of [
-      "Plan",
-      "plan.md",
-      "./projects/Plan",
-      "/projects/Plan",
-      "/Plan",
-      "old/Plan",
-      "Ideas",
-      "Loose thought",
-      "",
-      "missing",
-    ]) {
-      for (const from of [undefined, "projects/Other.md", "archive/old/Other.md"]) {
-        expect(resolve(name, from)).toEqual(resolveWikiLink(notes, name, from));
-      }
+    const folders = [undefined, "projects/Other.md", "archive/old/Other.md"];
+    for (const [name, expected] of [
+      ["Plan", ["plan", "plan", "plan-archive"]],
+      ["plan.md", ["plan", "plan", "plan-archive"]],
+      ["./projects/Plan", ["plan", "plan", "plan"]],
+      ["/projects/Plan", ["plan", "plan", "plan"]],
+      ["/Plan", ["plan", "plan", "plan-archive"]],
+      ["old/Plan", ["plan-archive", "plan-archive", "plan-archive"]],
+      ["Ideas", ["ideas", "ideas", "ideas"]],
+      ["Loose thought", ["untitled", "untitled", "untitled"]],
+      ["", [undefined, undefined, undefined]],
+      ["missing", [undefined, undefined, undefined]],
+    ] as const) {
+      expect(folders.map((from) => resolve(name, from)?.id)).toEqual(expected);
     }
     expect(linksToNote("[[Plan]]", "projects/Other.md", notes[0]!, notes, resolve)).toBe(true);
     expect(linksToNote("[[Plan]]", "archive/old/Other.md", notes[0]!, notes, resolve)).toBe(false);

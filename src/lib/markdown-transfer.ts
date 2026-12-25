@@ -1,4 +1,4 @@
-import { BlobReader, BlobWriter, ZipReader, ZipWriter, type Entry } from "@zip.js/zip.js";
+import { BlobReader, BlobWriter, ZipReader, ZipWriter } from "@zip.js/zip.js";
 
 import { mapMarkdownProse } from "./markdown-source.js";
 import { titleFromMarkdown } from "./markdown-utils.js";
@@ -12,35 +12,30 @@ import {
   parentPath,
   relativePath,
   resolveRelativePath,
+  splitLinkSuffix,
 } from "./paths.js";
 import type { Vault } from "./storage/vault.js";
 
 const BYTES_PER_MEBIBYTE = 1024 * 1024;
 
-export const MAX_ARCHIVE_SIZE = 100 * BYTES_PER_MEBIBYTE;
-export const MAX_ARCHIVE_UNCOMPRESSED_SIZE = 250 * BYTES_PER_MEBIBYTE;
-export const MAX_ARCHIVE_ENTRIES = 10_000;
+const DEFAULT_LIMITS = {
+  maxArchiveBytes: 100 * BYTES_PER_MEBIBYTE,
+  maxEntries: 10_000,
+  maxUncompressedBytes: 250 * BYTES_PER_MEBIBYTE,
+};
+type TransferLimits = typeof DEFAULT_LIMITS;
 
-export interface MarkdownTransferLimits {
-  maxArchiveBytes?: number;
-  maxEntries?: number;
-  maxUncompressedBytes?: number;
-}
+const MARKDOWN_TYPE = "text/markdown;charset=utf-8";
+const RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/iu;
 
 export interface MarkdownTransferFile {
   contents: Blob;
   path: string;
 }
 
-export interface MarkdownImportResult {
+interface MarkdownImportResult {
   attachmentCount: number;
   noteCount: number;
-}
-
-interface ResolvedTransferLimits {
-  maxArchiveBytes: number;
-  maxEntries: number;
-  maxUncompressedBytes: number;
 }
 
 interface ExportRecord extends MarkdownTransferFile {
@@ -58,21 +53,16 @@ interface ExportPathLookup {
 
 type TransferPaths = Map<string, "file" | "directory">;
 
-interface CreatedDirectory {
-  name: string;
-  parent: FileSystemDirectoryHandle;
-}
-
-interface CreatedFile {
+interface CreatedEntry {
   name: string;
   parent: FileSystemDirectoryHandle;
 }
 
 export async function readMarkdownZip(
   file: Blob,
-  limits?: MarkdownTransferLimits,
+  limits?: Partial<TransferLimits>,
 ): Promise<MarkdownTransferFile[]> {
-  const resolvedLimits = resolveTransferLimits(limits);
+  const resolvedLimits = { ...DEFAULT_LIMITS, ...limits };
   assertWithinLimit(file.size, resolvedLimits.maxArchiveBytes, "ZIP archive");
 
   const reader = new ZipReader(new BlobReader(file), {
@@ -87,7 +77,7 @@ export async function readMarkdownZip(
     });
     assertEntryCount(entries.length, resolvedLimits.maxEntries);
 
-    const paths = entries.map((entry) => validateArchivePath(entry));
+    const paths = entries.map((entry) => validateRelativePath(entry.filename, entry.directory));
     const files: MarkdownTransferFile[] = [];
     let uncompressedBytes = 0;
     for (const [index, entry] of entries.entries()) {
@@ -197,7 +187,7 @@ export async function createMarkdownExport(vault: Vault): Promise<MarkdownTransf
   for (const note of notes.toReversed()) {
     const sourcePath = note.sourcePath || `${safeName(note.title.trim())}.md`;
     records.push({
-      contents: new Blob([note.markdown], { type: "text/markdown;charset=utf-8" }),
+      contents: new Blob([note.markdown], { type: MARKDOWN_TYPE }),
       kind: "note",
       linkSourcePath: note.sourcePath,
       path: portableExportPath(sourcePath),
@@ -230,7 +220,7 @@ export async function createMarkdownExport(vault: Vault): Promise<MarkdownTransf
       );
       return {
         ...record,
-        contents: new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
+        contents: new Blob([markdown], { type: MARKDOWN_TYPE }),
       };
     }),
   );
@@ -238,9 +228,9 @@ export async function createMarkdownExport(vault: Vault): Promise<MarkdownTransf
 
 export async function createMarkdownZip(
   files: MarkdownTransferFile[],
-  limits?: MarkdownTransferLimits,
+  limits?: Partial<TransferLimits>,
 ): Promise<Blob> {
-  const resolvedLimits = resolveTransferLimits(limits);
+  const resolvedLimits = { ...DEFAULT_LIMITS, ...limits };
   validateTransferFiles(files, resolvedLimits);
 
   const writer = new ZipWriter(new BlobWriter("application/zip"));
@@ -275,8 +265,7 @@ export async function writeMarkdownFolder(
     );
   }
 
-  const createdDirectories: CreatedDirectory[] = [];
-  const createdFiles: CreatedFile[] = [];
+  const created: CreatedEntry[] = [];
   try {
     for (const file of files) {
       const parts = file.path.split("/");
@@ -284,11 +273,11 @@ export async function writeMarkdownFolder(
       if (!name) continue;
       let directory = root;
       for (const part of parts) {
-        directory = await getOrCreateDirectory(directory, part, createdDirectories);
+        directory = await getOrCreateDirectory(directory, part, created);
       }
 
       const handle = await directory.getFileHandle(name, { create: true });
-      createdFiles.push({ name, parent: directory });
+      created.push({ name, parent: directory });
       const writable = await handle.createWritable();
       try {
         await writable.write(file.contents);
@@ -299,7 +288,7 @@ export async function writeMarkdownFolder(
       }
     }
   } catch (error) {
-    const rollbackErrors = await rollbackFolderExport(createdFiles, createdDirectories);
+    const rollbackErrors = await rollbackFolderExport(created);
     if (rollbackErrors.length > 0) {
       throw new AggregateError(
         [error, ...rollbackErrors],
@@ -341,33 +330,24 @@ async function exportPathExists(root: FileSystemDirectoryHandle, path: string): 
 async function getOrCreateDirectory(
   parent: FileSystemDirectoryHandle,
   name: string,
-  createdDirectories: CreatedDirectory[],
+  created: CreatedEntry[],
 ): Promise<FileSystemDirectoryHandle> {
   try {
     return await parent.getDirectoryHandle(name);
   } catch (error) {
     if (!isMissingEntry(error)) throw error;
     const directory = await parent.getDirectoryHandle(name, { create: true });
-    createdDirectories.push({ name, parent });
+    created.push({ name, parent });
     return directory;
   }
 }
 
-async function rollbackFolderExport(
-  createdFiles: CreatedFile[],
-  createdDirectories: CreatedDirectory[],
-): Promise<unknown[]> {
+async function rollbackFolderExport(created: CreatedEntry[]): Promise<unknown[]> {
   const errors: unknown[] = [];
-  for (const file of createdFiles.toReversed()) {
+  // Newest first, so a folder is empty by the time it is removed.
+  for (const { name, parent } of created.toReversed()) {
     try {
-      await file.parent.removeEntry(file.name);
-    } catch (error) {
-      if (!isMissingEntry(error)) errors.push(error);
-    }
-  }
-  for (const directory of createdDirectories.toReversed()) {
-    try {
-      await directory.parent.removeEntry(directory.name);
+      await parent.removeEntry(name);
     } catch (error) {
       if (!isMissingEntry(error)) errors.push(error);
     }
@@ -389,7 +369,7 @@ function normalizeEntries(files: MarkdownTransferFile[]): MarkdownTransferFile[]
     if (isMacMetadata(path)) return [];
     return [{ ...file, path }];
   });
-  validateTransferFiles(entries, resolveTransferLimits());
+  validateTransferFiles(entries, DEFAULT_LIMITS);
   return entries;
 }
 
@@ -403,10 +383,7 @@ function stripCommonRoot(files: MarkdownTransferFile[]): MarkdownTransferFile[] 
   return files.map((file) => ({ ...file, path: file.path.slice(root.length + 1) }));
 }
 
-function validateTransferFiles(
-  files: MarkdownTransferFile[],
-  limits: ResolvedTransferLimits,
-): void {
+function validateTransferFiles(files: MarkdownTransferFile[], limits: TransferLimits): void {
   validateTransferPaths(files);
   assertEntryCount(files.length, limits.maxEntries);
   let totalBytes = 0;
@@ -427,15 +404,12 @@ function validateTransferPaths(files: MarkdownTransferFile[]): void {
         `${paths.get(key) === "file" ? "Duplicate" : "Conflicting"} transfer path: ${file.path}`,
       );
     }
-    recordTransferPath(key, paths);
+    paths.set(key, "file");
+    recordTransferDirectories(key, paths);
   }
 }
 
-function validateArchivePath(entry: Entry): string {
-  return validateRelativePath(entry.filename, { allowDirectory: entry.directory });
-}
-
-function validateRelativePath(path: string, options: { allowDirectory?: boolean } = {}): string {
+function validateRelativePath(path: string, allowDirectory = false): string {
   if (!path || path.includes("\\") || /^[\\/]/.test(path) || /^[a-z]:/i.test(path)) {
     throw new Error(`Unsafe transfer path: ${path || "(empty)"}`);
   }
@@ -444,7 +418,7 @@ function validateRelativePath(path: string, options: { allowDirectory?: boolean 
   }
 
   const parts = path.split("/");
-  if (options.allowDirectory && parts.at(-1) === "") parts.pop();
+  if (allowDirectory && parts.at(-1) === "") parts.pop();
   if (
     parts.length === 0 ||
     parts.some(
@@ -454,9 +428,9 @@ function validateRelativePath(path: string, options: { allowDirectory?: boolean 
         part === ".." ||
         /[<>:"|?*]/u.test(part) ||
         /[. ]$/u.test(part) ||
-        /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/iu.test(part),
+        RESERVED_NAME.test(part),
     ) ||
-    (!options.allowDirectory && path.endsWith("/"))
+    (!allowDirectory && path.endsWith("/"))
   ) {
     throw new Error(`Unsafe transfer path: ${path}`);
   }
@@ -472,25 +446,6 @@ function assertWithinLimit(value: number, limit: number, label: string): void {
   if (!Number.isSafeInteger(value) || value > limit) {
     throw new Error(`${label} exceeds the ${formatBytes(limit)} limit.`);
   }
-}
-
-function resolveTransferLimits(limits: MarkdownTransferLimits = {}): ResolvedTransferLimits {
-  const resolved = {
-    maxArchiveBytes: limits.maxArchiveBytes ?? MAX_ARCHIVE_SIZE,
-    maxEntries: limits.maxEntries ?? MAX_ARCHIVE_ENTRIES,
-    maxUncompressedBytes: limits.maxUncompressedBytes ?? MAX_ARCHIVE_UNCOMPRESSED_SIZE,
-  };
-  if (
-    !Number.isSafeInteger(resolved.maxArchiveBytes) ||
-    resolved.maxArchiveBytes <= 0 ||
-    !Number.isSafeInteger(resolved.maxEntries) ||
-    resolved.maxEntries <= 0 ||
-    !Number.isSafeInteger(resolved.maxUncompressedBytes) ||
-    resolved.maxUncompressedBytes <= 0
-  ) {
-    throw new Error("Markdown transfer limits must be positive safe integers.");
-  }
-  return resolved;
 }
 
 function formatBytes(bytes: number): string {
@@ -533,8 +488,7 @@ function referencedPaths(markdown: string, notePath: string): Set<string> {
   const directory = parentPath(notePath);
   mapMarkdownProse(markdown, (prose) => {
     for (const destination of markdownLinkDestinations(prose)) {
-      const withoutSuffix = destination.split(/[?#]/, 1)[0];
-      const resolved = resolveLinkPath(directory, withoutSuffix);
+      const resolved = resolveLinkPath(directory, splitLinkSuffix(destination)[0]);
       if (resolved) references.add(resolved);
     }
     return prose;
@@ -589,9 +543,7 @@ async function rewriteMarkdownLinks(
   const directory = parentPath(sourceNotePath);
   const exportDirectory = parentPath(exportNotePath);
   const rewrite = (destination: string): string | undefined => {
-    const suffixIndex = destination.search(/[?#]/);
-    const path = suffixIndex === -1 ? destination : destination.slice(0, suffixIndex);
-    const suffix = suffixIndex === -1 ? "" : destination.slice(suffixIndex);
+    const [path, suffix] = splitLinkSuffix(destination);
     const resolved = resolveLinkPath(directory, path);
     if (!resolved) return;
 
@@ -660,11 +612,6 @@ function uniquePath(path: string, paths: TransferPaths): string {
   return result;
 }
 
-function recordTransferPath(key: string, paths: TransferPaths): void {
-  paths.set(key, "file");
-  recordTransferDirectories(key, paths);
-}
-
 function recordTransferDirectories(key: string, paths: TransferPaths): void {
   for (
     let directory = parentPath(key);
@@ -683,18 +630,13 @@ function hasExistingAncestor(key: string, paths: TransferPaths): boolean {
 }
 
 function safeName(value: string): string {
-  let withoutControlCharacters = "";
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    withoutControlCharacters += code < 32 || code === 127 ? "-" : character;
-  }
-  const name =
-    withoutControlCharacters.replace(/[<>:"/\\|?*]/g, "-").replace(/[. ]+$/g, "") || "Untitled";
-  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/iu.test(name) ? `_${name}` : name;
+  const printable = Array.from(value, (part) => (hasControlCharacters(part) ? "-" : part)).join("");
+  const name = printable.replace(/[<>:"/\\|?*]/g, "-").replace(/[. ]+$/g, "") || "Untitled";
+  return RESERVED_NAME.test(name) ? `_${name}` : name;
 }
 
 function contentType(path: string): string {
-  if (isMarkdownPath(path)) return "text/markdown;charset=utf-8";
+  if (isMarkdownPath(path)) return MARKDOWN_TYPE;
   const extension = path.slice(path.lastIndexOf(".") + 1).toLocaleLowerCase();
   return (
     {

@@ -1,9 +1,16 @@
+import { extend } from "#lib/extend.ts";
 import { errorMessage } from "#lib/errors.ts";
 import type { SaveState } from "#lib/components/app-types.ts";
 import { titleFromMarkdown } from "#lib/markdown-utils.ts";
 import { normalizeFileName, noteFilePath } from "#lib/paths.ts";
 import { VaultConflictError, type Vault } from "#lib/storage/index.ts";
 import type { Note } from "#lib/storage/types.ts";
+
+class Draft {
+  lastSavedMarkdown = $state("");
+  status = $state<SaveState>("loading");
+  conflict = $state(false);
+}
 
 export function createDraftController(
   initialMarkdown: string,
@@ -14,13 +21,12 @@ export function createDraftController(
     clearing(): boolean;
     reportError(message: string): void;
     saved(vault: Vault, note: Note): Promise<void>;
-    openCopy(vault: Vault, id: string): Promise<void>;
+    openCopy(id: string): Promise<void>;
   },
 ) {
-  let lastSavedMarkdown = $state(initialMarkdown);
+  const self = new Draft();
+  self.lastSavedMarkdown = initialMarkdown;
   let revision = 0;
-  let status = $state<SaveState>("loading");
-  let conflict = $state(false);
   let timer: number | undefined;
   let run: Promise<boolean> | undefined;
   let requested = false;
@@ -37,8 +43,8 @@ export function createDraftController(
   }
 
   function fail(message: string, isConflict: boolean) {
-    status = "error";
-    conflict = isConflict;
+    self.status = "error";
+    self.conflict = isConflict;
     host.reportError(message);
   }
 
@@ -50,7 +56,7 @@ export function createDraftController(
       const id = host.noteId();
       if (!vault || !id || host.clearing()) return false;
       const contents = host.markdown();
-      status = "saving";
+      self.status = "saving";
       let note: Note;
       try {
         note = await vault.saveNote({
@@ -68,11 +74,11 @@ export function createDraftController(
       if (vault !== host.vault()) return false;
       if (id === host.noteId()) {
         revision = note.revision;
-        lastSavedMarkdown = contents;
+        self.lastSavedMarkdown = contents;
         const dirty = host.markdown() !== contents;
-        status = dirty ? "unsaved" : "saved";
+        self.status = dirty ? "unsaved" : "saved";
         if (dirty) requested = true;
-        conflict = false;
+        self.conflict = false;
         host.reportError("");
       }
       await host.saved(vault, note);
@@ -90,7 +96,7 @@ export function createDraftController(
 
   async function settleDraft(): Promise<boolean> {
     clearTimer();
-    while (run || host.markdown() !== lastSavedMarkdown) {
+    while (run || host.markdown() !== self.lastSavedMarkdown) {
       if (!(await (run ?? saveDraft()))) return false;
     }
     return true;
@@ -98,7 +104,7 @@ export function createDraftController(
 
   function queueSave() {
     if (host.clearing()) return;
-    status = "unsaved";
+    self.status = "unsaved";
     if (run) requested = true;
     clearTimer();
     timer = window.setTimeout(() => void saveDraft(), 700);
@@ -106,10 +112,10 @@ export function createDraftController(
 
   async function saveConflictCopy() {
     const vault = host.vault();
-    if (!vault || !conflict) return;
+    if (!vault || !self.conflict) return;
     const pending = cancelPending();
     if (pending) await pending;
-    if (vault !== host.vault() || !conflict) return;
+    if (vault !== host.vault() || !self.conflict) return;
     const contents = host.markdown();
     const base = `${titleFromMarkdown(contents).replace(/[\\/]/g, "-")} (conflict copy)`;
     const taken = new Set(
@@ -119,10 +125,10 @@ export function createDraftController(
     for (let index = 2; taken.has(name.toLocaleLowerCase()); index += 1)
       name = normalizeFileName(`${base} ${index}`);
     const copy = await vault.saveNote({ title: base, markdown: contents, sourcePath: name });
-    if (vault === host.vault()) await host.openCopy(vault, copy.id);
+    if (vault === host.vault()) await host.openCopy(copy.id);
   }
 
-  return {
+  return extend(self, {
     queueSave,
     saveDraft,
     settleDraft,
@@ -133,24 +139,12 @@ export function createDraftController(
     },
     reset(contents: string, currentRevision: number) {
       revision = currentRevision;
-      lastSavedMarkdown = contents;
-      status = "saved";
-      conflict = false;
+      self.lastSavedMarkdown = contents;
+      self.status = "saved";
+      self.conflict = false;
     },
     get revision() {
       return revision;
     },
-    get conflict() {
-      return conflict;
-    },
-    get lastSavedMarkdown() {
-      return lastSavedMarkdown;
-    },
-    get status() {
-      return status;
-    },
-    set status(value) {
-      status = value;
-    },
-  };
+  });
 }

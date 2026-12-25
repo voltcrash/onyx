@@ -12,10 +12,6 @@ const themeEntries = Object.entries(themeCatalog.themes) as Array<[ColorTheme, T
 export const colorThemeOptions: ReadonlyArray<ColorThemeOption> = themeEntries.map(
   ([id, definition]) => ({ id, ...definition }),
 );
-export const colorThemeIds: ReadonlyArray<ColorTheme> = colorThemeOptions.map(
-  (option) => option.id,
-);
-
 const STORAGE_KEY = themeCatalog.storageKeys.mode;
 const COLOR_THEME_STORAGE_KEY = themeCatalog.storageKeys.color;
 const DEFAULT_COLOR_THEME = themeCatalog.defaultColorTheme as ColorTheme;
@@ -42,9 +38,9 @@ export function readColorTheme(): ColorTheme {
   return isColorTheme(stored) ? stored : DEFAULT_COLOR_THEME;
 }
 
-export function resolveTheme(preference: ThemePreference): ResolvedTheme {
+function resolveTheme(preference: ThemePreference): ResolvedTheme {
   if (preference !== "system") return preference;
-  return globalThis.matchMedia?.(DARK_QUERY).matches ? "dark" : "light";
+  return matchMedia(DARK_QUERY).matches ? "dark" : "light";
 }
 
 export function applyTheme(preference: ThemePreference): ResolvedTheme {
@@ -65,14 +61,9 @@ export function applyColorTheme(theme: ColorTheme): void {
 }
 
 export function watchSystemTheme(onChange: () => void): () => void {
-  const query = globalThis.matchMedia?.(DARK_QUERY);
-  if (!query) return () => undefined;
-  if (typeof query.addEventListener === "function") {
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }
-  query.addListener(onChange);
-  return () => query.removeListener(onChange);
+  const query = matchMedia(DARK_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
 }
 
 export function nextThemePreference(preference: ThemePreference): ThemePreference {

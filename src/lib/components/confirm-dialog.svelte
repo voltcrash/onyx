@@ -1,17 +1,10 @@
 <script lang="ts">
 	import BackupPreview from './backup-conflict-preview.svelte';
-  import type { BackupNoteChange } from '#lib/backup-merge.ts';
+  import type { ConfirmationOptions } from '../../routes/confirmation.svelte.ts';
   import { tick } from 'svelte';
 	import * as Dialog from '#lib/components/ui/alert-dialog/index.js';
 
-	interface Props {
-		eyebrow: string;
-		title: string;
-		message: string;
-		confirmLabel: string;
-		danger?: boolean;
-    backupPreview?: () => Promise<BackupNoteChange[]>;
-    alternatives?: Array<{ label: string; action(): void }>;
+	interface Props extends ConfirmationOptions {
 		onConfirm: () => void;
 		onCancel: () => void;
 	}

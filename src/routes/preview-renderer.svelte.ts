@@ -63,10 +63,11 @@ export function createPreviewRenderer(host: PreviewRendererHost) {
       : undefined;
   });
   const blocks = $derived.by(() => {
-    if (displayed) return displayed.blocks;
-    track(revision);
-    return renderOnPage(host.source());
+    if (!displayed) track(revision);
+    return (displayed?.blocks ?? renderOnPage(host.source())).filter((block) => block.element);
   });
+  const html = $derived(blocks.map((block) => block.html));
+  const lines = $derived(blocks.map((block) => block.lines));
   // The worker reads the outline while rendering, which spares the page a parse for every edit.
   const outline = $derived(displayed ? displayed.outline : noteOutline(host.source()));
 
@@ -163,8 +164,11 @@ export function createPreviewRenderer(host: PreviewRendererHost) {
   }
 
   return {
-    get blocks() {
-      return blocks;
+    get html() {
+      return html;
+    },
+    get lines() {
+      return lines;
     },
     get outline() {
       return outline;

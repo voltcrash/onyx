@@ -1,19 +1,11 @@
 const CONCURRENT_WRITES = 8;
 
-export interface VaultFileStorage {
-  listFiles(): Promise<Array<{ contents: Blob; path: string }>>;
-  read(path: string): Promise<File>;
-  readText(path: string): Promise<string>;
-  remove(path: string, options?: { recursive?: boolean; ignoreMissing?: boolean }): Promise<void>;
-  replace(
-    files: Array<{ contents: Blob; path: string }>,
-    commit: (generation?: string) => Promise<void>,
-  ): Promise<void>;
-  write(path: string, contents: Blob): Promise<void>;
-  writeText(path: string, contents: string): Promise<void>;
+interface VaultFile {
+  contents: Blob;
+  path: string;
 }
 
-export class VaultFilesystem implements VaultFileStorage {
+export class VaultFilesystem {
   readonly #root: FileSystemDirectoryHandle;
 
   private constructor(root: FileSystemDirectoryHandle) {
@@ -66,24 +58,16 @@ export class VaultFilesystem implements VaultFileStorage {
     return (await directory.getFileHandle(name)).getFile();
   }
 
-  async remove(
-    path: string,
-    options?: { recursive?: boolean; ignoreMissing?: boolean },
-  ): Promise<void> {
+  async remove(path: string): Promise<void> {
     try {
       const { directory, name } = await this.#resolveParent(path, false);
-      await directory.removeEntry(name, { recursive: options?.recursive });
+      await directory.removeEntry(name);
     } catch (error) {
-      if (options?.ignoreMissing && error instanceof DOMException && error.name === "NotFoundError")
-        return;
-      throw error;
+      ignoreMissing(error);
     }
   }
 
-  async replace(
-    files: Array<{ contents: Blob; path: string }>,
-    commit: (generation?: string) => Promise<void>,
-  ): Promise<void> {
+  async replace(files: VaultFile[], commit: (generation: string) => Promise<void>): Promise<void> {
     const generation = crypto.randomUUID();
     const recoveryRoot = await this.#root.getDirectoryHandle(".onyx-recovery", { create: true });
     const recovery = new VaultFilesystem(recoveryRoot);
@@ -131,13 +115,8 @@ export class VaultFilesystem implements VaultFileStorage {
     await this.#root.removeEntry(".onyx-recovery", { recursive: true }).catch(ignoreMissing);
   }
 
-  async #replaceFiles(files: Array<{ contents: Blob; path: string }>): Promise<void> {
-    const snapshots = await Promise.all(
-      files.map(async (file) => ({
-        path: file.path,
-        contents: new Blob([await file.contents.arrayBuffer()], { type: file.contents.type }),
-      })),
-    );
+  async #replaceFiles(files: VaultFile[]): Promise<void> {
+    const snapshots = await copyFiles(files);
     await this.#root.removeEntry("notes", { recursive: true }).catch(ignoreMissing);
     await this.#root.removeEntry("attachments", { recursive: true }).catch(ignoreMissing);
     await this.#root.getDirectoryHandle("notes", { create: true });
@@ -145,7 +124,7 @@ export class VaultFilesystem implements VaultFileStorage {
     await writeTogether(snapshots, (file) => this.write(file.path, file.contents));
   }
 
-  async listFiles(): Promise<Array<{ contents: Blob; path: string }>> {
+  async listFiles(): Promise<VaultFile[]> {
     const files = await Promise.all(
       ["notes", "attachments"].map(async (name) =>
         collectFiles(await this.#root.getDirectoryHandle(name, { create: true }), name),
@@ -172,7 +151,7 @@ export class VaultFilesystem implements VaultFileStorage {
   }
 }
 
-export class MirroredVaultFilesystem implements VaultFileStorage {
+export class MirroredVaultFilesystem {
   #mirror?: VaultFilesystem;
 
   constructor(
@@ -188,7 +167,7 @@ export class MirroredVaultFilesystem implements VaultFileStorage {
     this.#mirror = undefined;
   }
 
-  listFiles(): Promise<Array<{ contents: Blob; path: string }>> {
+  listFiles(): Promise<VaultFile[]> {
     return this.fallback.listFiles();
   }
 
@@ -210,26 +189,13 @@ export class MirroredVaultFilesystem implements VaultFileStorage {
     await this.#runMirror((mirror) => mirror.writeText(path, contents));
   }
 
-  async remove(
-    path: string,
-    options?: { recursive?: boolean; ignoreMissing?: boolean },
-  ): Promise<void> {
-    await this.fallback.remove(path, options);
-    await this.#runMirror((mirror) => mirror.remove(path, options));
+  async remove(path: string): Promise<void> {
+    await this.fallback.remove(path);
+    await this.#runMirror((mirror) => mirror.remove(path));
   }
 
-  async replace(
-    files: Array<{ contents: Blob; path: string }>,
-    commit: (generation?: string) => Promise<void>,
-  ): Promise<void> {
-    const snapshots = this.#mirror
-      ? await Promise.all(
-          files.map(async ({ path, contents }) => ({
-            path,
-            contents: new Blob([await contents.arrayBuffer()], { type: contents.type }),
-          })),
-        )
-      : files;
+  async replace(files: VaultFile[], commit: (generation: string) => Promise<void>): Promise<void> {
+    const snapshots = this.#mirror ? await copyFiles(files) : files;
     await this.fallback.replace(snapshots, commit);
     await this.#runMirror((mirror) => mirror.replace(snapshots, async () => undefined));
   }
@@ -246,6 +212,16 @@ export class MirroredVaultFilesystem implements VaultFileStorage {
   }
 }
 
+/** Copies the bytes, since replacing files invalidates blobs that still point at the old ones. */
+function copyFiles(files: VaultFile[]): Promise<VaultFile[]> {
+  return Promise.all(
+    files.map(async ({ path, contents }) => ({
+      path,
+      contents: new Blob([await contents.arrayBuffer()], { type: contents.type }),
+    })),
+  );
+}
+
 function isPermissionError(error: unknown): boolean {
   return (
     error instanceof DOMException &&
@@ -256,7 +232,7 @@ function isPermissionError(error: unknown): boolean {
 async function collectFiles(
   directory: FileSystemDirectoryHandle,
   prefix: string,
-): Promise<Array<{ contents: Blob; path: string }>> {
+): Promise<VaultFile[]> {
   const entries: Array<[string, FileSystemDirectoryHandle | FileSystemFileHandle]> = [];
   for await (const entry of directory.entries()) entries.push(entry);
   const files = await Promise.all(

@@ -1,3 +1,5 @@
+import { extend } from "#lib/extend.ts";
+import { errorMessage } from "#lib/errors.ts";
 import type { Vault } from "#lib/storage/vault.ts";
 import type { NoteMetadata } from "#lib/storage/types.ts";
 import { fileStem, isPathWithin, joinPath, noteFilePath, parentPath } from "#lib/paths.ts";
@@ -13,22 +15,26 @@ import {
   type NoteCreationPreferences,
 } from "#lib/note-creation.ts";
 
+class NoteCreation {
+  preferences = $state<NoteCreationPreferences>({ ...defaultNoteCreationPreferences });
+  templates = $state<NoteMetadata[]>([]);
+  open = $state(false);
+  selectedId = $state("");
+  path = $state("");
+  error = $state("");
+  busy = $state(false);
+}
+
 export function createNoteCreationController(host: {
   vault(): Vault | undefined;
   vaultId(): string;
   settle(): Promise<boolean>;
   prepare(): Promise<void>;
   open(noteId: string): Promise<void>;
-  refresh(): Promise<void>;
+  refresh(): Promise<unknown>;
   showError(message: string): void;
 }) {
-  let preferences = $state<NoteCreationPreferences>({ ...defaultNoteCreationPreferences });
-  let templates = $state<NoteMetadata[]>([]);
-  let open = $state(false);
-  let selectedId = $state("");
-  let path = $state("");
-  let error = $state("");
-  let busy = $state(false);
+  const self = new NoteCreation();
   let source: Vault | undefined;
   let sequence = 0;
 
@@ -40,14 +46,14 @@ export function createNoteCreationController(host: {
     const notes = await vault.listNotes();
     await host.prepare();
     if (request !== sequence || vault !== host.vault()) return;
-    templates = notes.filter((note) =>
-      isPathWithin(parentPath(noteFilePath(note)), preferences.templatesFolder),
+    self.templates = notes.filter((note) =>
+      isPathWithin(parentPath(noteFilePath(note)), self.preferences.templatesFolder),
     );
-    selectedId = templates[0]?.id ?? "";
-    path = "";
-    error = "";
+    self.selectedId = self.templates[0]?.id ?? "";
+    self.path = "";
+    self.error = "";
     source = vault;
-    open = true;
+    self.open = true;
   }
   async function createAtPath(
     vault: Vault,
@@ -72,19 +78,19 @@ export function createNoteCreationController(host: {
     await host.refresh();
   }
   async function createFromTemplate(): Promise<void> {
-    if (busy || !source || source !== host.vault()) return;
+    if (self.busy || !source || source !== host.vault()) return;
     const vault = source;
-    busy = true;
+    self.busy = true;
     try {
       if (!(await host.settle())) return;
-      const template = templates.find((note) => note.id === selectedId);
+      const template = self.templates.find((note) => note.id === self.selectedId);
       if (!template) throw new Error("Choose a template first");
-      await createAtPath(vault, normalizeNotePath(path), template);
-      if (vault === host.vault()) open = false;
+      await createAtPath(vault, normalizeNotePath(self.path), template);
+      if (vault === host.vault()) self.open = false;
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "The note could not be created.";
+      self.error = errorMessage(cause, "The note could not be created.");
     } finally {
-      busy = false;
+      self.busy = false;
     }
   }
   async function openDailyNote(): Promise<void> {
@@ -93,7 +99,7 @@ export function createNoteCreationController(host: {
     try {
       const now = new Date(),
         notes = await vault.listNotes();
-      const path = joinPath(preferences.dailyFolder, `${dailyNoteDate(now)}.md`);
+      const path = joinPath(self.preferences.dailyFolder, `${dailyNoteDate(now)}.md`);
       const existing = notes.find(
         (note) => noteFilePath(note).toLocaleLowerCase() === path.toLocaleLowerCase(),
       );
@@ -102,70 +108,41 @@ export function createNoteCreationController(host: {
         await host.open(existing.id);
         return;
       }
-      const template = preferences.dailyTemplate
+      const template = self.preferences.dailyTemplate
         ? notes.find(
             (note) =>
               noteFilePath(note).toLocaleLowerCase() ===
-              preferences.dailyTemplate.toLocaleLowerCase(),
+              self.preferences.dailyTemplate.toLocaleLowerCase(),
           )
         : undefined;
-      if (preferences.dailyTemplate && !template)
+      if (self.preferences.dailyTemplate && !template)
         throw new Error("The daily note template does not exist");
       await createAtPath(vault, path, template, now);
     } catch (cause) {
-      host.showError(
-        cause instanceof Error ? cause.message : "The daily note could not be opened.",
-      );
+      host.showError(errorMessage(cause, "The daily note could not be opened."));
     }
   }
-  return {
-    get preferences() {
-      return preferences;
-    },
+  return extend(self, {
     loadPreferences() {
       sequence += 1;
-      open = false;
+      self.open = false;
       source = undefined;
-      preferences = readCreationPreferences(host.vaultId());
+      self.preferences = readCreationPreferences(host.vaultId());
     },
     setPreferences(value: NoteCreationPreferences) {
       const next = normalizeCreationPreferences(value);
       writeCreationPreferences(host.vaultId(), next);
-      preferences = next;
-    },
-    get templates() {
-      return templates;
-    },
-    get open() {
-      return open;
-    },
-    get busy() {
-      return busy;
-    },
-    get error() {
-      return error;
-    },
-    get path() {
-      return path;
-    },
-    set path(value: string) {
-      path = value;
-    },
-    get selectedId() {
-      return selectedId;
-    },
-    set selectedId(value: string) {
-      selectedId = value;
+      self.preferences = next;
     },
     showTemplates,
     createFromTemplate,
     openDailyNote,
     close() {
-      if (!busy) {
+      if (!self.busy) {
         sequence += 1;
-        open = false;
+        self.open = false;
         source = undefined;
       }
     },
-  };
+  });
 }

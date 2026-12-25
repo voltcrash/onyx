@@ -4,6 +4,7 @@ import { wikiLinkHref } from "./wikilinks.js";
 // Temporary first-paint and active-typing fallback. This is not a GitHub
 // Markdown implementation; the full renderer replaces it once input settles.
 // Keep it fast and approximate rather than growing it into a second parser.
+/** The Markdown lines a block was written on, counted from zero and ending before `end`. */
 export interface SourceLines {
   start: number;
   end: number;
@@ -11,11 +12,13 @@ export interface SourceLines {
 
 export interface RenderedBlock {
   html: string;
+  /** Whether the node is an element, rather than the whitespace between elements. */
   element: boolean;
+  /** Absent for top-level elements that were generated rather than written, such as footnotes. */
   lines?: SourceLines;
 }
 
-type LocalUrlResolver = (destination: string) => string | undefined;
+export type LocalUrlResolver = (destination: string) => string | undefined;
 const TOKEN_START = "\uE000";
 const TOKEN_END = "\uE001";
 
@@ -63,13 +66,6 @@ const CODE_LANGUAGE_LABELS: Record<string, string> = {
   yml: "YAML",
   zsh: "SH",
 };
-
-// First-paint rendering only; the full renderer replaces this output.
-export function renderMarkdown(source: string, resolveLocalUrl?: LocalUrlResolver): string {
-  return renderMarkdownBlocks(source, resolveLocalUrl)
-    .map((block) => block.html)
-    .join("");
-}
 
 // First-paint block rendering only; approximate structure for instant display.
 export function renderMarkdownBlocks(
@@ -206,11 +202,6 @@ export function codeLanguageLabel(language: string): string {
     CODE_LANGUAGE_LABELS[normalized.toLowerCase()] ??
     normalized.replace(/[-_]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase())
   );
-}
-
-// Fallback highlighting escapes without tokenizing; full renderer handles real highlighting.
-export function highlightCodeLines(source: string, _language: string): string[] {
-  return source.split("\n").map(escapeHtml);
 }
 
 function matchListItem(line: string): { ordered: boolean; value: string } | undefined {

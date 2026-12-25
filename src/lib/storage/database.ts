@@ -35,15 +35,18 @@ interface SettingRecord<T> {
   value: T;
 }
 
-export type StoreName =
-  | "attachments"
-  | "backupQueue"
-  | "noteContents"
-  | "notes"
-  | "noteSnapshots"
-  | "searchDocuments"
-  | "searchPostings"
-  | "settings";
+const ALL_STORES = [
+  "notes",
+  "noteContents",
+  "noteSnapshots",
+  "attachments",
+  "searchDocuments",
+  "searchPostings",
+  "backupQueue",
+  "settings",
+] as const;
+
+export type StoreName = (typeof ALL_STORES)[number];
 
 export class VaultDatabase {
   readonly #database: IDBDatabase;
@@ -54,14 +57,14 @@ export class VaultDatabase {
     database.onversionchange = () => this.close();
   }
 
-  #transaction(stores: StoreName | StoreName[], mode: IDBTransactionMode): IDBTransaction {
+  #transaction(stores: StoreName | readonly StoreName[], mode: IDBTransactionMode): IDBTransaction {
     if (this.#closed)
       throw new Error("Storage changed in another tab. Reload Onyx before saving again.");
     return this.#database.transaction(stores, mode);
   }
 
   async #write<T>(
-    stores: StoreName | StoreName[],
+    stores: StoreName | readonly StoreName[],
     task: (transaction: IDBTransaction) => Promise<T>,
   ): Promise<T> {
     const transaction = this.#transaction(stores, "readwrite");
@@ -226,13 +229,7 @@ export class VaultDatabase {
         transaction.objectStore("notes").put(note);
         transaction.objectStore("noteContents").put({ noteId: note.id, markdown });
         transaction.objectStore("searchDocuments").put(searchDocument);
-        const postings = transaction.objectStore("searchPostings");
-        const previous = await requestResult<SearchPosting[]>(
-          postings.index("noteId").getAll(note.id),
-        );
-        const changes = diffSearchPostings(previous, searchPostings);
-        for (const term of changes.removed) postings.delete([term, note.id]);
-        for (const posting of changes.written) postings.put(posting);
+        await writePostings(transaction.objectStore("searchPostings"), note.id, searchPostings);
         await queueOperations(transaction, [operation]);
         await advanceVaultVersion(transaction);
       },
@@ -339,12 +336,7 @@ export class VaultDatabase {
           if (current?.revision !== note.revision) continue;
           notes.put(note);
           transaction.objectStore("searchDocuments").put(searchDocument);
-          const previous = await requestResult<SearchPosting[]>(
-            postings.index("noteId").getAll(note.id),
-          );
-          const changes = diffSearchPostings(previous, searchPostings);
-          for (const term of changes.removed) postings.delete([term, note.id]);
-          for (const posting of changes.written) postings.put(posting);
+          await writePostings(postings, note.id, searchPostings);
         }
         transaction.objectStore("settings").put({ key: DERIVED_TAGS_KEY, value: version });
       },
@@ -440,134 +432,48 @@ export class VaultDatabase {
     return count;
   }
 
-  async deleteAttachments(
-    attachmentIds: string[],
-    operations: BackupOperation[],
-    generation?: string,
-  ): Promise<void> {
-    if (attachmentIds.length === 0 && operations.length === 0) return;
-    await this.#write(["attachments", "backupQueue", "settings"], async (transaction) => {
-      const attachments = transaction.objectStore("attachments");
-      for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
-      await queueOperations(transaction, operations);
-      if (generation)
-        transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
-      await advanceVaultVersion(transaction);
-    });
-  }
-
   deleteNotes(
     noteIds: string[],
     attachmentIds: string[],
     operations: BackupOperation[],
-    generation?: string,
+    generation: string,
   ): Promise<void> {
-    if (noteIds.length === 0 && attachmentIds.length === 0 && operations.length === 0) {
-      return Promise.resolve();
-    }
+    return this.#write(ALL_STORES, async (transaction) => {
+      for (const noteId of noteIds) {
+        await deleteByNote(transaction.objectStore("noteSnapshots"), noteId);
+        transaction.objectStore("notes").delete(noteId);
+        transaction.objectStore("noteContents").delete(noteId);
+        transaction.objectStore("searchDocuments").delete(noteId);
+        await deleteByNote(transaction.objectStore("searchPostings"), noteId);
+      }
+      const attachments = transaction.objectStore("attachments");
+      for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
+      await queueOperations(transaction, operations);
+      transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
+      await advanceVaultVersion(transaction);
+    });
+  }
+
+  /** Trashes a note, or restores it when `deletedAt` is undefined. */
+  setNoteTrashed(
+    noteId: string,
+    changes: { deletedAt?: string; sourcePath?: string; updatedAt: string },
+    operations: BackupOperation[],
+  ): Promise<boolean> {
     return this.#write(
-      [
-        "notes",
-        "noteContents",
-        "noteSnapshots",
-        "attachments",
-        "searchDocuments",
-        "searchPostings",
-        "backupQueue",
-        "settings",
-      ],
+      ["notes", "searchDocuments", "backupQueue", "settings"],
       async (transaction) => {
-        const snapshots = transaction.objectStore("noteSnapshots");
+        const { updatedAt } = changes;
         const notes = transaction.objectStore("notes");
-        const noteContents = transaction.objectStore("noteContents");
-        const documents = transaction.objectStore("searchDocuments");
-        const postings = transaction.objectStore("searchPostings");
-        for (const noteId of noteIds) {
-          for (const key of await requestResult<IDBValidKey[]>(
-            snapshots.index("noteId").getAllKeys(noteId),
-          ))
-            snapshots.delete(key);
-          notes.delete(noteId);
-          noteContents.delete(noteId);
-          documents.delete(noteId);
-          for (const key of await requestResult<IDBValidKey[]>(
-            postings.index("noteId").getAllKeys(noteId),
-          ))
-            postings.delete(key);
-        }
-        const attachments = transaction.objectStore("attachments");
-        for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
-        await queueOperations(transaction, operations);
-        if (generation)
-          transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
-        await advanceVaultVersion(transaction);
-      },
-    );
-  }
-
-  trashNote(
-    noteId: string,
-    deletedAt: string,
-    updatedAt: string,
-    operation: BackupOperation,
-    attachmentOperations: BackupOperation[] = [],
-  ): Promise<boolean> {
-    return this.#write(
-      ["notes", "searchDocuments", "backupQueue", "settings"],
-      async (transaction) => {
-        const current = await requestResult<NoteMetadata | undefined>(
-          transaction.objectStore("notes").get(noteId),
-        );
+        const current = await requestResult<NoteMetadata | undefined>(notes.get(noteId));
         if (!current) return false;
-        if (current.deletedAt) return true;
-        transaction.objectStore("notes").put({
-          ...current,
-          deletedAt,
-          updatedAt,
-          revision: current.revision + 1,
-        });
-        const document = await requestResult<SearchDocument | undefined>(
-          transaction.objectStore("searchDocuments").get(noteId),
-        );
-        if (document) {
-          transaction.objectStore("searchDocuments").put({ ...document, updatedAt });
-        }
-        await queueOperations(transaction, [operation, ...attachmentOperations]);
-        await advanceVaultVersion(transaction);
-        return true;
-      },
-    );
-  }
-
-  restoreNote(
-    noteId: string,
-    updatedAt: string,
-    operation: BackupOperation,
-    attachmentOperations: BackupOperation[] = [],
-    sourcePath?: string,
-  ): Promise<boolean> {
-    return this.#write(
-      ["notes", "searchDocuments", "backupQueue", "settings"],
-      async (transaction) => {
-        const current = await requestResult<NoteMetadata | undefined>(
-          transaction.objectStore("notes").get(noteId),
-        );
-        if (!current) return false;
-        if (!current.deletedAt) return true;
+        if (Boolean(current.deletedAt) === Boolean(changes.deletedAt)) return true;
         const { deletedAt: _deletedAt, ...rest } = current;
-        transaction.objectStore("notes").put({
-          ...rest,
-          ...(sourcePath !== undefined ? { sourcePath } : {}),
-          updatedAt,
-          revision: current.revision + 1,
-        });
-        const document = await requestResult<SearchDocument | undefined>(
-          transaction.objectStore("searchDocuments").get(noteId),
-        );
-        if (document) {
-          transaction.objectStore("searchDocuments").put({ ...document, updatedAt });
-        }
-        await queueOperations(transaction, [operation, ...attachmentOperations]);
+        notes.put({ ...rest, ...changes, revision: current.revision + 1 });
+        const documents = transaction.objectStore("searchDocuments");
+        const document = await requestResult<SearchDocument | undefined>(documents.get(noteId));
+        if (document) documents.put({ ...document, updatedAt });
+        await queueOperations(transaction, operations);
         await advanceVaultVersion(transaction);
         return true;
       },
@@ -580,78 +486,63 @@ export class VaultDatabase {
     attachments: AttachmentMetadata[],
     documents: SearchDocument[],
     operations: BackupOperation[],
-    expectedVersion?: number,
-    replacement?: {
+    expectedVersion: number,
+    replacement: {
       folders: FolderMetadata[];
       clearHistory?: boolean;
-      generation?: string;
+      generation: string;
       githubBackup?: GithubBackupState;
     },
   ): Promise<void> {
-    return this.#write(
-      [
-        "notes",
-        "noteContents",
-        "noteSnapshots",
-        "attachments",
-        "searchDocuments",
-        "searchPostings",
-        "backupQueue",
-        "settings",
-      ],
-      async (transaction) => {
-        const versionRecord = await requestResult<SettingRecord<number> | undefined>(
-          transaction.objectStore("settings").get(VAULT_VERSION_KEY),
-        );
-        const actualVersion = versionRecord?.value ?? 0;
-        if (expectedVersion !== undefined && actualVersion !== expectedVersion) {
-          throw new VaultConflictError("vault", expectedVersion, actualVersion);
-        }
+    return this.#write(ALL_STORES, async (transaction) => {
+      const versionRecord = await requestResult<SettingRecord<number> | undefined>(
+        transaction.objectStore("settings").get(VAULT_VERSION_KEY),
+      );
+      const actualVersion = versionRecord?.value ?? 0;
+      if (actualVersion !== expectedVersion) {
+        throw new VaultConflictError("vault", expectedVersion, actualVersion);
+      }
 
-        const oldContents = await requestResult<Array<{ noteId: string; markdown: string }>>(
-          transaction.objectStore("noteContents").getAll(),
-        );
-        const nextContents = new Map(noteContents.map((note) => [note.noteId, note.markdown]));
-        if (replacement?.clearHistory) transaction.objectStore("noteSnapshots").clear();
-        for (const note of replacement?.clearHistory ? [] : oldContents) {
-          if (nextContents.get(note.noteId) !== note.markdown)
-            await recordSnapshot(
-              transaction,
-              note.noteId,
-              note.markdown,
-              new Date().toISOString(),
-              true,
-            );
-        }
-        const stores = {
-          notes: transaction.objectStore("notes"),
-          noteContents: transaction.objectStore("noteContents"),
-          attachments: transaction.objectStore("attachments"),
-          documents: transaction.objectStore("searchDocuments"),
-          operations: transaction.objectStore("backupQueue"),
-        };
-        await replaceSearchPostings(
-          transaction.objectStore("searchPostings"),
-          await requestResult<SearchDocument[]>(stores.documents.getAll()),
-          documents,
-        );
-        for (const store of Object.values(stores)) store.clear();
-        for (const note of notes) stores.notes.put(note);
-        for (const contents of noteContents) stores.noteContents.put(contents);
-        for (const attachment of attachments) stores.attachments.put(attachment);
-        for (const document of documents) stores.documents.put(document);
-        await queueOperations(transaction, operations);
-        if (replacement) {
-          const settings = transaction.objectStore("settings");
-          settings.put({ key: FILE_FOLDERS_KEY, value: replacement.folders });
-          if (replacement.generation)
-            settings.put({ key: "fileGeneration", value: replacement.generation });
-          if (replacement.githubBackup)
-            settings.put({ key: "githubBackup", value: replacement.githubBackup });
-        }
-        await advanceVaultVersion(transaction);
-      },
-    );
+      const oldContents = await requestResult<Array<{ noteId: string; markdown: string }>>(
+        transaction.objectStore("noteContents").getAll(),
+      );
+      const nextContents = new Map(noteContents.map((note) => [note.noteId, note.markdown]));
+      if (replacement.clearHistory) transaction.objectStore("noteSnapshots").clear();
+      for (const note of replacement.clearHistory ? [] : oldContents) {
+        if (nextContents.get(note.noteId) !== note.markdown)
+          await recordSnapshot(
+            transaction,
+            note.noteId,
+            note.markdown,
+            new Date().toISOString(),
+            true,
+          );
+      }
+      const stores = {
+        notes: transaction.objectStore("notes"),
+        noteContents: transaction.objectStore("noteContents"),
+        attachments: transaction.objectStore("attachments"),
+        documents: transaction.objectStore("searchDocuments"),
+        operations: transaction.objectStore("backupQueue"),
+      };
+      await replaceSearchPostings(
+        transaction.objectStore("searchPostings"),
+        await requestResult<SearchDocument[]>(stores.documents.getAll()),
+        documents,
+      );
+      for (const store of Object.values(stores)) store.clear();
+      for (const note of notes) stores.notes.put(note);
+      for (const contents of noteContents) stores.noteContents.put(contents);
+      for (const attachment of attachments) stores.attachments.put(attachment);
+      for (const document of documents) stores.documents.put(document);
+      await queueOperations(transaction, operations);
+      const settings = transaction.objectStore("settings");
+      settings.put({ key: FILE_FOLDERS_KEY, value: replacement.folders });
+      settings.put({ key: "fileGeneration", value: replacement.generation });
+      if (replacement.githubBackup)
+        settings.put({ key: "githubBackup", value: replacement.githubBackup });
+      await advanceVaultVersion(transaction);
+    });
   }
 
   async #get<T>(storeName: StoreName, key: IDBValidKey): Promise<T | undefined> {
@@ -661,12 +552,9 @@ export class VaultDatabase {
     return value;
   }
 
-  async #getAll<T>(storeName: StoreName, indexName?: string): Promise<T[]> {
+  async #getAll<T>(storeName: StoreName): Promise<T[]> {
     const transaction = this.#transaction(storeName, "readonly");
-    const source = indexName
-      ? transaction.objectStore(storeName).index(indexName)
-      : transaction.objectStore(storeName);
-    const values = await requestResult<T[]>(source.getAll());
+    const values = await requestResult<T[]>(transaction.objectStore(storeName).getAll());
     await transactionDone(transaction);
     return values;
   }
@@ -679,7 +567,7 @@ export class VaultDatabase {
   #deleteSetting(key: string): Promise<void> {
     return this.#write("settings", async (transaction) => {
       transaction.objectStore("settings").delete(key);
-      if (key !== VAULT_VERSION_KEY) await advanceVaultVersion(transaction);
+      await advanceVaultVersion(transaction);
     });
   }
 
@@ -687,7 +575,7 @@ export class VaultDatabase {
     return this.#write(["settings", "backupQueue"], async (transaction) => {
       transaction.objectStore("settings").put({ key, value } satisfies SettingRecord<T>);
       if (key === FILE_FOLDERS_KEY) await queueMetadata(transaction);
-      if (key !== VAULT_VERSION_KEY) await advanceVaultVersion(transaction);
+      await advanceVaultVersion(transaction);
     });
   }
 }
@@ -766,6 +654,22 @@ export function diffSearchPostings(
   return { removed: [...previousByTerm.keys()], written };
 }
 
+async function writePostings(
+  store: IDBObjectStore,
+  noteId: string,
+  next: SearchPosting[],
+): Promise<void> {
+  const previous = await requestResult<SearchPosting[]>(store.index("noteId").getAll(noteId));
+  const { removed, written } = diffSearchPostings(previous, next);
+  for (const term of removed) store.delete([term, noteId]);
+  for (const posting of written) store.put(posting);
+}
+
+async function deleteByNote(store: IDBObjectStore, noteId: string): Promise<void> {
+  for (const key of await requestResult<IDBValidKey[]>(store.index("noteId").getAllKeys(noteId)))
+    store.delete(key);
+}
+
 /** Rewrites the postings of only the documents whose indexed text differs from `previous`. */
 async function replaceSearchPostings(
   store: IDBObjectStore,
@@ -787,18 +691,11 @@ async function replaceSearchPostings(
       for (const posting of createSearchPostings(document)) store.put(posting);
     return;
   }
-  const byNote = store.index("noteId");
-  for (const document of changed) {
-    const existing = await requestResult<SearchPosting[]>(byNote.getAll(document.noteId));
-    const { removed, written } = diffSearchPostings(existing, createSearchPostings(document));
-    for (const term of removed) store.delete([term, document.noteId]);
-    for (const posting of written) store.put(posting);
-  }
+  for (const document of changed)
+    await writePostings(store, document.noteId, createSearchPostings(document));
   const nextIds = new Set(next.map((document) => document.noteId));
   for (const noteId of previousById.keys()) {
-    if (nextIds.has(noteId)) continue;
-    for (const key of await requestResult<IDBValidKey[]>(byNote.getAllKeys(noteId)))
-      store.delete(key);
+    if (!nextIds.has(noteId)) await deleteByNote(store, noteId);
   }
 }
 

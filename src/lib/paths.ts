@@ -1,6 +1,6 @@
 /** Helpers for the slash-separated, root-relative paths Onyx uses for notes and attachments. */
 
-export const MARKDOWN_EXTENSION = ".md";
+const MARKDOWN_EXTENSION = ".md";
 const MARKDOWN_PATH = /\.(?:md|markdown)$/i;
 
 export function pathParts(path: string): string[] {
@@ -78,11 +78,14 @@ export function decodePath(value: string): string {
   }
 }
 
+/** Splits a link destination from its query and fragment. */
+export function splitLinkSuffix(destination: string): [path: string, suffix: string] {
+  const index = destination.search(/[?#]/);
+  return index === -1 ? [destination, ""] : [destination.slice(0, index), destination.slice(index)];
+}
+
 export function encodePath(path: string): string {
-  return path
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/");
+  return path.split("/").map(encodeURIComponent).join("/");
 }
 
 export function hasControlCharacters(value: string): boolean {
@@ -93,7 +96,7 @@ export function hasControlCharacters(value: string): boolean {
   return false;
 }
 
-export function noteFilePath(note: { sourcePath?: string; title: string }): string {
+export function noteFilePath(note: { sourcePath?: string; title?: string }): string {
   const sourcePath = note.sourcePath?.trim();
   if (sourcePath) return sourcePath;
   const fallback = (note.title || "Untitled").replace(/[\\/]+/g, "-").trim() || "Untitled";

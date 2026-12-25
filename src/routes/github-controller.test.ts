@@ -21,6 +21,7 @@ function fixture(backup: (options: GithubBackupOptions) => Promise<unknown>) {
     disposed: false,
     isOnline: true,
     activeNoteId: "active",
+    draft: {},
     searchQuery: "",
     loadDialogStyles: vi.fn(),
     loadGithubModule: async () => ({
@@ -114,14 +115,14 @@ it("reconciles the committed merge before an upload fails", async () => {
   });
   host.loadNote = vi.fn(async () => {
     host.markdown = "merged";
-    host.lastSavedMarkdown = "merged";
+    host.draft.lastSavedMarkdown = "merged";
   });
   host.resetActiveNote = vi.fn();
   host.refreshFileTree = vi.fn(async () => (committed ? [{ id: "active" }] : []) as never);
   await controller.runBackup(configuration, { mergeNewerBackup: true });
   expect(controller.backupMessage).toBe("Upload failed");
   expect(host.markdown).toBe("merged");
-  expect(host.lastSavedMarkdown).toBe("merged");
+  expect(host.draft.lastSavedMarkdown).toBe("merged");
   expect(host.refreshFileTree).toHaveBeenCalledOnce();
 });
 
