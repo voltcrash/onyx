@@ -1,9 +1,9 @@
 <script lang="ts">
   import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
   import type { SidebarSort } from "#lib/browser-storage.ts";
-	import { onDestroy, tick, untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { Archive, BriefcaseBusiness, CalendarDays, Camera, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FilePlus2, FileText, Folder, FolderPlus, HardDrive, Heart, House, Image, Lightbulb, LoaderCircle, Lock, LockOpen, LogOut, Music2, Palette, Paperclip, PanelLeft, PanelRight, Pencil, Pin, Plane, Plus, Rocket, Search, Settings, Sparkles, Star, Tag, Trash2, Type, Undo2, X, type LucideIcon } from '@lucide/svelte';
-	import { basename, fileStem, joinPath, noteFilePath, parentPath, pathParts } from '#lib/paths.ts';
+	import { basename, fileStem, isPathWithin, joinPath, noteFilePath, parentPath, pathParts } from '#lib/paths.ts';
 	import { formatShortcut, type KeyboardShortcuts, type PrimaryModifier } from '#lib/keyboard-shortcuts.ts';
 	import { folderIconOptions, isFolderIcon, type FolderIcon } from '#lib/folder-icons.ts';
 	import type { GithubUser } from '#lib/github.ts';
@@ -192,15 +192,7 @@
 		return noteFilePath(result.note);
 	}
 
-	function noteFolder(result: VaultSearchResult): string {
-		return parentPath(notePath(result));
-	}
-
-	function noteLabel(result: VaultSearchResult): string {
-		return result.note.title || fileStem(notePath(result));
-	}
-
-	function trashedNoteLabel(note: NoteMetadata): string {
+	function noteLabel(note: NoteMetadata): string {
 		return note.title || fileStem(noteFilePath(note));
 	}
 
@@ -214,7 +206,7 @@
 	}
 
 	function isAttachmentPath(path: string): boolean {
-		return path === attachmentFolder || path.startsWith(`${attachmentFolder}/`);
+		return isPathWithin(path, attachmentFolder);
 	}
 
 	function folderLabel(path: string): string {
@@ -223,6 +215,12 @@
 
 	function folderIconComponent(icon: FolderIcon | 'paperclip' | undefined): LucideIcon {
 		return icon === 'paperclip' ? Paperclip : icon ? folderIconComponents[icon] : Folder;
+	}
+
+	function append<T>(groups: Map<string, T[]>, key: string, value: T): void {
+		const group = groups.get(key);
+		if (group) group.push(value);
+		else groups.set(key, [value]);
 	}
 
 	function buildTreeRows(): TreeRow[] {
@@ -237,10 +235,7 @@
 				current = joinPath(current, part);
 				if (folderPaths.has(current)) continue;
 				folderPaths.add(current);
-				const parent = parentPath(current);
-				const children = childFoldersByParent.get(parent) ?? [];
-				children.push(current);
-				childFoldersByParent.set(parent, children);
+				append(childFoldersByParent, parentPath(current), current);
 			}
 		};
 		for (const folder of folders) addFolder(folder.path);
@@ -252,17 +247,13 @@
 				if (!path || !isAttachmentPath(path)) continue;
 				const folder = parentPath(path);
 				addFolder(folder);
-				const owned = attachmentsByFolder.get(folder) ?? [];
-				owned.push(attachment);
-				attachmentsByFolder.set(folder, owned);
+				append(attachmentsByFolder, folder, attachment);
 			}
 		}
 		for (const result of visibleResults) {
-			const folder = noteFolder(result);
-			if (folder) addFolder(folder);
-			const notes = notesByFolder.get(folder) ?? [];
-			notes.push(result);
-			notesByFolder.set(folder, notes);
+			const folder = parentPath(notePath(result));
+			addFolder(folder);
+			append(notesByFolder, folder, result);
 		}
 
 		const rows: TreeRow[] = [];
@@ -273,17 +264,17 @@
 					labels.compare(folderLabel(left), folderLabel(right)),
 				);
 			for (const path of childFolders) {
-				const hasChildren = Boolean(childFoldersByParent.get(path)?.length) || Boolean(notesByFolder.get(path)?.length) || Boolean(attachmentsByFolder.get(path)?.length);
+				const hasChildren = childFoldersByParent.has(path) || notesByFolder.has(path) || attachmentsByFolder.has(path);
 				const expanded = !collapsedFolders.has(path);
-				const customIcon = folderMetadata.get(path)?.icon;
-				rows.push({ kind: 'folder', key: `folder:${path}`, path, label: folderLabel(path), depth, expanded, hasChildren, attachments: isAttachmentPath(path), pinned: folderMetadata.get(path)?.pinned === true, icon: isFolderIcon(customIcon) ? customIcon : isAttachmentPath(path) ? 'paperclip' : undefined });
+				const { icon: customIcon, pinned } = folderMetadata.get(path) ?? {};
+				rows.push({ kind: 'folder', key: `folder:${path}`, path, label: folderLabel(path), depth, expanded, hasChildren, attachments: isAttachmentPath(path), pinned: pinned === true, icon: isFolderIcon(customIcon) ? customIcon : isAttachmentPath(path) ? 'paperclip' : undefined });
 				if (expanded) visit(path, depth + 1);
 			}
 			const childNotes = (notesByFolder.get(parent) ?? []).toSorted((left, right) =>
 				compareSidebarNotes(left.note, right.note, sidebarSort),
 			);
 			for (const result of childNotes) {
-				rows.push({ kind: 'file', key: `file:${result.note.id}`, path: notePath(result), label: noteLabel(result), depth, result });
+				rows.push({ kind: 'file', key: `file:${result.note.id}`, path: notePath(result), label: noteLabel(result.note), depth, result });
 			}
 			const childAttachments = (attachmentsByFolder.get(parent) ?? []).toSorted((left, right) =>
 				labels.compare(left.name, right.name),
@@ -386,14 +377,14 @@
 		naming = state;
 		namingError = '';
 		const target = state.action === 'rename-file'
-			? visibleResults.find((result) => result.note.id === state.id) ?? results.find((result) => result.note.id === state.id)
+			? results.find((result) => result.note.id === state.id)
 			: undefined;
 		draftName = state.action === 'create-file'
 			? 'Untitled.md'
 			: state.action === 'create-folder'
 				? 'New folder'
 				: state.action === 'rename-file'
-					? target ? noteLabel(target) : 'Untitled.md'
+					? target ? noteLabel(target.note) : 'Untitled.md'
 					: folderLabel(state.path);
 		if ('parentPath' in state && state.parentPath) {
 			const next = new Set(collapsedFolders);
@@ -454,8 +445,7 @@
 	}
 
 	function canDropOn(entry: DraggedEntry, targetPath: string): boolean {
-		if (entry.kind === 'file') return parentPath(entry.path) !== targetPath;
-		return entry.path !== targetPath && !targetPath.startsWith(`${entry.path}/`) && parentPath(entry.path) !== targetPath;
+		return parentPath(entry.path) !== targetPath && (entry.kind === 'file' || !isPathWithin(targetPath, entry.path));
 	}
 
 	function startDrag(event: DragEvent, entry: DraggedEntry): void {
@@ -474,13 +464,13 @@
 		dropTargetPath = undefined;
 	}
 
-	function isFileTreeRow(target: EventTarget | null): boolean {
-		return target instanceof HTMLElement && Boolean(target.closest('.file-tree-row'));
+	function acceptsDrop(event: DragEvent, path: string): boolean {
+		if (!draggedEntry) return false;
+		return path ? canDropOn(draggedEntry, path) : !(event.target instanceof HTMLElement && event.target.closest('.file-tree-row'));
 	}
 
 	function keepDropTarget(event: DragEvent, path: string): void {
-		const entry = draggedEntry;
-		if (!entry || !canDropOn(entry, path)) return;
+		if (!acceptsDrop(event, path)) return;
 		event.preventDefault();
 		event.stopPropagation();
 		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
@@ -488,43 +478,18 @@
 	}
 
 	function clearDropTarget(event: DragEvent, path: string): void {
-		const currentTarget = event.currentTarget;
-		const relatedTarget = event.relatedTarget;
-		if (currentTarget instanceof HTMLElement && relatedTarget instanceof HTMLElement && currentTarget.contains(relatedTarget)) return;
+		if (event.relatedTarget instanceof Node && (event.currentTarget as Node).contains(event.relatedTarget)) return;
 		if (dropTargetPath === path) dropTargetPath = undefined;
 	}
 
 	function dropOnFolder(event: DragEvent, path: string): void {
 		const entry = draggedEntry;
-		if (!entry || !canDropOn(entry, path)) return;
+		if (!entry || !acceptsDrop(event, path)) return;
 		event.preventDefault();
 		event.stopPropagation();
 		endDrag();
 		if (entry.kind === 'file') onMoveFile(entry.id, path);
 		else onMoveFolder(entry.path, path);
-	}
-
-	function keepRootDropTarget(event: DragEvent): void {
-		if (!draggedEntry || isFileTreeRow(event.target)) return;
-		event.preventDefault();
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-		dropTargetPath = '';
-	}
-
-	function clearRootDropTarget(event: DragEvent): void {
-		const currentTarget = event.currentTarget;
-		const relatedTarget = event.relatedTarget;
-		if (currentTarget instanceof HTMLElement && relatedTarget instanceof HTMLElement && currentTarget.contains(relatedTarget)) return;
-		if (dropTargetPath === '') dropTargetPath = undefined;
-	}
-
-	function dropOnRoot(event: DragEvent): void {
-		const entry = draggedEntry;
-		if (!entry || isFileTreeRow(event.target)) return;
-		event.preventDefault();
-		endDrag();
-		if (entry.kind === 'file') onMoveFile(entry.id, '');
-		else onMoveFolder(entry.path, '');
 	}
 
 	function contextAction(action: () => void): void {
@@ -552,15 +517,11 @@
 		return target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable], [role="menu"], .file-context-menu'));
 	}
 
-	function prefersReducedMotion(): boolean {
-		return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-	}
-
 	// The transition runs after the new vault renders, so the incoming workspace
 	// slides in instead of the outgoing one flashing mid-swap.
 	function playSwipeTransition(step: 1 | -1): void {
 		const panel = swipePanel;
-		if (!panel || prefersReducedMotion()) return;
+		if (!panel || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		swipeAnimation?.cancel();
 		void tick().then(() => {
 			if (!panel.isConnected) return;
@@ -619,13 +580,7 @@
 		const direction = event.deltaX > 0 ? 1 : -1;
 		// Reversing direction starts a fresh gesture and lifts the single-switch
 		// lock, so swiping straight back in the same trackpad stream switches back.
-		if (wheelDistance !== 0 && Math.sign(wheelDistance) !== direction) {
-			wheelDistance = 0;
-			wheelLocked = false;
-		} else if (wheelLocked && lastSwipeStep !== undefined && direction !== lastSwipeStep) {
-			wheelLocked = false;
-			wheelDistance = 0;
-		}
+		if ((wheelDistance && Math.sign(wheelDistance) !== direction) || (wheelLocked && direction !== lastSwipeStep)) resetSwipeGesture();
 		// One trackpad swipe emits a stream of wheel events plus inertia; allow one
 		// switch per direction per stream, resetting after the stream settles.
 		clearTimeout(wheelIdleTimer);
@@ -633,25 +588,11 @@
 		if (wheelLocked) return;
 		wheelDistance += event.deltaX;
 		if (Math.abs(wheelDistance) < SWIPE_WHEEL_THRESHOLD) return;
-		const step = wheelDistance > 0 ? 1 : -1;
 		wheelDistance = 0;
-		if (!switchVaultBy(step)) return;
-		lastSwipeStep = step;
+		if (!switchVaultBy(direction)) return;
+		lastSwipeStep = direction;
 		wheelLocked = true;
 	}
-
-	// Svelte registers onwheel as passive; preventDefault is needed to stop browser history swipes.
-	$effect(() => {
-		const element = sidebarElement;
-		if (!element) return;
-		element.addEventListener('wheel', handleSidebarWheel, { passive: false });
-		return () => {
-			element.removeEventListener('wheel', handleSidebarWheel);
-			clearTimeout(wheelIdleTimer);
-			swipeAnimation?.cancel();
-			swipeAnimation = undefined;
-		};
-	});
 
 	// Capture every stage of mouse side buttons (back = 3, forward = 4) because history
 	// navigation can fire on pointerdown or release depending on platform; switch only on mousedown.
@@ -663,22 +604,27 @@
 		if (switchVaultBy(event.button === 4 ? 1 : -1)) resetSwipeGesture();
 	}
 
+	// Svelte registers onwheel as passive; preventDefault is needed to stop browser history swipes.
 	$effect(() => {
 		const element = sidebarElement;
 		if (!element) return;
-		const types = ['pointerdown', 'mousedown', 'mouseup', 'auxclick'] as const;
-		const listener = handleSidebarMouseButton as EventListener;
-		for (const type of types) element.addEventListener(type, listener, { passive: false, capture: true });
+		const listeners = new AbortController();
+		const { signal } = listeners;
+		element.addEventListener('wheel', handleSidebarWheel, { passive: false, signal });
+		for (const type of ['pointerdown', 'mousedown', 'mouseup', 'auxclick'] as const) {
+			element.addEventListener(type, handleSidebarMouseButton, { passive: false, capture: true, signal });
+		}
 		return () => {
-			for (const type of types) element.removeEventListener(type, listener, { capture: true });
+			listeners.abort();
+			clearTimeout(wheelIdleTimer);
+			clearLongPress();
+			swipeAnimation?.cancel();
 		};
 	});
 
 	function handleSidebarTouchStart(event: TouchEvent): void {
 		touchStart = event.touches.length === 1 && !isSwipeExempt(event.target) ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : undefined;
 	}
-
-	onDestroy(clearLongPress);
 
 	function handleSidebarTouchEnd(event: TouchEvent): void {
 		const start = touchStart;
@@ -805,11 +751,11 @@
 				<ul class="trash-list flex-1 min-h-0 flex flex-col gap-0.5 m-0 pt-0 pr-1 pb-0 pl-0 overflow-y-auto [list-style:none] [scrollbar-width:thin]">
 					{#each trashedNotes as trashed (trashed.id)}
 						<li class="trash-row flex items-center gap-0.5 pt-0.5 pr-1 pb-0.5 pl-2.5 rounded-md [&:hover]:bg-subtle" title={trashedNoteDeletedLabel(trashed)}>
-							<button class="trash-name min-w-0 flex-1 flex items-center gap-2 py-1.5 px-1 border-0 bg-transparent text-ink-soft cursor-pointer text-ui-12 text-left [&_>_span]:min-w-0 [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap [&:hover]:text-ink" onclick={() => onRestoreFile(trashed.id)} title={`Restore ${trashedNoteLabel(trashed)}`}>
-								<FileText size={15} /><span>{trashedNoteLabel(trashed)}</span>
+							<button class="trash-name min-w-0 flex-1 flex items-center gap-2 py-1.5 px-1 border-0 bg-transparent text-ink-soft cursor-pointer text-ui-12 text-left [&_>_span]:min-w-0 [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap [&:hover]:text-ink" onclick={() => onRestoreFile(trashed.id)} title={`Restore ${noteLabel(trashed)}`}>
+								<FileText size={15} /><span>{noteLabel(trashed)}</span>
 							</button>
-							<button class="trash-icon-button grid flex-none place-items-center w-6.5 h-6.5 border-0 rounded-md bg-transparent text-faint cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed" aria-label={`Restore ${trashedNoteLabel(trashed)}`} title="Restore" disabled={transferState === 'working'} onclick={() => onRestoreFile(trashed.id)}><Undo2 size={14} /></button>
-							<button class="trash-icon-button danger grid flex-none place-items-center w-6.5 h-6.5 border-0 rounded-md bg-transparent text-faint cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed [.file-context-menu_button&]:text-danger [.file-context-menu_button&:hover:not(:disabled)]:bg-danger-bg [.file-context-menu_button&:hover:not(:disabled)]:text-danger [.trash-icon-button&:hover:not(:disabled)]:bg-danger-bg [.trash-icon-button&:hover:not(:disabled)]:text-danger [.settings-danger_button&]:border-danger-border [.settings-danger_button&]:bg-surface [.settings-danger_button&]:text-danger [.settings-danger_button&:hover]:border-accent-strong [.settings-danger_button&:hover]:text-danger-strong [.modal-actions_button&]:border-danger-solid [.modal-actions_button&]:bg-danger-solid [.modal-actions_button&]:[color:#fff]" aria-label={`Delete ${trashedNoteLabel(trashed)} forever`} title="Delete forever" disabled={transferState === 'working'} onclick={() => onPurgeFile(trashed.id)}><X size={14} /></button>
+							<button class="trash-icon-button grid flex-none place-items-center w-6.5 h-6.5 border-0 rounded-md bg-transparent text-faint cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed" aria-label={`Restore ${noteLabel(trashed)}`} title="Restore" disabled={transferState === 'working'} onclick={() => onRestoreFile(trashed.id)}><Undo2 size={14} /></button>
+							<button class="trash-icon-button danger grid flex-none place-items-center w-6.5 h-6.5 border-0 rounded-md bg-transparent text-faint cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed [.file-context-menu_button&]:text-danger [.file-context-menu_button&:hover:not(:disabled)]:bg-danger-bg [.file-context-menu_button&:hover:not(:disabled)]:text-danger [.trash-icon-button&:hover:not(:disabled)]:bg-danger-bg [.trash-icon-button&:hover:not(:disabled)]:text-danger [.settings-danger_button&]:border-danger-border [.settings-danger_button&]:bg-surface [.settings-danger_button&]:text-danger [.settings-danger_button&:hover]:border-accent-strong [.settings-danger_button&:hover]:text-danger-strong [.modal-actions_button&]:border-danger-solid [.modal-actions_button&]:bg-danger-solid [.modal-actions_button&]:[color:#fff]" aria-label={`Delete ${noteLabel(trashed)} forever`} title="Delete forever" disabled={transferState === 'working'} onclick={() => onPurgeFile(trashed.id)}><X size={14} /></button>
 						</li>
 					{/each}
 				</ul>
@@ -833,7 +779,7 @@
           <option value="asc">Ascending</option><option value="desc">Descending</option>
         </select>
       </div>
-      <nav class="note-list [.sidebar_&]:flex-1 [.sidebar_&]:min-h-0 [.sidebar_&]:flex [.sidebar_&]:flex-col [.sidebar_&]:gap-0.5 [.sidebar_&]:[margin-inline:-5px] [.sidebar_&]:pt-0.5 [.sidebar_&]:px-0 [.sidebar_&]:pb-2 [.sidebar_&]:overflow-y-auto [.sidebar_&]:[scrollbar-width:thin] [.sidebar_&.drop-target]:[outline:1px_dashed_var(--focus-border)] [.sidebar_&.drop-target]:[outline-offset:-2px] [.sidebar_&.drop-target]:rounded-lg [.sidebar_&.drop-target]:bg-subtle" class:drop-target={dropTargetPath === ''} bind:this={noteList} oncontextmenu={(event) => openContextMenu(event, { kind: 'root' })} ondragover={keepRootDropTarget} ondragleave={(event) => clearRootDropTarget(event)} ondrop={dropOnRoot}>
+      <nav class="note-list [.sidebar_&]:flex-1 [.sidebar_&]:min-h-0 [.sidebar_&]:flex [.sidebar_&]:flex-col [.sidebar_&]:gap-0.5 [.sidebar_&]:[margin-inline:-5px] [.sidebar_&]:pt-0.5 [.sidebar_&]:px-0 [.sidebar_&]:pb-2 [.sidebar_&]:overflow-y-auto [.sidebar_&]:[scrollbar-width:thin] [.sidebar_&.drop-target]:[outline:1px_dashed_var(--focus-border)] [.sidebar_&.drop-target]:[outline-offset:-2px] [.sidebar_&.drop-target]:rounded-lg [.sidebar_&.drop-target]:bg-subtle" class:drop-target={dropTargetPath === ''} bind:this={noteList} oncontextmenu={(event) => openContextMenu(event, { kind: 'root' })} ondragover={(event) => keepDropTarget(event, '')} ondragleave={(event) => clearDropTarget(event, '')} ondrop={(event) => dropOnFolder(event, '')}>
 				{#if naming && (naming.action === 'create-file' || naming.action === 'create-folder')}
 					<div class="file-naming-row [&_input]:min-w-0 [&_input]:w-full [&_input]:h-6 [&_input]:py-0.5 [&_input]:px-1.5 [&_input]:border [&_input]:border-focus-border [&_input]:rounded-sm [&_input]:outline-none [&_input]:bg-surface [&_input]:text-ink [&_input]:text-ui-12 [&_input]:flex-1 flex items-center gap-2.25 min-h-8.5 py-1.25 px-2.5 [padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] text-accent-quiet" style={`--tree-depth: ${naming.parentPath ? 1 : 0}`}>
 						{#if naming.action === 'create-folder'}<Folder size={16} />{:else}<FileText size={16} />{/if}
