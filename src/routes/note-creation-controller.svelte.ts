@@ -31,7 +31,7 @@ export function createNoteCreationController(host: {
   settle(): Promise<boolean>;
   prepare(): Promise<void>;
   open(noteId: string): Promise<void>;
-  refresh(): Promise<void>;
+  refresh(): Promise<unknown>;
   showError(message: string): void;
 }) {
   const self = new NoteCreation();

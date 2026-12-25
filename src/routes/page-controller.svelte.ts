@@ -385,7 +385,7 @@ export function createPageController() {
     settle: settleDraft,
     prepare: loadDialogStyles,
     open: (id) => navigateToNote(id),
-    refresh: async () => void (await refreshFileTree()),
+    refresh: refreshFileTree,
     showError: (message) => {
       self.storageError = message;
     },
