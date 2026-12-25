@@ -22,6 +22,19 @@ const proseParser = unified()
 const parser = proseParser().use(remarkMath);
 const opaque = new Set(["code", "inlineCode", "html", "math", "inlineMath", "yaml", "toml"]);
 
+const MAX_DECODED_REFERENCES = 512;
+const decodedReferences = new Map<string, string>();
+
+function decodeReference(reference: string): string {
+  let decoded = decodedReferences.get(reference);
+  if (decoded === undefined) {
+    decoded = plainText(parser.parse(reference) as SourceNode);
+    if (decodedReferences.size >= MAX_DECODED_REFERENCES) decodedReferences.clear();
+    decodedReferences.set(reference, decoded);
+  }
+  return decoded;
+}
+
 /** Escapes and entities are text, never fresh extension delimiters after decoding. */
 export function preserveLiteralSyntax(node: SourceNode, source: string): void {
   if (opaque.has(node.type) || !node.children) return;
@@ -68,9 +81,7 @@ export function preserveLiteralSyntax(node: SourceNode, source: string): void {
         if (raw[rawOffset] === value[decodedOffset]) decodedOffset += 1;
         rawOffset += 1;
       }
-      const decoded = match[0].startsWith("\\")
-        ? match[0].slice(1)
-        : plainText(parser.parse(match[0]) as SourceNode);
+      const decoded = match[0].startsWith("\\") ? match[0].slice(1) : decodeReference(match[0]);
       for (let index = 0; index < decoded.length; index++) literal.push(decodedOffset + index);
       decodedOffset += decoded.length;
       rawOffset = match.index + match[0].length;
