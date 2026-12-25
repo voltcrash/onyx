@@ -95,9 +95,17 @@ export const remarkLiteralSyntax: Plugin<[]> = () => (tree, file) => {
   preserveLiteralSyntax(tree as SourceNode, String(file));
 };
 
+// One operation often reads the same note several times. Short sources, such as the title line,
+// are cheap to parse and would only push the note out.
+const MIN_REMEMBERED_LENGTH = 256;
+let remembered: { source: string; tree: SourceNode } | undefined;
+
+/** The parsed note. Consecutive calls can share a tree, so callers must not change it. */
 export function parseMarkdownSource(source: string): SourceNode {
+  if (remembered?.source === source) return remembered.tree;
   const tree = parser.parse(source) as SourceNode;
   preserveLiteralSyntax(tree, source);
+  if (source.length >= MIN_REMEMBERED_LENGTH) remembered = { source, tree };
   return tree;
 }
 
