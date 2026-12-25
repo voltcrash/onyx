@@ -1,5 +1,6 @@
 import type { RenderedBlock } from "./markdown-lite.js";
 import type { LocalAttachmentUrl } from "./markdown-utils.js";
+import type { NoteHeading } from "./note-insights.js";
 
 export interface MarkdownRenderJob {
   source: string;
@@ -11,8 +12,13 @@ export interface MarkdownRenderRequest extends MarkdownRenderJob {
   id: number;
 }
 
+export interface RenderedPreview {
+  blocks: RenderedBlock[];
+  outline: NoteHeading[];
+}
+
 export type MarkdownRenderResponse =
-  | { id: number; blocks: RenderedBlock[]; error?: undefined }
+  | ({ id: number; error?: undefined } & RenderedPreview)
   | { id: number; error: string; blocks?: undefined };
 
 /** The part of a Worker the renderer uses, so tests can stand in for one. */
@@ -25,7 +31,7 @@ export interface MarkdownWorkerPort {
 
 interface PendingRender {
   job: MarkdownRenderJob;
-  resolve: (blocks: RenderedBlock[] | undefined) => void;
+  resolve: (preview: RenderedPreview | undefined) => void;
   reject: (error: Error) => void;
 }
 
@@ -55,7 +61,7 @@ export class MarkdownRenderWorker {
     return this.#failure !== undefined;
   }
 
-  render(job: MarkdownRenderJob): Promise<RenderedBlock[] | undefined> {
+  render(job: MarkdownRenderJob): Promise<RenderedPreview | undefined> {
     return new Promise((resolve, reject) => {
       if (this.#failure) {
         reject(this.#failure);
@@ -96,7 +102,7 @@ export class MarkdownRenderWorker {
     this.#timeout = undefined;
     this.#active = undefined;
     if (response.error !== undefined) active.reject(new Error(response.error));
-    else active.resolve(response.blocks);
+    else active.resolve({ blocks: response.blocks, outline: response.outline });
     const queued = this.#queued;
     this.#queued = undefined;
     if (queued) this.#start(queued);

@@ -1,4 +1,5 @@
 import { errorMessage } from "#lib/errors.ts";
+import { track } from "#lib/track.ts";
 import themeCatalog from "#lib/theme-catalog.json";
 import { createDraftController } from "./draft-controller.svelte.ts";
 import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
@@ -466,7 +467,6 @@ export function createPageController() {
   let trashedNotes = $state.raw<NoteMetadata[]>([]);
   let backlinks = $state.raw<NoteMetadata[]>([]);
   let unlinkedMentions = $state.raw<Array<NoteMention & { noteId: string; title: string }>>([]);
-  const outline = $derived(noteOutline(markdown));
   let backlinksSequence = 0;
   let paletteOpen = $state(false);
   let paletteNotes = $state.raw<NoteMetadata[]>([]);
@@ -1140,7 +1140,7 @@ export function createPageController() {
       !githubController.restoreModalOpen &&
       !confirmation.request;
     // Each new pending change restarts the wait, so backups run once editing settles.
-    void pendingBackupCount;
+    track(pendingBackupCount);
     untrack(() => githubController.scheduleAutoBackup(due));
   });
 
@@ -1592,8 +1592,7 @@ export function createPageController() {
   }
 
   $effect(() => {
-    void activeNoteId;
-    void paletteNotes;
+    track(activeNoteId, paletteNotes);
     untrack(() => void refreshBacklinks());
   });
 
@@ -1610,7 +1609,9 @@ export function createPageController() {
   }
 
   async function navigateOutline(heading: NoteHeading, index: number): Promise<void> {
-    editor?.revealRange(heading.start, heading.end);
+    const current = preview.outlineSource === markdown ? heading : noteOutline(markdown)[index];
+    if (!current) return;
+    editor?.revealRange(current.start, current.end);
     await tick();
     const element = document.querySelectorAll<HTMLElement>(
       ".rendered-pane article :is(h1,h2,h3,h4,h5,h6)",
@@ -2464,7 +2465,7 @@ export function createPageController() {
     fileTree: fileTreeController,
     confirmation,
     get outline() {
-      return outline;
+      return preview.outline;
     },
     get unlinkedMentions() {
       return unlinkedMentions;

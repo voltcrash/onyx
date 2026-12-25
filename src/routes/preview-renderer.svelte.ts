@@ -6,8 +6,11 @@ import {
 import {
   createMarkdownRenderWorker,
   type MarkdownRenderWorker,
+  type RenderedPreview,
 } from "#lib/markdown-render-worker.ts";
 import type { LocalAttachmentUrl } from "#lib/markdown-utils.ts";
+import { noteOutline } from "#lib/note-insights.ts";
+import { track } from "#lib/track.ts";
 import { untrack } from "svelte";
 
 type MarkdownModule = typeof import("#lib/markdown.ts");
@@ -18,9 +21,7 @@ interface PreviewKey {
   noteSourcePath: string | undefined;
 }
 
-interface WorkerPreview extends PreviewKey {
-  blocks: RenderedBlock[];
-}
+interface WorkerPreview extends PreviewKey, RenderedPreview {}
 
 export interface PreviewRendererHost {
   source(): string;
@@ -51,19 +52,23 @@ export function createPreviewRenderer(host: PreviewRendererHost) {
   let displayedSequence = 0;
   let disposed = false;
 
-  const blocks = $derived.by(() => {
-    const source = host.source();
+  const displayed = $derived.by(() => {
+    track(revision);
     const preview = workerPreview;
-    if (
-      preview &&
+    return preview &&
       renderWorker !== null &&
       preview.noteSourcePath === host.noteSourcePath() &&
       preview.attachments === host.attachments()
-    )
-      return preview.blocks;
-    void revision;
-    return renderOnPage(source);
+      ? preview
+      : undefined;
   });
+  const blocks = $derived.by(() => {
+    if (displayed) return displayed.blocks;
+    track(revision);
+    return renderOnPage(host.source());
+  });
+  // The worker reads the outline while rendering, which spares the page a parse for every edit.
+  const outline = $derived(displayed ? displayed.outline : noteOutline(host.source()));
 
   $effect(() => {
     const source = host.source();
@@ -142,7 +147,7 @@ export function createPreviewRenderer(host: PreviewRendererHost) {
         const rendered = await current.render({ source, noteSourcePath, attachments });
         if (!disposed && current === renderWorker && rendered && sequence > displayedSequence) {
           displayedSequence = sequence;
-          workerPreview = { source, attachments, noteSourcePath, blocks: rendered };
+          workerPreview = { source, attachments, noteSourcePath, ...rendered };
         }
         return;
       } catch {
@@ -160,6 +165,13 @@ export function createPreviewRenderer(host: PreviewRendererHost) {
   return {
     get blocks() {
       return blocks;
+    },
+    get outline() {
+      return outline;
+    },
+    /** The text the outline's offsets point into, which can trail the editor by a render. */
+    get outlineSource() {
+      return displayed ? displayed.source : host.source();
     },
     render,
     loadMarkdownModule,

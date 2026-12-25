@@ -18,8 +18,13 @@ function textOf(node: SourceNode): string {
 }
 export function noteOutline(markdown: string): NoteHeading[] {
   if (!/(?:#{1,6}(?:[ \t]|$)|[=-]+[ \t]*(?:\r?\n|$))/m.test(markdown)) return [];
+  return headingsOf(parseMarkdownSource(markdown));
+}
+
+/** The outline of an already parsed note, whose escapes are still marked as literal text. */
+export function headingsOf(tree: SourceNode): NoteHeading[] {
   const headings: NoteHeading[] = [];
-  visitProse(parseMarkdownSource(markdown), (node) => {
+  visitProse(tree, (node) => {
     if (node.type !== "heading") return;
     const start = node.position?.start.offset,
       end = node.position?.end.offset;

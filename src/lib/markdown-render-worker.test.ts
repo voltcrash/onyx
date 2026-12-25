@@ -37,6 +37,7 @@ class FakePort implements MarkdownWorkerPort {
 
 const job = (source: string) => ({ source, attachments: [] });
 const block = (html: string) => ({ html, element: true });
+const preview = (...blocks: ReturnType<typeof block>[]) => ({ blocks, outline: [] });
 
 describe("MarkdownRenderWorker", () => {
   it("keeps only the newest waiting render while one is running", async () => {
@@ -49,12 +50,12 @@ describe("MarkdownRenderWorker", () => {
     expect(port.requests.map((request) => request.source)).toEqual(["a"]);
     await expect(superseded).resolves.toBeUndefined();
 
-    port.reply({ id: port.requests[0]!.id, blocks: [block("<p>a</p>")] });
-    await expect(first).resolves.toEqual([block("<p>a</p>")]);
+    port.reply({ id: port.requests[0]!.id, ...preview(block("<p>a</p>")) });
+    await expect(first).resolves.toEqual(preview(block("<p>a</p>")));
     expect(port.requests.map((request) => request.source)).toEqual(["a", "c"]);
 
-    port.reply({ id: port.requests[1]!.id, blocks: [block("<p>c</p>")] });
-    await expect(latest).resolves.toEqual([block("<p>c</p>")]);
+    port.reply({ id: port.requests[1]!.id, ...preview(block("<p>c</p>")) });
+    await expect(latest).resolves.toEqual(preview(block("<p>c</p>")));
   });
 
   it("rejects pending and later renders once the worker fails", async () => {
@@ -78,8 +79,8 @@ describe("MarkdownRenderWorker", () => {
     port.reply({ id: port.requests[0]!.id, error: "boom" });
 
     await expect(broken).rejects.toThrow("boom");
-    port.reply({ id: port.requests[1]!.id, blocks: [] });
-    await expect(next).resolves.toEqual([]);
+    port.reply({ id: port.requests[1]!.id, ...preview() });
+    await expect(next).resolves.toEqual(preview());
   });
 });
 
@@ -93,7 +94,7 @@ it("terminates a worker that stops replying and rejects its queue", async () => 
     await vi.advanceTimersByTimeAsync(15_000);
     await Promise.all([running, queued]);
     expect(port.terminated).toBe(true);
-    port.reply({ id: 1, blocks: [block("late")] });
+    port.reply({ id: 1, ...preview(block("late")) });
     expect(worker.failed).toBe(true);
   } finally {
     vi.useRealTimers();
