@@ -1236,8 +1236,8 @@ export class Vault {
         }));
       }
       if (terms.length === 0) {
-        const tagged = activeNotes(await this.#database.getNotes()).filter((note) =>
-          requiredTags.every((tag) => note.tags.includes(tag)),
+        const tagged = (await this.#database.getNotes()).filter(
+          (note) => !note.deletedAt && requiredTags.every((tag) => note.tags.includes(tag)),
         );
         if (tagged.length === 0) return [];
         const { documents, notes } = await this.#database.getSearchRecords(
