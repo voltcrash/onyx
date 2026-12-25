@@ -228,34 +228,41 @@ export const remarkFencedDiagrams: Plugin<[]> = () => (tree) => {
 export const remarkWikiLinks: Plugin<[MarkdownExtensionOptions?]> = (options) => (tree) => {
   // Wiki links are Onyx-only; the GitHub dialect leaves them as text.
   if (options?.dialect === "github") return;
-  visitParents(
-    tree as MdastNode,
-    (parent) => {
-      const children = parent.children ?? [];
-      if (!children.some((child) => child.type === "text" && child.value?.includes("[["))) return;
-      parent.children = children.flatMap((child) =>
-        child.type === "text" ? splitWikiLinks(child) : [child],
-      );
-    },
-    true,
-  );
+  replaceText(tree as MdastNode, WIKI_LINK, (child, match) => {
+    const [raw, embed, target, label] = match;
+    const start = match.index;
+    if (literalAt(child, start + (embed ? 1 : 0), 2) || literalAt(child, start + raw.length - 2, 2))
+      return;
+    return {
+      type: "wikiLink",
+      data: {
+        hName: "a",
+        hProperties: {
+          className: embed ? ["wikilink", "wikilink-embed"] : ["wikilink"],
+          dataWikilink: target!.trim(),
+          ...(embed ? {} : { href: wikiLinkHref(target!) }),
+        },
+      },
+      children: [{ type: "text", value: (label ?? target)!.trim() }],
+    };
+  });
 };
 
 export const remarkTags: Plugin<[MarkdownExtensionOptions?]> = (options) => (tree) => {
   // Tags are Onyx-only; the GitHub dialect leaves them as text.
   if (options?.dialect === "github") return;
-  visitParents(
-    tree as MdastNode,
-    (parent) => {
-      if (parent.type === "link" || parent.type === "wikiLink" || parent.type === "tag") return;
-      const children = parent.children ?? [];
-      if (!children.some((child) => child.type === "text" && child.value?.includes("#"))) return;
-      parent.children = children.flatMap((child) =>
-        child.type === "text" ? splitTags(child) : [child],
-      );
-    },
-    true,
-  );
+  replaceText(tree as MdastNode, INLINE_TAG, (child, match) => {
+    const tag = literalAt(child, match.index) ? "" : normalizeTag(match[1]!);
+    if (!tag) return;
+    return {
+      type: "tag",
+      data: {
+        hName: "a",
+        hProperties: { className: ["tag"], dataTag: tag, href: `?tag=${encodeURIComponent(tag)}` },
+      },
+      children: [{ type: "text", value: match[0] }],
+    };
+  });
 };
 
 export const remarkCallouts: Plugin<[MarkdownExtensionOptions?]> = (options) => (tree) => {
@@ -323,57 +330,34 @@ function capitalize(value: string): string {
   return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
-function splitWikiLinks(child: MdastNode): MdastNode[] {
-  const value = child.value ?? "";
-  const nodes: MdastNode[] = [];
-  let cursor = 0;
-  for (const match of value.matchAll(WIKI_LINK)) {
-    const [raw, embed, target, label] = match;
-    const start = match.index;
-    if (literalAt(child, start + (embed ? 1 : 0), 2) || literalAt(child, start + raw.length - 2, 2))
-      continue;
-    if (start > cursor) nodes.push(sliceText(child, cursor, start));
-    cursor = start + raw.length;
-    nodes.push({
-      type: "wikiLink",
-      data: {
-        hName: "a",
-        hProperties: {
-          className: embed ? ["wikilink", "wikilink-embed"] : ["wikilink"],
-          dataWikilink: target!.trim(),
-          ...(embed ? {} : { href: wikiLinkHref(target!) }),
-        },
-      },
-      children: [{ type: "text", value: (label ?? target)!.trim() }],
-    });
-  }
-  if (cursor === 0) return [child];
-  if (cursor < value.length) nodes.push(sliceText(child, cursor));
-  return nodes;
-}
-
-function splitTags(child: MdastNode): MdastNode[] {
-  const value = child.value ?? "";
-  const nodes: MdastNode[] = [];
-  let cursor = 0;
-  for (const match of value.matchAll(INLINE_TAG)) {
-    if (literalAt(child, match.index)) continue;
-    const tag = normalizeTag(match[1]!);
-    if (!tag) continue;
-    if (match.index > cursor) nodes.push(sliceText(child, cursor, match.index));
-    cursor = match.index + match[0].length;
-    nodes.push({
-      type: "tag",
-      data: {
-        hName: "a",
-        hProperties: { className: ["tag"], dataTag: tag, href: `?tag=${encodeURIComponent(tag)}` },
-      },
-      children: [{ type: "text", value: match[0] }],
-    });
-  }
-  if (cursor === 0) return [child];
-  if (cursor < value.length) nodes.push(sliceText(child, cursor));
-  return nodes;
+/** Swaps matches in the text outside links for the nodes `build` returns. */
+function replaceText(
+  tree: MdastNode,
+  pattern: RegExp,
+  build: (child: MdastNode, match: RegExpExecArray) => MdastNode | undefined,
+): void {
+  visitParents(
+    tree,
+    (parent) => {
+      parent.children = parent.children!.flatMap((child) => {
+        if (child.type !== "text") return [child];
+        const value = child.value ?? "";
+        const nodes: MdastNode[] = [];
+        let cursor = 0;
+        for (const match of value.matchAll(pattern)) {
+          const node = build(child, match);
+          if (!node) continue;
+          if (match.index > cursor) nodes.push(sliceText(child, cursor, match.index));
+          nodes.push(node);
+          cursor = match.index + match[0].length;
+        }
+        if (cursor === 0) return [child];
+        if (cursor < value.length) nodes.push(sliceText(child, cursor));
+        return nodes;
+      });
+    },
+    true,
+  );
 }
 
 type Token = { canClose: boolean; canOpen: boolean } | MdastNode;
