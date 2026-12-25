@@ -1,23 +1,17 @@
 import { requestDatabaseLock } from "./database-lock.js";
-import type { VaultChangeEvent, VaultChangeKind } from "./types.js";
+import type { VaultChangeEvent } from "./types.js";
 
-interface VaultChangeMessage {
-  type: "vault-change";
-  kind: VaultChangeKind;
-  noteId?: string;
-  occurredAt: string;
-  sourceId: string;
-}
+type VaultChangeMessage = VaultChangeEvent & { type: "vault-change" };
 
 type ChangeListener = (event: VaultChangeEvent) => void;
 
 export class VaultCoordination {
   readonly #lockName: string;
-  readonly #sourceId = createId("tab");
+  readonly #sourceId = `tab-${crypto.randomUUID()}`;
   readonly #channel?: BroadcastChannel;
   readonly #listeners = new Set<ChangeListener>();
   #queue: Promise<void> = Promise.resolve();
-  #state: "open" | "closing" | "closed" = "open";
+  #closed = false;
 
   constructor(databaseName: string, directoryName: string) {
     const scope = `${databaseName}:${directoryName}`;
@@ -38,7 +32,7 @@ export class VaultCoordination {
   }
 
   async runExclusive<T>(task: () => Promise<T>): Promise<T> {
-    if (this.#state !== "open") throw new Error("The vault is closed");
+    if (this.#closed) throw new Error("The vault is closed");
     const previous = this.#queue;
     let release!: () => void;
     this.#queue = new Promise<void>((resolve) => {
@@ -47,7 +41,7 @@ export class VaultCoordination {
     await previous;
     try {
       return await requestLock(this.#lockName, async () => {
-        if (this.#state !== "open") throw new Error("The vault is closed");
+        if (this.#closed) throw new Error("The vault is closed");
         return task();
       });
     } finally {
@@ -70,9 +64,8 @@ export class VaultCoordination {
   }
 
   async close(): Promise<void> {
-    this.#state = "closing";
+    this.#closed = true;
     await this.#queue;
-    this.#state = "closed";
     if (this.#channel) {
       this.#channel.onmessage = null;
       this.#channel.close();
@@ -82,13 +75,7 @@ export class VaultCoordination {
 
   #receive(value: unknown): void {
     if (!isVaultChangeMessage(value) || value.sourceId === this.#sourceId) return;
-    const event: VaultChangeEvent = {
-      kind: value.kind,
-      noteId: value.noteId,
-      occurredAt: value.occurredAt,
-      sourceId: value.sourceId,
-    };
-    for (const listener of this.#listeners) listener(event);
+    for (const listener of this.#listeners) listener(value);
   }
 }
 
@@ -107,12 +94,4 @@ function isVaultChangeMessage(value: unknown): value is VaultChangeMessage {
     typeof message.occurredAt === "string" &&
     typeof message.sourceId === "string"
   );
-}
-
-function createId(prefix: string): string {
-  try {
-    return `${prefix}-${crypto.randomUUID()}`;
-  } catch {
-    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  }
 }

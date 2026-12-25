@@ -9,7 +9,7 @@ export interface VaultDescriptor {
   createdAt: string;
 }
 
-export interface VaultRegistry {
+interface VaultRegistry {
   activeId: string;
   vaults: VaultDescriptor[];
 }
@@ -29,10 +29,6 @@ const DEFAULT_VAULT: VaultDescriptor = {
   directoryName: "onyx",
   createdAt: "1970-01-01T00:00:00.000Z",
 };
-
-export function defaultVaultDescriptor(): VaultDescriptor {
-  return { ...DEFAULT_VAULT };
-}
 
 export function isDefaultVault(vault: VaultDescriptor): boolean {
   return vault.id === DEFAULT_VAULT.id;
@@ -148,7 +144,7 @@ function parseVaults(value: string | undefined): {
   vaults: [VaultDescriptor, ...VaultDescriptor[]];
   complete: boolean;
 } {
-  const fallback = { vaults: [defaultVaultDescriptor()] as [VaultDescriptor], complete: false };
+  const fallback = { vaults: [{ ...DEFAULT_VAULT }] as [VaultDescriptor], complete: false };
   if (!value) return { ...fallback, complete: true };
   try {
     const parsed: unknown = JSON.parse(value);
