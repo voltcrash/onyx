@@ -66,20 +66,20 @@ export const defaultKeyboardShortcuts: KeyboardShortcuts = {
 };
 
 export function readKeyboardShortcuts(): KeyboardShortcuts {
-  const stored = readLocalStorage(STORAGE_KEY);
-  if (!stored) return structuredClone(defaultKeyboardShortcuts);
+  const shortcuts = structuredClone(defaultKeyboardShortcuts);
   try {
-    const parsed: unknown = JSON.parse(stored);
-    if (!parsed || typeof parsed !== "object") return structuredClone(defaultKeyboardShortcuts);
-    const shortcuts = structuredClone(defaultKeyboardShortcuts);
+    const stored = JSON.parse(readLocalStorage(STORAGE_KEY) ?? "null") as Record<
+      string,
+      unknown
+    > | null;
     for (const { id } of shortcutActions) {
-      const value = (parsed as Record<string, unknown>)[id];
+      const value = stored?.[id];
       if (value === null || isKeyboardShortcut(value)) shortcuts[id] = value;
     }
-    return shortcuts;
   } catch {
-    return structuredClone(defaultKeyboardShortcuts);
+    // Unreadable shortcuts fall back to the defaults.
   }
+  return shortcuts;
 }
 
 export function writeKeyboardShortcuts(shortcuts: KeyboardShortcuts): boolean {
@@ -170,25 +170,28 @@ function normalizeKey(key: string): string {
   return key.length === 1 ? key.toLowerCase() : key;
 }
 
+const KEY_LABELS: Record<string, string> = {
+  Enter: "⏎",
+  Escape: "Esc",
+  " ": "Space",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+};
+
 function displayKey(key: string): string {
-  if (key === "Enter") return "⏎";
-  if (key === "Escape") return "Esc";
-  if (key === " ") return "Space";
-  if (key === "ArrowUp") return "↑";
-  if (key === "ArrowDown") return "↓";
-  if (key === "ArrowLeft") return "←";
-  if (key === "ArrowRight") return "→";
-  return key.length === 1 ? key.toUpperCase() : key;
+  return KEY_LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key);
 }
 
 function isKeyboardShortcut(value: unknown): value is KeyboardShortcut {
   if (!value || typeof value !== "object") return false;
-  const shortcut = value as Record<string, unknown>;
+  const { key, ...modifiers } = value as Record<string, unknown>;
   return (
-    typeof shortcut.key === "string" &&
-    shortcut.key.length > 0 &&
-    (shortcut.primary === undefined || typeof shortcut.primary === "boolean") &&
-    (shortcut.shift === undefined || typeof shortcut.shift === "boolean") &&
-    (shortcut.alt === undefined || typeof shortcut.alt === "boolean")
+    typeof key === "string" &&
+    key.length > 0 &&
+    [modifiers.primary, modifiers.shift, modifiers.alt].every(
+      (modifier) => modifier === undefined || typeof modifier === "boolean",
+    )
   );
 }
