@@ -218,6 +218,7 @@ export function rewriteLocalLinks(
   nextNotePath: string | undefined,
   mapPath: (path: string) => string | undefined,
 ): string {
+  if (!/\](?:\(|:)/.test(markdown)) return markdown;
   const previousDirectory = parentPath(previousNotePath ?? "");
   const nextDirectory = parentPath(nextNotePath ?? "");
   function rewrite(match: string, opening: string, rawDestination: string): string {
