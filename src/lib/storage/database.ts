@@ -579,7 +579,6 @@ export class VaultDatabase {
     noteContents: Array<{ markdown: string; noteId: string }>,
     attachments: AttachmentMetadata[],
     documents: SearchDocument[],
-    postings: SearchPosting[],
     operations: BackupOperation[],
     expectedVersion?: number,
     replacement?: {
@@ -629,15 +628,18 @@ export class VaultDatabase {
           noteContents: transaction.objectStore("noteContents"),
           attachments: transaction.objectStore("attachments"),
           documents: transaction.objectStore("searchDocuments"),
-          postings: transaction.objectStore("searchPostings"),
           operations: transaction.objectStore("backupQueue"),
         };
+        await replaceSearchPostings(
+          transaction.objectStore("searchPostings"),
+          await requestResult<SearchDocument[]>(stores.documents.getAll()),
+          documents,
+        );
         for (const store of Object.values(stores)) store.clear();
         for (const note of notes) stores.notes.put(note);
         for (const contents of noteContents) stores.noteContents.put(contents);
         for (const attachment of attachments) stores.attachments.put(attachment);
         for (const document of documents) stores.documents.put(document);
-        for (const posting of postings) stores.postings.put(posting);
         await queueOperations(transaction, operations);
         if (replacement) {
           const settings = transaction.objectStore("settings");
@@ -762,6 +764,42 @@ export function diffSearchPostings(
     }
   }
   return { removed: [...previousByTerm.keys()], written };
+}
+
+/** Rewrites the postings of only the documents whose indexed text differs from `previous`. */
+async function replaceSearchPostings(
+  store: IDBObjectStore,
+  previous: SearchDocument[],
+  next: SearchDocument[],
+): Promise<void> {
+  const previousById = new Map(previous.map((document) => [document.noteId, document]));
+  const changed = next.filter((document) => {
+    const existing = previousById.get(document.noteId);
+    return (
+      existing?.title !== document.title ||
+      existing.body !== document.body ||
+      existing.tags.join("\n") !== document.tags.join("\n")
+    );
+  });
+  if (changed.length === next.length) {
+    store.clear();
+    for (const document of next)
+      for (const posting of createSearchPostings(document)) store.put(posting);
+    return;
+  }
+  const byNote = store.index("noteId");
+  for (const document of changed) {
+    const existing = await requestResult<SearchPosting[]>(byNote.getAll(document.noteId));
+    const { removed, written } = diffSearchPostings(existing, createSearchPostings(document));
+    for (const term of removed) store.delete([term, document.noteId]);
+    for (const posting of written) store.put(posting);
+  }
+  const nextIds = new Set(next.map((document) => document.noteId));
+  for (const noteId of previousById.keys()) {
+    if (nextIds.has(noteId)) continue;
+    for (const key of await requestResult<IDBValidKey[]>(byNote.getAllKeys(noteId)))
+      store.delete(key);
+  }
 }
 
 export function createSearchPostings(document: SearchDocument): SearchPosting[] {

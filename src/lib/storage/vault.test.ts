@@ -203,7 +203,7 @@ describe("Atomic folder mutations", () => {
     await expect(vault.moveFolder("old", "new", "attachments")).rejects.toThrow("commit rejected");
     expect(await fileStorage.readText("notes/n.md")).toBe("[image](../attachments/a.png)");
     expect(replaceVault.mock.calls[0][0][0].sourcePath).toBe("new/Note.md");
-    expect(replaceVault.mock.calls[0][7].folders[0].path).toBe("new");
+    expect(replaceVault.mock.calls[0][6].folders[0].path).toBe("new");
   });
 });
 
@@ -271,7 +271,7 @@ describe("Restore identity", () => {
         expectedVersion: 1,
       }),
     ).resolves.toEqual({ noteCount: 0, attachmentCount: 0 });
-    expect(replaceVault.mock.calls[0][7]).toMatchObject({ folders, generation: "restored" });
+    expect(replaceVault.mock.calls[0][6]).toMatchObject({ folders, generation: "restored" });
   });
 });
 

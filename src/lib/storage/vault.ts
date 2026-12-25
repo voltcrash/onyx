@@ -830,7 +830,6 @@ export class Vault {
           tree.notes.map((note) => ({ noteId: note.id, markdown: note.markdown })),
           tree.attachments,
           documents,
-          documents.flatMap(createSearchPostings),
           operations,
           version,
           { folders: tree.folders, generation },
@@ -1105,7 +1104,6 @@ export class Vault {
             notes.map((note) => ({ noteId: note.id, markdown: markdownById.get(note.id) ?? "" })),
             attachments,
             documents,
-            documents.flatMap(createSearchPostings),
             [...operations, ...importedOperations],
             version,
             { folders: awaitFolders, generation },
@@ -1452,20 +1450,11 @@ export class Vault {
       ];
       const pending = await this.#database.getBackupOperations();
       await this.#filesystem.replace([], (generation) =>
-        this.#database.replaceVault(
-          [],
-          [],
-          [],
-          [],
-          [],
-          [...pending, ...operations],
-          actualVersion,
-          {
-            folders: [],
-            clearHistory: true,
-            generation,
-          },
-        ),
+        this.#database.replaceVault([], [], [], [], [...pending, ...operations], actualVersion, {
+          folders: [],
+          clearHistory: true,
+          generation,
+        }),
       );
       this.#publish({ kind: "vault" });
     });
@@ -1625,7 +1614,6 @@ export class Vault {
           notes.map((note) => ({ noteId: note.id, markdown: markdownByPath.get(note.path) ?? "" })),
           attachments,
           documents,
-          documents.flatMap(createSearchPostings),
           operations,
           version,
           {
