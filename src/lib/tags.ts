@@ -4,6 +4,8 @@ import { literalAt, parseMarkdownSource, visitProse } from "./markdown-source.js
 // A tag starts after whitespace or at a line start, so URL fragments, entities and heading markers
 // are not tags. It needs one non-digit, which keeps issue references like #42 as plain text.
 export const INLINE_TAG = /(?<=^|\s)#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
+// Whether raw Markdown could hold an inline tag. An escape or entity may spell its first letter.
+const POSSIBLE_INLINE_TAG = /#\p{N}*[\p{L}_/\-&\\]/u;
 const FRONTMATTER_TAGS = /^tags?:\s*(.*)$/i;
 
 /** Normalizes a tag for storage and matching: lower case, no leading `#` or trailing `/`. */
@@ -24,9 +26,9 @@ export function extractTags(markdown: string): string[] {
     if (normalized) tags.add(normalized);
   };
 
-  const lines = markdown.split(/\r?\n/);
   const frontmatter = frontmatterBounds(markdown);
   if (frontmatter?.marker === "---") {
+    const lines = markdown.slice(0, frontmatter.bodyStart).split(/\r?\n/);
     const end = frontmatter.closingLine;
     for (let lineIndex = 1; lineIndex < end; lineIndex += 1) {
       const match = lines[lineIndex]!.match(FRONTMATTER_TAGS);
@@ -45,7 +47,7 @@ export function extractTags(markdown: string): string[] {
   }
 
   const prose = markdown.slice(frontmatter?.bodyStart ?? 0);
-  if (!/#\S/u.test(prose)) return [...tags].sort();
+  if (!POSSIBLE_INLINE_TAG.test(prose)) return [...tags].sort();
   visitProse(parseMarkdownSource(prose), (parent) => {
     if (parent.type === "link" || parent.type === "linkReference") return;
     for (const child of parent.children ?? []) {
