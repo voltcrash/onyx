@@ -7,11 +7,9 @@ export async function fetchNavigation(
     const shell = await cached().catch(() => undefined);
     if (shell) return shell;
   }
-  let response: Response;
   try {
-    response = await network();
+    return await network();
   } catch {
     return (await cached().catch(() => undefined)) ?? Response.error();
   }
-  return response;
 }
