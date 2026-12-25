@@ -1634,7 +1634,8 @@ export function createPageController() {
     vaultAttachments = tree.attachments;
     trashedNotes = tree.trashedNotes;
     paletteNotes = tree.notes;
-    await runSearch(searchQuery);
+    if (searchQuery.trim()) await runSearch(searchQuery);
+    else showAllNotes(tree.notes);
     return tree.notes;
   }
 
@@ -2114,6 +2115,15 @@ export function createPageController() {
         );
     notePage = 0;
     searchState = { status: "idle" };
+  }
+
+  // A blank search lists every note, so notes that were just read need no second read.
+  function showAllNotes(notes: NoteMetadata[]): void {
+    settledSearchSequence = ++searchSequence;
+    results = notes.map(listedSearchResult);
+    notePage = 0;
+    notesLoaded = true;
+    searchState = { status: "ready", query: searchQuery };
   }
 
   async function runSearch(query: string): Promise<void> {
