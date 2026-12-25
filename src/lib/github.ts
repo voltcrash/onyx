@@ -210,18 +210,19 @@ export async function listGithubRepositories(): Promise<GithubRepository[]> {
     100,
     "installations",
   );
-  const repositories: GithubRepositoryResponse[] = [];
-  for (const installation of installations) {
-    repositories.push(
-      ...(await collectGithubPages<GithubRepositoryResponse>(
+  const repositories = await mapWithConcurrency(
+    installations,
+    GITHUB_FILE_CONCURRENCY,
+    (installation) =>
+      collectGithubPages<GithubRepositoryResponse>(
         `/user/installations/${installation.id}/repositories`,
         new URLSearchParams({ per_page: "100" }),
         100,
         "repositories",
-      )),
-    );
-  }
+      ),
+  );
   return repositories
+    .flat()
     .filter(
       (repository) =>
         repository.private &&
