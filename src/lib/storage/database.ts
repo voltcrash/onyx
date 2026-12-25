@@ -432,31 +432,12 @@ export class VaultDatabase {
     return count;
   }
 
-  async deleteAttachments(
-    attachmentIds: string[],
-    operations: BackupOperation[],
-    generation?: string,
-  ): Promise<void> {
-    if (attachmentIds.length === 0 && operations.length === 0) return;
-    await this.#write(["attachments", "backupQueue", "settings"], async (transaction) => {
-      const attachments = transaction.objectStore("attachments");
-      for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
-      await queueOperations(transaction, operations);
-      if (generation)
-        transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
-      await advanceVaultVersion(transaction);
-    });
-  }
-
   deleteNotes(
     noteIds: string[],
     attachmentIds: string[],
     operations: BackupOperation[],
-    generation?: string,
+    generation: string,
   ): Promise<void> {
-    if (noteIds.length === 0 && attachmentIds.length === 0 && operations.length === 0) {
-      return Promise.resolve();
-    }
     return this.#write(ALL_STORES, async (transaction) => {
       for (const noteId of noteIds) {
         await deleteByNote(transaction.objectStore("noteSnapshots"), noteId);
@@ -468,8 +449,7 @@ export class VaultDatabase {
       const attachments = transaction.objectStore("attachments");
       for (const attachmentId of attachmentIds) attachments.delete(attachmentId);
       await queueOperations(transaction, operations);
-      if (generation)
-        transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
+      transaction.objectStore("settings").put({ key: "fileGeneration", value: generation });
       await advanceVaultVersion(transaction);
     });
   }
@@ -549,11 +529,11 @@ export class VaultDatabase {
     attachments: AttachmentMetadata[],
     documents: SearchDocument[],
     operations: BackupOperation[],
-    expectedVersion?: number,
-    replacement?: {
+    expectedVersion: number,
+    replacement: {
       folders: FolderMetadata[];
       clearHistory?: boolean;
-      generation?: string;
+      generation: string;
       githubBackup?: GithubBackupState;
     },
   ): Promise<void> {
@@ -562,7 +542,7 @@ export class VaultDatabase {
         transaction.objectStore("settings").get(VAULT_VERSION_KEY),
       );
       const actualVersion = versionRecord?.value ?? 0;
-      if (expectedVersion !== undefined && actualVersion !== expectedVersion) {
+      if (actualVersion !== expectedVersion) {
         throw new VaultConflictError("vault", expectedVersion, actualVersion);
       }
 
@@ -570,8 +550,8 @@ export class VaultDatabase {
         transaction.objectStore("noteContents").getAll(),
       );
       const nextContents = new Map(noteContents.map((note) => [note.noteId, note.markdown]));
-      if (replacement?.clearHistory) transaction.objectStore("noteSnapshots").clear();
-      for (const note of replacement?.clearHistory ? [] : oldContents) {
+      if (replacement.clearHistory) transaction.objectStore("noteSnapshots").clear();
+      for (const note of replacement.clearHistory ? [] : oldContents) {
         if (nextContents.get(note.noteId) !== note.markdown)
           await recordSnapshot(
             transaction,
@@ -599,14 +579,11 @@ export class VaultDatabase {
       for (const attachment of attachments) stores.attachments.put(attachment);
       for (const document of documents) stores.documents.put(document);
       await queueOperations(transaction, operations);
-      if (replacement) {
-        const settings = transaction.objectStore("settings");
-        settings.put({ key: FILE_FOLDERS_KEY, value: replacement.folders });
-        if (replacement.generation)
-          settings.put({ key: "fileGeneration", value: replacement.generation });
-        if (replacement.githubBackup)
-          settings.put({ key: "githubBackup", value: replacement.githubBackup });
-      }
+      const settings = transaction.objectStore("settings");
+      settings.put({ key: FILE_FOLDERS_KEY, value: replacement.folders });
+      settings.put({ key: "fileGeneration", value: replacement.generation });
+      if (replacement.githubBackup)
+        settings.put({ key: "githubBackup", value: replacement.githubBackup });
       await advanceVaultVersion(transaction);
     });
   }

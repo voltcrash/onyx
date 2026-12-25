@@ -1216,7 +1216,7 @@ export class Vault {
         (file) => file.path !== attachment.path,
       );
       await this.#filesystem.replace(retained, (generation) =>
-        this.#database.deleteAttachments([attachment.id], [operation], generation),
+        this.#database.deleteNotes([], [attachment.id], [operation], generation),
       );
       this.#publish({ kind: "note", noteId: attachment.noteId });
       return attachment;

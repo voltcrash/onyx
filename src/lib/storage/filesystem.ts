@@ -7,7 +7,7 @@ export interface VaultFileStorage {
   remove(path: string, options?: { recursive?: boolean; ignoreMissing?: boolean }): Promise<void>;
   replace(
     files: Array<{ contents: Blob; path: string }>,
-    commit: (generation?: string) => Promise<void>,
+    commit: (generation: string) => Promise<void>,
   ): Promise<void>;
   write(path: string, contents: Blob): Promise<void>;
   writeText(path: string, contents: string): Promise<void>;
@@ -82,7 +82,7 @@ export class VaultFilesystem implements VaultFileStorage {
 
   async replace(
     files: Array<{ contents: Blob; path: string }>,
-    commit: (generation?: string) => Promise<void>,
+    commit: (generation: string) => Promise<void>,
   ): Promise<void> {
     const generation = crypto.randomUUID();
     const recoveryRoot = await this.#root.getDirectoryHandle(".onyx-recovery", { create: true });
@@ -220,7 +220,7 @@ export class MirroredVaultFilesystem implements VaultFileStorage {
 
   async replace(
     files: Array<{ contents: Blob; path: string }>,
-    commit: (generation?: string) => Promise<void>,
+    commit: (generation: string) => Promise<void>,
   ): Promise<void> {
     const snapshots = this.#mirror
       ? await Promise.all(
