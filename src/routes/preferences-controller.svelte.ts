@@ -49,57 +49,38 @@ export function createPreferencesController() {
 
   let fontRevision = 0;
 
+  /** Applies the choices now, and again once the fonts that `roles` need have loaded. */
+  function applyFonts(choices: FontChoices, roles: FontRole[]): void {
+    const revision = ++fontRevision;
+    fonts = choices;
+    applyFontChoices(choices);
+    const custom = roles.filter((role) => choices[role] !== defaultFontChoices[role]);
+    if (custom.length === 0) return;
+    const reapply = () => {
+      if (fontRevision === revision) applyFontChoices(choices);
+    };
+    void Promise.all(custom.map((role) => loadFont(choices[role]))).then(reapply, reapply);
+  }
+
   function applyStoredFontChoices(): void {
-    const storedFonts = readFontChoices();
-    fontRevision += 1;
-    const revision = fontRevision;
-    fonts = storedFonts;
-    fontCategories = readFontCategories(storedFonts);
-    const customRoles = (Object.keys(storedFonts) as FontRole[]).filter(
-      (role) => storedFonts[role] !== defaultFontChoices[role],
-    );
-    applyFontChoices(storedFonts);
-    if (customRoles.length === 0) return;
-    void Promise.all(customRoles.map((role) => loadFont(storedFonts[role]))).then(
-      () => {
-        if (fontRevision === revision) applyFontChoices(storedFonts);
-      },
-      () => {
-        if (fontRevision === revision) applyFontChoices(storedFonts);
-      },
-    );
+    const stored = readFontChoices();
+    fontCategories = readFontCategories(stored);
+    applyFonts(stored, Object.keys(stored) as FontRole[]);
   }
 
   function setFont(role: FontRole, id: string): void {
-    fontRevision += 1;
-    const revision = fontRevision;
-    const nextFonts = { ...fonts, [role]: id };
-    fonts = nextFonts;
-    const nextCategories = { ...fontCategories, [role]: fontCategory(role, id) };
-    fontCategories = nextCategories;
-    writeFontCategory(role, nextCategories[role]!);
-    applyFontChoices(nextFonts);
-    if (id === defaultFontChoices[role]) {
-      return;
-    }
-    void loadFont(id).then(
-      () => {
-        if (fontRevision === revision) applyFontChoices(nextFonts);
-      },
-      () => {
-        if (fontRevision === revision) applyFontChoices(nextFonts);
-      },
-    );
+    const category = fontCategory(role, id);
+    fontCategories = { ...fontCategories, [role]: category };
+    writeFontCategory(role, category);
+    applyFonts({ ...fonts, [role]: id }, [role]);
   }
 
   function resetFonts(): void {
-    fontRevision += 1;
-    fonts = { ...defaultFontChoices };
     fontCategories = { ...defaultFontCategories };
     for (const role of Object.keys(fontCategories) as FontRole[]) {
-      writeFontCategory(role, fontCategories[role]!);
+      writeFontCategory(role, fontCategories[role]);
     }
-    applyFontChoices(fonts);
+    applyFonts({ ...defaultFontChoices }, []);
   }
 
   function setFontCategory(role: FontRole, category: FontCategory): void {
@@ -107,8 +88,8 @@ export function createPreferencesController() {
     fontRevision += 1;
     fontCategories = { ...fontCategories, [role]: category };
     writeFontCategory(role, category);
-    const candidates = fontOptionsFor(role, category);
-    const current = fonts[role]!;
+    const candidates = fontOptionsFor(category);
+    const current = fonts[role];
     const nextId = candidates.some((option) => option.id === current)
       ? current
       : (candidates[0]?.id ?? current);
@@ -180,14 +161,8 @@ export function createPreferencesController() {
     get fonts() {
       return fonts;
     },
-    set fonts(value) {
-      fonts = value;
-    },
     get fontCategories() {
       return fontCategories;
-    },
-    set fontCategories(value) {
-      fontCategories = value;
     },
     get shortcuts() {
       return shortcuts;
@@ -200,12 +175,6 @@ export function createPreferencesController() {
     },
     set primaryModifier(value) {
       primaryModifier = value;
-    },
-    get fontRevision() {
-      return fontRevision;
-    },
-    set fontRevision(value) {
-      fontRevision = value;
     },
   };
 }

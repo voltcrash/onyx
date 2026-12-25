@@ -423,7 +423,7 @@
 									{/each}
 								</select>
 								<select id={`font-${role.id}`} aria-label={`${role.label} typeface`} value={fonts[role.id]} onchange={(event) => onFontChange(role.id, event.currentTarget.value)}>
-									{#each fontOptionsFor(role.id, fontCategories[role.id]) as option (option.id)}
+									{#each fontOptionsFor(fontCategories[role.id]) as option (option.id)}
 										<option value={option.id}>{option.name}</option>
 									{/each}
 								</select>
