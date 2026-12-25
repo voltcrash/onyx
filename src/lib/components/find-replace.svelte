@@ -3,7 +3,6 @@
 	import { ChevronDown, ChevronUp, Replace, Search, X } from '@lucide/svelte';
 	import { formatShortcut } from '#lib/keyboard-shortcuts.ts';
 
-
 	let { page }: { page: PageController } = $props();
 
 	function handleFindKeydown(event: KeyboardEvent): void {
@@ -49,7 +48,7 @@
 		<label class="find-field replace-field min-w-0 h-9 flex items-center gap-1.75 py-0 px-2 border border-line rounded-md bg-surface text-faint [&:focus-within]:border-focus-border [&:focus-within]:[box-shadow:0_0_0_2px_var(--focus-ring)] [&_>_svg]:flex-none [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:outline-none [&_input]:bg-transparent [&_input]:text-ink [&_input]:text-ui-12 [&_input::placeholder]:text-faint [&_input::-webkit-search-cancel-button]:hidden [.find-fields_&]:[grid-column:1_/_-1]">
 			<Replace size={15} aria-hidden="true" />
 			<span class="visually-hidden">Replace with</span>
-			<input bind:this={page.find.replaceInput} type="text" value={page.find.replacement} placeholder="Replace with" aria-label="Replace with" autocomplete="off" spellcheck="false" oninput={(event) => page.find.setReplacement(event.currentTarget.value)} onkeydown={handleReplaceKeydown} />
+			<input bind:this={page.find.replaceInput} type="text" bind:value={page.find.replacement} placeholder="Replace with" aria-label="Replace with" autocomplete="off" spellcheck="false" onkeydown={handleReplaceKeydown} />
 		</label>
 	</div>
 

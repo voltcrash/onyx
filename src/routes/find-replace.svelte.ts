@@ -1,7 +1,6 @@
 import { extend } from "#lib/extend.ts";
-import type { EditorSelection } from "#lib/markdown-editor.ts";
 import { findTextMatches } from "#lib/find-replace.ts";
-import type { MarkdownEditor } from "#lib/markdown-editor.ts";
+import type { EditorSelection, MarkdownEditor } from "#lib/markdown-editor.ts";
 import { tick } from "svelte";
 
 export interface FindReplaceHost {
@@ -174,13 +173,9 @@ export function createFindReplace(host: FindReplaceHost) {
       closeFind();
       navigationSequence += 1;
     },
-    toggle: () => (self.isOpen ? closeFind() : openFind()),
     setQuery: (value: string) => {
       self.query = value;
       restartMatches();
-    },
-    setReplacement: (value: string) => {
-      self.replacement = value;
     },
     setMatchCase: (value: boolean) => {
       self.matchCase = value;

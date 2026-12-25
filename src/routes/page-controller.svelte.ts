@@ -83,8 +83,7 @@ import {
   DEFAULT_CONTENT_WIDTH,
   DEFAULT_SIDEBAR_WIDTH,
 } from "#lib/layout.ts";
-import type { EditorSelection } from "#lib/markdown-editor.ts";
-import type { MarkdownEditor } from "#lib/markdown-editor.ts";
+import type { EditorSelection, MarkdownEditor } from "#lib/markdown-editor.ts";
 import { onMount, tick, untrack } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";

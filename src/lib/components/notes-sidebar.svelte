@@ -14,7 +14,6 @@
 	import type { MenuEntry } from './file-context-menu.svelte';
 	import { noteFormats } from './note-formats';
 
-
 	let { page }: { page: PageController } = $props();
 	const transferring = $derived(page.transfer.transferState === 'working');
 
@@ -56,7 +55,6 @@
 		star: Star,
 		tag: Tag,
 	};
-
 
 	let naming = $state<NamingState>();
 	let namingBusy = $state(false);
