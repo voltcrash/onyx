@@ -2461,3 +2461,5 @@ export function createPageController() {
     formatCommitDate,
   };
 }
+
+export type PageController = ReturnType<typeof createPageController>;

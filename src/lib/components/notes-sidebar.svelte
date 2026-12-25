@@ -1,127 +1,22 @@
 <script lang="ts">
+  import type { PageController } from '../../routes/page-controller.svelte.ts';
   import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
   import type { SidebarSort } from "#lib/browser-storage.ts";
 	import { tick, untrack } from 'svelte';
-	import { Archive, BriefcaseBusiness, CalendarDays, Camera, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FilePlus2, FileText, Folder, FolderPlus, HardDrive, Heart, House, Image, Lightbulb, LoaderCircle, Lock, LockOpen, LogOut, Music2, Palette, Paperclip, PanelLeft, PanelRight, Pencil, Pin, Plane, Plus, Rocket, Search, Settings, Sparkles, Star, Tag, Trash2, Type, Undo2, X, type LucideIcon } from '@lucide/svelte';
+	import { Archive, BriefcaseBusiness, CalendarDays, Camera, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FilePlus2, FileText, Folder, FolderPlus, Heart, House, Image, Lightbulb, LoaderCircle, Music2, Palette, Paperclip, PanelLeft, PanelRight, Pencil, Pin, Plane, Plus, Rocket, Search, Settings, Sparkles, Star, Tag, Trash2, Type, Undo2, X, type LucideIcon } from '@lucide/svelte';
 	import { basename, fileStem, isPathWithin, joinPath, noteFilePath, parentPath, pathParts } from '#lib/paths.ts';
-	import { formatShortcut, type KeyboardShortcuts, type PrimaryModifier } from '#lib/keyboard-shortcuts.ts';
+	import { formatShortcut } from '#lib/keyboard-shortcuts.ts';
 	import { folderIconOptions, isFolderIcon, type FolderIcon } from '#lib/folder-icons.ts';
-	import type { GithubUser } from '#lib/github.ts';
-	import type { VaultDescriptor } from '#lib/storage/registry.ts';
-	import type { AttachmentMetadata, FolderMetadata, NoteMetadata, VaultSearchResult } from '#lib/storage/types.ts';
-	import GithubIcon from './github-icon.svelte';
+	import type { AttachmentMetadata, NoteMetadata, VaultSearchResult } from '#lib/storage/types.ts';
 	import VaultSwitcher from './vault-switcher.svelte';
 	import FindReplace from './find-replace.svelte';
-	import type { PaletteControl, PaletteItem } from './command-palette.svelte';
+	import type { PaletteControl } from './command-palette.svelte';
 	import type { MenuEntry } from './file-context-menu.svelte';
-	import type { GithubState, SaveState, TransferState } from './app-types';
-	import { noteFormats, type NoteFormat, type CopyableNoteFormat } from './note-formats';
+	import { noteFormats } from './note-formats';
 
-	interface Props {
-    sidebarSort: SidebarSort;
-    onSidebarSort: (value: SidebarSort) => void;
-		vaults: VaultDescriptor[];
-		activeVaultId: string;
-		activeNoteId: string;
-		results: VaultSearchResult[];
-		visibleResults: VaultSearchResult[];
-		folders: FolderMetadata[];
-		attachments: AttachmentMetadata[];
-		attachmentFolder: string;
-		attachmentsHidden: boolean;
-		onOpenAttachment: (id: string) => void;
-		onOpenAttachmentInNewTab: (id: string) => void;
-		onDeleteAttachment: (id: string) => void;
-		searchQuery: string;
-		findOpen: boolean;
-		findQuery: string;
-		findReplacement: string;
-		findMatchCase: boolean;
-		findWholeWord: boolean;
-		findMatchCount: number;
-		activeFindMatch: number;
-		findCanEdit: boolean;
-		notePage: number;
-		notePageCount: number;
-		saveState: SaveState;
-		notesLoaded: boolean;
-		transferState: TransferState;
-		paletteOpen: boolean;
-		searchError: string;
-		searchPending: boolean;
-		settingsOpen: boolean;
-		isOnline: boolean;
-		githubState: GithubState;
-		githubUser?: GithubUser;
-		githubMessage: string;
-		shortcuts: KeyboardShortcuts;
-		primaryModifier: PrimaryModifier;
-		storageError: string;
-		wordCount: number;
-		readingMinutes: number;
-		contentWidth: number;
-		paletteItems: PaletteItem[];
-		searchInput?: HTMLInputElement;
-		findInput?: HTMLInputElement;
-		findReplaceInput?: HTMLInputElement;
-		noteList?: HTMLElement;
-		onToggleSidebar: () => void;
-		onSidebarDragStart: (event: PointerEvent) => void;
-		sidebarSide: 'left' | 'right';
-		onSidebarSideChange: (side: 'left' | 'right') => void;
-		onSelectVault: (id: string) => void;
-		onCreateVault: () => void;
-		onRenameVault: (id: string, name: string) => Promise<void>;
-		onCreateNote: () => void;
-		onCreateFile: (folderPath: string, name: string) => Promise<void>;
-		onCreateFolder: (parentPath: string, name: string) => Promise<void>;
-		onRenameFile: (id: string, name: string) => Promise<void>;
-		onRenameFolder: (path: string, name: string) => Promise<void>;
-		onSetFolderIcon: (path: string, icon?: FolderIcon) => void;
-		onSetFolderPinned: (path: string, pinned: boolean) => void;
-		onSetNotePinned: (id: string, pinned: boolean) => void;
-		onMoveFile: (id: string, folderPath: string) => void;
-		onMoveFolder: (path: string, parentPath: string) => void;
-		onDeleteFile: (id: string) => void;
-		onDeleteFolder: (path: string) => void;
-		trashedNotes: NoteMetadata[];
-		trashOpen: boolean;
-		onToggleTrash: () => void;
-		onRestoreFile: (id: string) => void;
-		onPurgeFile: (id: string) => void;
-		onEmptyTrash: () => void;
-		onCopyFilePath: (path: string) => void;
-		onCopyFileAs: (id: string, format: CopyableNoteFormat) => void;
-		onExportFileAs: (id: string, format: NoteFormat) => void;
-		onSearch: (value: string) => void;
-		onFindQueryChange: (value: string) => void;
-		onFindReplacementChange: (value: string) => void;
-		onFindMatchCaseChange: (value: boolean) => void;
-		onFindWholeWordChange: (value: boolean) => void;
-		onFindPrevious: () => void;
-		onFindNext: () => void;
-		onFindReplace: () => void;
-		onFindReplaceAll: () => void;
-		onCloseFind: () => void;
-		onOpenPalette: () => void;
-		onClosePalette: () => void;
-		onOpenSettings: () => void;
-		onOpenStorageSettings: () => void;
-		onMoveNoteFocus: (event: KeyboardEvent) => void;
-		onSelectNote: (id: string) => void;
-		onChangePage: (page: number) => void;
-		onContentWidthChange: (value: number) => void;
-	}
 
-	let { sidebarSort, onSidebarSort,
-		vaults, activeVaultId, activeNoteId, results, visibleResults, folders, attachments, attachmentFolder, attachmentsHidden, onOpenAttachment, onOpenAttachmentInNewTab, onDeleteAttachment, searchQuery, findOpen, findQuery, findReplacement, findMatchCase, findWholeWord, findMatchCount, activeFindMatch, findCanEdit, notePage, notePageCount, saveState, notesLoaded, paletteOpen, searchPending, searchError, paletteItems, settingsOpen,
-		isOnline, githubState, githubUser, githubMessage, transferState, storageError, shortcuts, primaryModifier, wordCount, readingMinutes, contentWidth,
-		searchInput = $bindable(), findInput = $bindable(), findReplaceInput = $bindable(), noteList = $bindable(), onToggleSidebar, onSidebarDragStart, sidebarSide, onSidebarSideChange, onSelectVault, onCreateVault, onRenameVault, onCreateNote, onCreateFile, onCreateFolder, onRenameFile, onRenameFolder, onSetFolderIcon, onSetFolderPinned, onMoveFile, onMoveFolder, onDeleteFile, onDeleteFolder, trashedNotes, trashOpen, onToggleTrash, onRestoreFile, onPurgeFile, onEmptyTrash, onCopyFilePath, onCopyFileAs, onExportFileAs, onSearch,
-		onSetNotePinned,
-		onFindQueryChange, onFindReplacementChange, onFindMatchCaseChange, onFindWholeWordChange, onFindPrevious, onFindNext, onFindReplace, onFindReplaceAll, onCloseFind,
-		onOpenPalette, onClosePalette, onOpenSettings, onOpenStorageSettings, onMoveNoteFocus, onSelectNote, onChangePage,
-		onContentWidthChange
-	}: Props = $props();
+	let { page }: { page: PageController } = $props();
+	const transferring = $derived(page.transfer.transferState === 'working');
 
 	const paletteControls = $derived<PaletteControl[]>([
 		{
@@ -131,11 +26,11 @@
 			keywords: 'page text reading width',
 			icon: Type,
 			control: 'range',
-			value: contentWidth,
+			value: page.contentWidth,
 			min: 480,
 			max: 1200,
 			step: 20,
-			onChange: onContentWidthChange,
+			onChange: page.setContentWidth,
 		},
 	]);
 	type TreeRow =
@@ -206,7 +101,7 @@
 	}
 
 	function isAttachmentPath(path: string): boolean {
-		return isPathWithin(path, attachmentFolder);
+		return isPathWithin(path, page.attachmentFolder);
 	}
 
 	function folderLabel(path: string): string {
@@ -225,7 +120,7 @@
 
 	function buildTreeRows(): TreeRow[] {
 		const folderPaths = new Set<string>();
-		const folderMetadata = new Map(folders.map((folder) => [folder.path, folder]));
+		const folderMetadata = new Map(page.folders.map((folder) => [folder.path, folder]));
 		const childFoldersByParent = new Map<string, string[]>();
 		const labels = new Intl.Collator(undefined, { sensitivity: 'base' });
 		const notesByFolder = new Map<string, VaultSearchResult[]>();
@@ -238,11 +133,11 @@
 				append(childFoldersByParent, parentPath(current), current);
 			}
 		};
-		for (const folder of folders) addFolder(folder.path);
+		for (const folder of page.folders) addFolder(folder.path);
 		const attachmentsByFolder = new Map<string, AttachmentMetadata[]>();
 		// Search narrows the tree to matching notes, so attachments only show beside an unfiltered list.
-		if (!attachmentsHidden && !searchQuery.trim()) {
-			for (const attachment of attachments) {
+		if (!page.attachmentsHidden && !page.searchQuery.trim()) {
+			for (const attachment of page.vaultAttachments) {
 				const path = attachment.sourcePath;
 				if (!path || !isAttachmentPath(path)) continue;
 				const folder = parentPath(path);
@@ -250,7 +145,7 @@
 				append(attachmentsByFolder, folder, attachment);
 			}
 		}
-		for (const result of visibleResults) {
+		for (const result of page.visibleResults) {
 			const folder = parentPath(notePath(result));
 			addFolder(folder);
 			append(notesByFolder, folder, result);
@@ -271,7 +166,7 @@
 				if (expanded) visit(path, depth + 1);
 			}
 			const childNotes = (notesByFolder.get(parent) ?? []).toSorted((left, right) =>
-				compareSidebarNotes(left.note, right.note, sidebarSort),
+				compareSidebarNotes(left.note, right.note, page.preferences.sidebarSort),
 			);
 			for (const result of childNotes) {
 				rows.push({ kind: 'file', key: `file:${result.note.id}`, path: notePath(result), label: noteLabel(result.note), depth, result });
@@ -289,21 +184,21 @@
 
 	let treeRows = $derived(buildTreeRows());
 
-	const wordLabel = $derived(`${wordCount} ${wordCount === 1 ? 'word' : 'words'}`);
+	const wordLabel = $derived(`${page.wordCount} ${page.wordCount === 1 ? 'word' : 'words'}`);
 	const docStatusLabel = $derived(
-		saveState === 'loading'
+		page.saveState === 'loading'
 			? 'Opening…'
-			: saveState === 'error'
+			: page.saveState === 'error'
 				? 'Save failed'
-                : saveState === 'unsaved' ? 'Unsaved changes'
-                : saveState === 'saving' ? 'Saving…'
-				: githubState === 'connected' && githubUser
-					? `@${githubUser.login}`
-					: githubState === 'connected'
+                : page.saveState === 'unsaved' ? 'Unsaved changes'
+                : page.saveState === 'saving' ? 'Saving…'
+				: page.github.githubState === 'connected' && page.github.githubUser
+					? `@${page.github.githubUser.login}`
+					: page.github.githubState === 'connected'
 						? 'Synced'
 						: 'Saved locally',
 	);
-	const docStatusTone = $derived(saveState === 'error' || githubState === 'error' ? 'error' : saveState === 'loading' ? 'busy' : 'ok');
+	const docStatusTone = $derived(page.saveState === 'error' || page.github.githubState === 'error' ? 'error' : page.saveState === 'loading' ? 'busy' : 'ok');
 
 	function openContextMenu(event: MouseEvent, menu: ContextMenu): void {
 		event.preventDefault();
@@ -377,7 +272,7 @@
 		naming = state;
 		namingError = '';
 		const target = state.action === 'rename-file'
-			? results.find((result) => result.note.id === state.id)
+			? page.results.find((result) => result.note.id === state.id)
 			: undefined;
 		draftName = state.action === 'create-file'
 			? 'Untitled.md'
@@ -411,10 +306,10 @@
 		namingBusy = true;
 		namingError = '';
 		try {
-			if (state.action === 'create-file') await onCreateFile(state.parentPath, name);
-			else if (state.action === 'create-folder') await onCreateFolder(state.parentPath, name);
-			else if (state.action === 'rename-file') await onRenameFile(state.id, name);
-			else await onRenameFolder(state.path, name);
+			if (state.action === 'create-file') await page.createFile(state.parentPath, name);
+			else if (state.action === 'create-folder') await page.createFolder(state.parentPath, name);
+			else if (state.action === 'rename-file') await page.renameFile(state.id, name);
+			else await page.renameFolder(state.path, name);
 			if (naming === state) cancelNaming();
 		} catch (error) {
 			if (naming === state) namingError = error instanceof Error ? error.message : 'The name could not be saved.';
@@ -449,7 +344,7 @@
 	}
 
 	function startDrag(event: DragEvent, entry: DraggedEntry): void {
-		if (transferState === 'working') {
+		if (transferring) {
 			event.preventDefault();
 			return;
 		}
@@ -488,8 +383,8 @@
 		event.preventDefault();
 		event.stopPropagation();
 		endDrag();
-		if (entry.kind === 'file') onMoveFile(entry.id, path);
-		else onMoveFolder(entry.path, path);
+		if (entry.kind === 'file') page.moveFile(entry.id, path);
+		else page.moveFolder(entry.path, path);
 	}
 
 	function contextAction(action: () => void): void {
@@ -510,7 +405,7 @@
 	let wheelIdleTimer: ReturnType<typeof setTimeout> | undefined;
 	let swipeAnimation: Animation | undefined;
 	// The vault on screen, which trails activeVaultId until its swipe transition starts.
-	let shownVaultId = untrack(() => activeVaultId);
+	let shownVaultId = untrack(() => page.activeVaultId);
 	let touchStart: { x: number; y: number } | undefined;
 
 	function isSwipeExempt(target: EventTarget | null): boolean {
@@ -541,7 +436,7 @@
 
 	// Any vault change (swipe, dots, menu) glides in from the direction of travel.
 	$effect(() => {
-		const current = activeVaultId;
+		const current = page.activeVaultId;
 		const previous = shownVaultId;
 		if (current === previous) return;
 		untrack(() => {
@@ -552,8 +447,8 @@
 			collapsedFolders = new Set();
 			touchStart = undefined;
 		});
-		const from = vaults.findIndex((vault) => vault.id === previous);
-		const to = vaults.findIndex((vault) => vault.id === current);
+		const from = page.vaults.findIndex((vault) => vault.id === previous);
+		const to = page.vaults.findIndex((vault) => vault.id === current);
 		shownVaultId = current;
 		if (from === -1 || to === -1 || from === to) return;
 		playSwipeTransition(to > from ? 1 : -1);
@@ -566,11 +461,11 @@
 	}
 
 	function switchVaultBy(step: 1 | -1): boolean {
-		if (transferState === 'working' || vaults.length < 2) return false;
-		const index = vaults.findIndex((vault) => vault.id === activeVaultId);
-		const next = vaults[index + step];
+		if (transferring || page.vaults.length < 2) return false;
+		const index = page.vaults.findIndex((vault) => vault.id === page.activeVaultId);
+		const next = page.vaults[index + step];
 		if (!next) return false;
-		onSelectVault(next.id);
+		page.selectVault(next.id);
 		return true;
 	}
 
@@ -640,55 +535,54 @@
   function contextEntries(): MenuEntry[] {
     const menu = contextMenu;
     if (!menu) return [];
-    const disabled = transferState === 'working';
     const position = ([['left', PanelLeft], ['right', PanelRight]] as const).map(([side, icon]): MenuEntry => ({
-      label: `Sidebar on the ${side}`, icon, checked: sidebarSide === side, radio: true, action: () => contextAction(() => onSidebarSideChange(side)),
+      label: `Sidebar on the ${side}`, icon, checked: page.sidebarSide === side, radio: true, action: () => contextAction(() => page.setSidebarSide(side)),
     }));
     if (menu.kind === 'sidebar') return position;
     if (menu.kind === 'root' || menu.kind === 'folder') {
       const target = menu.kind === 'folder' ? menu.path : '';
       const entries: MenuEntry[] = [
-        { label: 'New file', icon: FilePlus2, disabled, action: () => void beginNaming({ action: 'create-file', parentPath: target }) },
-        { label: 'New folder', icon: FolderPlus, disabled, action: () => void beginNaming({ action: 'create-folder', parentPath: target }) }, {},
+        { label: 'New file', icon: FilePlus2, disabled: transferring, action: () => void beginNaming({ action: 'create-file', parentPath: target }) },
+        { label: 'New folder', icon: FolderPlus, disabled: transferring, action: () => void beginNaming({ action: 'create-folder', parentPath: target }) }, {},
       ];
       if (menu.kind === 'root') return [...entries, ...position];
-      const folder = folders.find(({ path }) => path === target);
+      const folder = page.folders.find(({ path }) => path === target);
       const pinned = folder?.pinned === true;
-      const setIcon = (icon?: FolderIcon) => contextAction(() => onSetFolderIcon(target, icon));
+      const setIcon = (icon?: FolderIcon) => contextAction(() => page.setFolderIcon(target, icon));
       entries.push(
-        { label: pinned ? 'Unpin folder' : 'Pin folder', icon: Pin, checked: pinned, disabled, action: () => contextAction(() => onSetFolderPinned(target, !pinned)) },
-        { label: 'Rename', icon: Pencil, disabled, action: () => void beginNaming({ action: 'rename-folder', path: target }) },
+        { label: pinned ? 'Unpin folder' : 'Pin folder', icon: Pin, checked: pinned, disabled: transferring, action: () => contextAction(() => page.setFolderPinned(target, !pinned)) },
+        { label: 'Rename', icon: Pencil, disabled: transferring, action: () => void beginNaming({ action: 'rename-folder', path: target }) },
       );
       if (!isAttachmentPath(target)) entries.push({
-        label: 'Set icon', icon: Folder, disabled, iconGrid: true, children: [
+        label: 'Set icon', icon: Folder, disabled: transferring, iconGrid: true, children: [
           { label: 'Default folder icon', icon: Folder, checked: !isFolderIcon(folder?.icon), radio: true, action: () => setIcon() },
           ...folderIconOptions.map(({ id, label }) => ({ label, icon: folderIconComponents[id], checked: folder?.icon === id, radio: true, action: () => setIcon(id) })),
         ],
       });
-      return [...entries, copyPath(target), deleteEntry(disabled, () => onDeleteFolder(target))];
+      return [...entries, copyPath(target), deleteEntry(() => page.deleteFolder(target))];
     }
     const { id, path } = menu;
     if (menu.kind === 'attachment') return [
-      { label: 'Open in new tab', icon: ExternalLink, disabled, action: () => contextAction(() => onOpenAttachmentInNewTab(id)) }, copyPath(path), {},
-      deleteEntry(disabled, () => onDeleteAttachment(id)),
+      { label: 'Open in new tab', icon: ExternalLink, disabled: transferring, action: () => contextAction(() => page.openAttachmentInNewTab(id)) }, copyPath(path), {},
+      deleteEntry(() => page.deleteAttachment(id)),
     ];
     const { pinned } = menu;
     return [
-      { label: 'Open', icon: FileText, disabled, action: () => contextAction(() => onSelectNote(id)) },
-      { label: pinned ? 'Unpin file' : 'Pin file', icon: Pin, checked: pinned, disabled, action: () => contextAction(() => onSetNotePinned(id, !pinned)) },
-      { label: 'Rename', icon: Pencil, disabled, action: () => void beginNaming({ action: 'rename-file', id }) }, copyPath(path), {},
-      { label: 'Export as', icon: Download, disabled, children: noteFormats.map(format => ({ label: format.label, action: () => contextAction(() => onExportFileAs(id, format.id)) })) },
-      { label: 'Copy as', icon: Copy, disabled, children: noteFormats.filter(format => format.copyable).map(format => ({ label: format.label, action: () => contextAction(() => onCopyFileAs(id, format.id)) })) }, {},
-      deleteEntry(disabled, () => onDeleteFile(id)),
+      { label: 'Open', icon: FileText, disabled: transferring, action: () => contextAction(() => page.selectNote(id)) },
+      { label: pinned ? 'Unpin file' : 'Pin file', icon: Pin, checked: pinned, disabled: transferring, action: () => contextAction(() => page.setNotePinned(id, !pinned)) },
+      { label: 'Rename', icon: Pencil, disabled: transferring, action: () => void beginNaming({ action: 'rename-file', id }) }, copyPath(path), {},
+      { label: 'Export as', icon: Download, disabled: transferring, children: noteFormats.map(format => ({ label: format.label, action: () => contextAction(() => page.exportNoteAs(id, format.id)) })) },
+      { label: 'Copy as', icon: Copy, disabled: transferring, children: noteFormats.filter(format => format.copyable).map(format => ({ label: format.label, action: () => contextAction(() => page.transfer.copyNoteAs(id, format.id)) })) }, {},
+      deleteEntry(() => page.deleteFile(id)),
     ];
   }
 
   function copyPath(path: string): MenuEntry {
-    return { label: 'Copy relative path', icon: Copy, action: () => contextAction(() => onCopyFilePath(path)) };
+    return { label: 'Copy relative path', icon: Copy, action: () => contextAction(() => page.fileTree.copyFilePath(path)) };
   }
 
-  function deleteEntry(disabled: boolean, action: () => void): MenuEntry {
-    return { label: 'Delete', icon: Trash2, danger: true, disabled, action: () => contextAction(action) };
+  function deleteEntry(action: () => void): MenuEntry {
+    return { label: 'Delete', icon: Trash2, danger: true, disabled: transferring, action: () => contextAction(action) };
   }
 
 	function handleWindowKeydown(event: KeyboardEvent): void {
@@ -703,7 +597,7 @@
 		if (event.key === 'Escape') {
 			if (contextMenu) closeContextMenu();
 			else if (naming && !namingBusy) cancelNaming();
-			else if (trashOpen && !paletteOpen && !findOpen) onToggleTrash();
+			else if (page.fileTree.trashOpen && !page.paletteOpen && !page.find.isOpen) page.fileTree.toggleTrash();
 		}
 	}
 
@@ -712,74 +606,74 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 <aside class="sidebar [overscroll-behavior-x:none] [grid-row:1_/_-1] [grid-column:1] flex flex-col min-h-0 pt-3 px-3 pb-2 [border-right:1px_solid_var(--line)] bg-sidebar [.sidebar-collapsed_&]:hidden [&_h1]:m-0 [&_h1]:[font-family:'Newsreader_Variable',_Georgia,_'Times_New_Roman',_serif] [&_h1]:text-ui-24 [&_h1]:font-medium [&_h1]:[letter-spacing:-0.035em] [.sidebar-right_&]:[grid-column:2] [.sidebar-right_&]:[border-right:0] [.sidebar-right_&]:[border-left:1px_solid_var(--line)] [@media((max-width:_900px))]:fixed! [@media((max-width:_900px))]:[inset:0_auto_0_0]! [@media((max-width:_900px))]:z-20! [@media((max-width:_900px))]:flex! [@media((max-width:_900px))]:w-64.5! [@media((max-width:_900px))]:[box-shadow:var(--shadow-panel)]! [@media((max-width:_900px))]:[transform:translateX(-105%)]! [@media((max-width:_900px))]:[transition:transform_0.22s_ease]! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:fixed! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:[inset:0_auto_0_0]! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:z-20! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:flex! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:w-64.5! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:[box-shadow:var(--shadow-panel)]! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:[transform:translateX(-105%)]! [@media((max-width:_900px))]:[.sidebar-collapsed_&]:[transition:transform_0.22s_ease]! [@media((max-width:_900px))]:[.sidebar-right_&]:[inset:0_0_0_auto]! [@media((max-width:_900px))]:[.sidebar-right_&]:[transform:translateX(105%)]! [@media((max-width:_900px))]:[.sidebar-right.sidebar-collapsed_&]:[inset:0_0_0_auto]! [@media((max-width:_900px))]:[.sidebar-right.sidebar-collapsed_&]:[transform:translateX(105%)]! [@media((max-width:_900px))]:[.sidebar-open_&]:[transform:translateX(0)]! [@media((max-width:_900px))]:[.sidebar-right.sidebar-open_&]:[transform:translateX(0)]!" aria-label="Notes" oncontextmenu={openSidebarContextMenu} bind:this={sidebarElement} ontouchstart={handleSidebarTouchStart} ontouchend={handleSidebarTouchEnd} ontouchcancel={() => (touchStart = undefined)}>
-	<div class="notes-heading flex items-center justify-between gap-1.5 mt-0 mr-1.75 mb-3 ml-1.75"><div class="notes-title flex items-center min-w-0 gap-1.75"><VaultSwitcher {vaults} {activeVaultId} disabled={transferState === 'working'} {onSelectVault} {onCreateVault} {onRenameVault} /></div><div class="notes-actions flex items-center gap-1.5"><button class="icon-button search-palette-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" type="button" aria-label="Open the command palette" aria-haspopup="listbox" aria-expanded={paletteOpen} aria-controls="command-palette" title={`Search notes and commands (${formatShortcut(shortcuts.commandPalette, primaryModifier)})`} onclick={onOpenPalette}><Search size={19} aria-hidden="true" /></button><button class="icon-button sidebar-toggle border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7 [touch-action:none] [-webkit-touch-callout:none] select-none" onpointerdown={onSidebarDragStart} aria-label="Hide notes sidebar" title={`Toggle sidebar (${formatShortcut(shortcuts.toggleSidebar, primaryModifier)})`} onclick={onToggleSidebar}><PanelLeft size={19} /></button></div></div>
-	{#if paletteOpen}
+	<div class="notes-heading flex items-center justify-between gap-1.5 mt-0 mr-1.75 mb-3 ml-1.75"><div class="notes-title flex items-center min-w-0 gap-1.75"><VaultSwitcher vaults={page.vaults} activeVaultId={page.activeVaultId} disabled={transferring} onSelectVault={page.selectVault} onCreateVault={page.createVault} onRenameVault={page.renameVault} /></div><div class="notes-actions flex items-center gap-1.5"><button class="icon-button search-palette-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" type="button" aria-label="Open the command palette" aria-haspopup="listbox" aria-expanded={page.paletteOpen} aria-controls="command-palette" title={`Search notes and commands (${formatShortcut(page.preferences.shortcuts.commandPalette, page.preferences.primaryModifier)})`} onclick={page.openPalette}><Search size={19} aria-hidden="true" /></button><button class="icon-button sidebar-toggle border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7 [touch-action:none] [-webkit-touch-callout:none] select-none" onpointerdown={page.startSidebarDrag} aria-label="Hide notes sidebar" title={`Toggle sidebar (${formatShortcut(page.preferences.shortcuts.toggleSidebar, page.preferences.primaryModifier)})`} onclick={page.toggleSidebar}><PanelLeft size={19} /></button></div></div>
+	{#if page.paletteOpen}
 		{#await Promise.all([import('./command-palette.svelte'), import('#lib/lazy-styles.ts').then((styles) => styles.loadMenuStyles())]) then [{ default: CommandPalette }]}
-		<CommandPalette items={paletteItems} controls={paletteControls} query={searchQuery} loading={searchPending} error={searchError} bind:searchInput onQueryChange={onSearch} onClose={onClosePalette} />
+		<CommandPalette items={page.paletteItems} controls={paletteControls} query={page.searchQuery} loading={page.searchPending} error={page.searchError} bind:searchInput={page.searchInput} onQueryChange={page.queueSearch} onClose={page.closePalette} />
 		{/await}
-	{:else if findOpen}
+	{:else if page.find.isOpen}
 		<FindReplace
-			query={findQuery}
-			replacement={findReplacement}
-			matchCase={findMatchCase}
-			wholeWord={findWholeWord}
-			matchCount={findMatchCount}
-			activeMatch={activeFindMatch}
-			canEdit={findCanEdit}
-			{primaryModifier}
-			bind:findInput
-			bind:replaceInput={findReplaceInput}
-			onQueryChange={onFindQueryChange}
-			onReplacementChange={onFindReplacementChange}
-			onMatchCaseChange={onFindMatchCaseChange}
-			onWholeWordChange={onFindWholeWordChange}
-			onPrevious={onFindPrevious}
-			onNext={onFindNext}
-			onReplace={onFindReplace}
-			onReplaceAll={onFindReplaceAll}
-			onClose={onCloseFind}
+			query={page.find.query}
+			replacement={page.find.replacement}
+			matchCase={page.find.matchCase}
+			wholeWord={page.find.wholeWord}
+			matchCount={page.find.matches.length}
+			activeMatch={page.find.activeMatch}
+			canEdit={page.findCanEdit}
+			primaryModifier={page.preferences.primaryModifier}
+			bind:findInput={page.find.input}
+			bind:replaceInput={page.find.replaceInput}
+			onQueryChange={page.find.setQuery}
+			onReplacementChange={page.find.setReplacement}
+			onMatchCaseChange={page.find.setMatchCase}
+			onWholeWordChange={page.find.setWholeWord}
+			onPrevious={page.find.previous}
+			onNext={page.find.next}
+			onReplace={page.find.replace}
+			onReplaceAll={page.find.replaceAll}
+			onClose={page.find.close}
 		/>
-	{:else if trashOpen}
+	{:else if page.fileTree.trashOpen}
 		<div class="sidebar-panel trash-panel flex-1 min-h-0 flex flex-col overflow-y-auto [scrollbar-width:thin]" aria-label="Trash">
 			<div class="trash-panel-header flex items-start justify-between gap-2 pt-2.75 pr-1 pb-1.5 pl-2.5">
 				<div class="trash-panel-title flex flex-col gap-0.5 [&_>_strong]:text-ink [&_>_strong]:text-ui-13 [&_>_strong]:[font-weight:650] [&_>_span]:text-faint [&_>_span]:text-ui-11"><strong>Trash</strong><span>Deleted notes stay here for 30 days.</span></div>
-				<button class="icon-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" type="button" aria-label="Close trash" title={`Close trash (${formatShortcut(shortcuts.openTrash, primaryModifier)})`} onclick={onToggleTrash}><X size={17} /></button>
+				<button class="icon-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" type="button" aria-label="Close trash" title={`Close trash (${formatShortcut(page.preferences.shortcuts.openTrash, page.preferences.primaryModifier)})`} onclick={page.fileTree.toggleTrash}><X size={17} /></button>
 			</div>
-			{#if trashedNotes.length === 0}
+			{#if page.trashedNotes.length === 0}
 				<div class="trash-empty py-1.5 px-2.5 text-faint text-ui-11">Trash is empty.</div>
 			{:else}
 				<ul class="trash-list flex-1 min-h-0 flex flex-col gap-0.5 m-0 pt-0 pr-1 pb-0 pl-0 overflow-y-auto [list-style:none] [scrollbar-width:thin]">
-					{#each trashedNotes as trashed (trashed.id)}
+					{#each page.trashedNotes as trashed (trashed.id)}
 						<li class="trash-row flex items-center gap-0.5 pt-0.5 pr-1 pb-0.5 pl-2.5 rounded-md [&:hover]:bg-subtle" title={trashedNoteDeletedLabel(trashed)}>
-							<button class="trash-name min-w-0 flex-1 flex items-center gap-2 py-1.5 px-1 border-0 bg-transparent text-ink-soft cursor-pointer text-ui-12 text-left [&_>_span]:min-w-0 [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap [&:hover]:text-ink" onclick={() => onRestoreFile(trashed.id)} title={`Restore ${noteLabel(trashed)}`}>
+							<button class="trash-name min-w-0 flex-1 flex items-center gap-2 py-1.5 px-1 border-0 bg-transparent text-ink-soft cursor-pointer text-ui-12 text-left [&_>_span]:min-w-0 [&_>_span]:overflow-hidden [&_>_span]:text-ellipsis [&_>_span]:whitespace-nowrap [&:hover]:text-ink" onclick={() => page.restoreFile(trashed.id)} title={`Restore ${noteLabel(trashed)}`}>
 								<FileText size={15} /><span>{noteLabel(trashed)}</span>
 							</button>
-							<button class="trash-icon-button grid flex-none place-items-center w-6.5 h-6.5 border-0 rounded-md bg-transparent text-faint cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed" aria-label={`Restore ${noteLabel(trashed)}`} title="Restore" disabled={transferState === 'working'} onclick={() => onRestoreFile(trashed.id)}><Undo2 size={14} /></button>
-							<button class="trash-icon-button danger grid flex-none place-items-center w-6.5 h-6.5 border-0 rounded-md bg-transparent text-faint cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed [.file-context-menu_button&]:text-danger [.file-context-menu_button&:hover:not(:disabled)]:bg-danger-bg [.file-context-menu_button&:hover:not(:disabled)]:text-danger [.trash-icon-button&:hover:not(:disabled)]:bg-danger-bg [.trash-icon-button&:hover:not(:disabled)]:text-danger [.settings-danger_button&]:border-danger-border [.settings-danger_button&]:bg-surface [.settings-danger_button&]:text-danger [.settings-danger_button&:hover]:border-accent-strong [.settings-danger_button&:hover]:text-danger-strong [.modal-actions_button&]:border-danger-solid [.modal-actions_button&]:bg-danger-solid [.modal-actions_button&]:[color:#fff]" aria-label={`Delete ${noteLabel(trashed)} forever`} title="Delete forever" disabled={transferState === 'working'} onclick={() => onPurgeFile(trashed.id)}><X size={14} /></button>
+							<button class="trash-icon-button grid flex-none place-items-center w-6.5 h-6.5 border-0 rounded-md bg-transparent text-faint cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed" aria-label={`Restore ${noteLabel(trashed)}`} title="Restore" disabled={transferring} onclick={() => page.restoreFile(trashed.id)}><Undo2 size={14} /></button>
+							<button class="trash-icon-button danger grid flex-none place-items-center w-6.5 h-6.5 border-0 rounded-md bg-transparent text-faint cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed [.file-context-menu_button&]:text-danger [.file-context-menu_button&:hover:not(:disabled)]:bg-danger-bg [.file-context-menu_button&:hover:not(:disabled)]:text-danger [.trash-icon-button&:hover:not(:disabled)]:bg-danger-bg [.trash-icon-button&:hover:not(:disabled)]:text-danger [.settings-danger_button&]:border-danger-border [.settings-danger_button&]:bg-surface [.settings-danger_button&]:text-danger [.settings-danger_button&:hover]:border-accent-strong [.settings-danger_button&:hover]:text-danger-strong [.modal-actions_button&]:border-danger-solid [.modal-actions_button&]:bg-danger-solid [.modal-actions_button&]:[color:#fff]" aria-label={`Delete ${noteLabel(trashed)} forever`} title="Delete forever" disabled={transferring} onclick={() => page.purgeFile(trashed.id)}><X size={14} /></button>
 						</li>
 					{/each}
 				</ul>
-				<button class="trash-empty-button [align-self:flex-start] mt-0.5 mr-0 mb-0.5 ml-2.5 py-1.25 px-2.25 border border-line rounded-md bg-transparent text-danger cursor-pointer text-ui-11 [&:hover:not(:disabled)]:bg-danger-bg [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed" disabled={transferState === 'working'} onclick={onEmptyTrash}>Empty trash</button>
+				<button class="trash-empty-button [align-self:flex-start] mt-0.5 mr-0 mb-0.5 ml-2.5 py-1.25 px-2.25 border border-line rounded-md bg-transparent text-danger cursor-pointer text-ui-11 [&:hover:not(:disabled)]:bg-danger-bg [&:disabled]:opacity-45 [&:disabled]:cursor-not-allowed" disabled={transferring} onclick={page.emptyTrash}>Empty trash</button>
 			{/if}
 		</div>
 	{:else}
 		<div class="sidebar-panel files-panel flex-1 min-h-0 flex flex-col" bind:this={swipePanel}>
 			<div class="file-toolbar flex items-center justify-between gap-2 min-h-7.75 pt-1 px-1.5 pb-0.75">
-				<div class="result-count [.file-toolbar_&]:p-0 pt-2.75 px-2.5 pb-1.5 text-faint text-ui-10 [font-weight:650] [letter-spacing:0.1em] uppercase" aria-live="polite">{results.length} {results.length === 1 ? 'note' : 'notes'}</div>
+				<div class="result-count [.file-toolbar_&]:p-0 pt-2.75 px-2.5 pb-1.5 text-faint text-ui-10 [font-weight:650] [letter-spacing:0.1em] uppercase" aria-live="polite">{page.results.length} {page.results.length === 1 ? 'note' : 'notes'}</div>
 				<div class="file-actions flex items-center gap-0.5" aria-label="File actions">
-					<button class="file-action w-6.75 h-6.75 grid place-items-center border-0 rounded-md bg-transparent text-muted cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:text-faint [&:disabled]:cursor-not-allowed" aria-label="New file" title="New file" disabled={transferState === 'working'} onclick={() => void beginNaming({ action: 'create-file', parentPath: '' })}><FilePlus2 size={16} /></button>
-					<button class="file-action w-6.75 h-6.75 grid place-items-center border-0 rounded-md bg-transparent text-muted cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:text-faint [&:disabled]:cursor-not-allowed" aria-label="New folder" title="New folder" disabled={transferState === 'working'} onclick={() => void beginNaming({ action: 'create-folder', parentPath: '' })}><FolderPlus size={16} /></button>
+					<button class="file-action w-6.75 h-6.75 grid place-items-center border-0 rounded-md bg-transparent text-muted cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:text-faint [&:disabled]:cursor-not-allowed" aria-label="New file" title="New file" disabled={transferring} onclick={() => void beginNaming({ action: 'create-file', parentPath: '' })}><FilePlus2 size={16} /></button>
+					<button class="file-action w-6.75 h-6.75 grid place-items-center border-0 rounded-md bg-transparent text-muted cursor-pointer [&:hover:not(:disabled)]:bg-subtle-strong [&:hover:not(:disabled)]:text-ink [&:disabled]:text-faint [&:disabled]:cursor-not-allowed" aria-label="New folder" title="New folder" disabled={transferring} onclick={() => void beginNaming({ action: 'create-folder', parentPath: '' })}><FolderPlus size={16} /></button>
 				</div>
 			</div>
 			<div class="sidebar-sort flex gap-1.5 py-1.5 px-3 [&_select]:min-w-0 [&_select]:flex-1 [&_select]:border [&_select]:border-line [&_select]:rounded-md [&_select]:p-1 [&_select]:bg-surface [&_select]:text-muted [&_select]:text-ui-11">
-        <select aria-label="Sort notes by" value={sidebarSort.by} onchange={(event) => onSidebarSort({ ...sidebarSort, by: event.currentTarget.value as SidebarSort['by'] })}>
+        <select aria-label="Sort notes by" value={page.preferences.sidebarSort.by} onchange={(event) => page.preferences.setSidebarSort({ ...page.preferences.sidebarSort, by: event.currentTarget.value as SidebarSort['by'] })}>
           <option value="name">Name</option><option value="updatedAt">Modified date</option><option value="createdAt">Created date</option>
         </select>
-        <select aria-label="Sort direction" value={sidebarSort.direction} onchange={(event) => onSidebarSort({ ...sidebarSort, direction: event.currentTarget.value as SidebarSort['direction'] })}>
+        <select aria-label="Sort direction" value={page.preferences.sidebarSort.direction} onchange={(event) => page.preferences.setSidebarSort({ ...page.preferences.sidebarSort, direction: event.currentTarget.value as SidebarSort['direction'] })}>
           <option value="asc">Ascending</option><option value="desc">Descending</option>
         </select>
       </div>
-      <nav class="note-list [.sidebar_&]:flex-1 [.sidebar_&]:min-h-0 [.sidebar_&]:flex [.sidebar_&]:flex-col [.sidebar_&]:gap-0.5 [.sidebar_&]:[margin-inline:-5px] [.sidebar_&]:pt-0.5 [.sidebar_&]:px-0 [.sidebar_&]:pb-2 [.sidebar_&]:overflow-y-auto [.sidebar_&]:[scrollbar-width:thin] [.sidebar_&.drop-target]:[outline:1px_dashed_var(--focus-border)] [.sidebar_&.drop-target]:[outline-offset:-2px] [.sidebar_&.drop-target]:rounded-lg [.sidebar_&.drop-target]:bg-subtle" class:drop-target={dropTargetPath === ''} bind:this={noteList} oncontextmenu={(event) => openContextMenu(event, { kind: 'root' })} ondragover={(event) => keepDropTarget(event, '')} ondragleave={(event) => clearDropTarget(event, '')} ondrop={(event) => dropOnFolder(event, '')}>
+      <nav class="note-list [.sidebar_&]:flex-1 [.sidebar_&]:min-h-0 [.sidebar_&]:flex [.sidebar_&]:flex-col [.sidebar_&]:gap-0.5 [.sidebar_&]:[margin-inline:-5px] [.sidebar_&]:pt-0.5 [.sidebar_&]:px-0 [.sidebar_&]:pb-2 [.sidebar_&]:overflow-y-auto [.sidebar_&]:[scrollbar-width:thin] [.sidebar_&.drop-target]:[outline:1px_dashed_var(--focus-border)] [.sidebar_&.drop-target]:[outline-offset:-2px] [.sidebar_&.drop-target]:rounded-lg [.sidebar_&.drop-target]:bg-subtle" class:drop-target={dropTargetPath === ''} bind:this={page.noteList} oncontextmenu={(event) => openContextMenu(event, { kind: 'root' })} ondragover={(event) => keepDropTarget(event, '')} ondragleave={(event) => clearDropTarget(event, '')} ondrop={(event) => dropOnFolder(event, '')}>
 				{#if naming && (naming.action === 'create-file' || naming.action === 'create-folder')}
 					<div class="file-naming-row [&_input]:min-w-0 [&_input]:w-full [&_input]:h-6 [&_input]:py-0.5 [&_input]:px-1.5 [&_input]:border [&_input]:border-focus-border [&_input]:rounded-sm [&_input]:outline-none [&_input]:bg-surface [&_input]:text-ink [&_input]:text-ui-12 [&_input]:flex-1 flex items-center gap-2.25 min-h-8.5 py-1.25 px-2.5 [padding-left:calc(10px_+_(var(--tree-depth)_*_14px))] text-accent-quiet" style={`--tree-depth: ${naming.parentPath ? 1 : 0}`}>
 						{#if naming.action === 'create-folder'}<Folder size={16} />{:else}<FileText size={16} />{/if}
@@ -787,10 +681,10 @@
 					</div>
 				{/if}
 				{#if treeRows.length === 0 && !(naming && (naming.action === 'create-file' || naming.action === 'create-folder'))}
-					{#if !notesLoaded && !storageError}
+					{#if !page.notesLoaded && !page.storageError}
 						<div class="empty-results flex flex-col items-center py-7.5 px-3 text-faint text-center [&_svg]:text-faint [&_strong]:mt-2.25 [&_strong]:text-muted [&_strong]:text-ui-12 [&_span]:mt-1 [&_span]:text-ui-10 [&_span]:[line-height:1.4] [&_button]:mt-3 [&_button]:h-7.25 [&_button]:inline-flex [&_button]:items-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.5 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-11 [&_button:hover]:border-line-hover [&_button:hover]:text-ink"><LoaderCircle class="spin [animation:spin_0.9s_linear_infinite]" size={20} /><strong>Opening your vault…</strong><span>Notes are read from this device.</span></div>
 					{:else}
-						<div class="empty-results flex flex-col items-center py-7.5 px-3 text-faint text-center [&_svg]:text-faint [&_strong]:mt-2.25 [&_strong]:text-muted [&_strong]:text-ui-12 [&_span]:mt-1 [&_span]:text-ui-10 [&_span]:[line-height:1.4] [&_button]:mt-3 [&_button]:h-7.25 [&_button]:inline-flex [&_button]:items-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.5 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-11 [&_button:hover]:border-line-hover [&_button:hover]:text-ink"><FileText size={20} /><strong>No notes yet</strong><span>Your first note is one keystroke away.</span><button onclick={onCreateNote}><Plus size={13} /> New note</button></div>
+						<div class="empty-results flex flex-col items-center py-7.5 px-3 text-faint text-center [&_svg]:text-faint [&_strong]:mt-2.25 [&_strong]:text-muted [&_strong]:text-ui-12 [&_span]:mt-1 [&_span]:text-ui-10 [&_span]:[line-height:1.4] [&_button]:mt-3 [&_button]:h-7.25 [&_button]:inline-flex [&_button]:items-center [&_button]:gap-1.5 [&_button]:py-0 [&_button]:px-2.5 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-11 [&_button:hover]:border-line-hover [&_button:hover]:text-ink"><FileText size={20} /><strong>No notes yet</strong><span>Your first note is one keystroke away.</span><button onclick={() => page.createNote()}><Plus size={13} /> New note</button></div>
 					{/if}
 				{:else}
 					{#each treeRows as row (row.key)}
@@ -807,7 +701,7 @@
 								aria-expanded={row.expanded}
 								title={row.attachments ? 'Attachments — right-click or long-press to rename or delete' : 'Drag to move folder — right-click or long-press for options'}
 								draggable={row.attachments ? undefined : 'true'}
-								disabled={row.attachments ? undefined : transferState === 'working'}
+								disabled={row.attachments ? undefined : transferring}
 								onclick={() => handleRowClick(() => toggleFolder(row.path))}
 								oncontextmenu={(event) => openContextMenu(event, { kind: 'folder', path: row.path })}
 								ontouchstart={(event) => handleRowTouchStart(event, { kind: 'folder', path: row.path })}
@@ -823,11 +717,11 @@
 								<span class="file-tree-caret w-3.25 h-4 grid [flex:0_0_13px] place-items-center text-faint [&_>_span]:w-0.75 [&_>_span]:h-0.75 [&_>_span]:rounded-full [&_>_span]:bg-faint">{#if row.hasChildren}{#if row.expanded}<ChevronDown size={13} />{:else}<ChevronRight size={13} />{/if}{:else}<span></span>{/if}</span><Icon size={16} /><span class="file-tree-name flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{row.label}</span>{#if row.pinned}<Pin class="folder-pin-indicator [.folder-row_>_&]:flex-none [.folder-row_>_&]:ml-auto [.folder-row_>_&]:text-accent" size={13} aria-label="Pinned" />{/if}
 							</button>
 						{:else if row.kind === 'attachment'}
-							<button class="file file-tree-row attachment-row relative w-full flex items-center gap-2.25 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&:hover]:bg-subtle [&.active]:bg-selected [&.active]:text-ink [&.active]:[font-weight:550] [&.active::before]:[content:''] [&.active::before]:absolute [&.active::before]:left-0 [&.active::before]:w-0.5 [&.active::before]:h-4.5 [&.active::before]:rounded-sm [&.active::before]:bg-accent [&_svg]:text-faint [&_span]:min-w-0 [&_span]:block [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-12 [&_strong]:[font-weight:560] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.75 [&_small]:text-faint [&_small]:text-ui-10 [&_small]:[font-weight:400] [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))]" data-attachment-path={row.path} style={`--tree-depth: ${row.depth}`} title={`Open ${row.label}`} onclick={() => onOpenAttachment(row.attachment.id)} oncontextmenu={(event) => openAttachmentContextMenu(event, row.attachment)}>
+							<button class="file file-tree-row attachment-row relative w-full flex items-center gap-2.25 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&:hover]:bg-subtle [&.active]:bg-selected [&.active]:text-ink [&.active]:[font-weight:550] [&.active::before]:[content:''] [&.active::before]:absolute [&.active::before]:left-0 [&.active::before]:w-0.5 [&.active::before]:h-4.5 [&.active::before]:rounded-sm [&.active::before]:bg-accent [&_svg]:text-faint [&_span]:min-w-0 [&_span]:block [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-12 [&_strong]:[font-weight:560] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.75 [&_small]:text-faint [&_small]:text-ui-10 [&_small]:[font-weight:400] [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))]" data-attachment-path={row.path} style={`--tree-depth: ${row.depth}`} title={`Open ${row.label}`} onclick={() => page.previewAttachment(row.attachment.id)} oncontextmenu={(event) => openAttachmentContextMenu(event, row.attachment)}>
 								{#if row.attachment.type.startsWith('image/')}<Image size={16} />{:else}<Paperclip size={16} />{/if}<span><strong>{row.label}</strong></span>
 							</button>
 						{:else}
-							<button class="file file-tree-row relative w-full flex items-center gap-2.25 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&:hover]:bg-subtle [&.active]:bg-selected [&.active]:text-ink [&.active]:[font-weight:550] [&.active::before]:[content:''] [&.active::before]:absolute [&.active::before]:left-0 [&.active::before]:w-0.5 [&.active::before]:h-4.5 [&.active::before]:rounded-sm [&.active::before]:bg-accent [&_svg]:text-faint [&_span]:min-w-0 [&_span]:block [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-12 [&_strong]:[font-weight:560] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.75 [&_small]:text-faint [&_small]:text-ui-10 [&_small]:[font-weight:400] [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))]" class:active={row.result.note.id === activeNoteId} class:dragging={draggedEntry?.kind === 'file' && draggedEntry.id === row.result.note.id} data-file-path={row.path} data-file-pinned={row.result.note.pinned ? 'true' : undefined} style={`--tree-depth: ${row.depth}`} aria-current={row.result.note.id === activeNoteId ? 'true' : undefined} title="Drag to move file — right-click or long-press for options" draggable="true" disabled={transferState === 'working'} onkeydown={onMoveNoteFocus} onclick={() => handleRowClick(() => onSelectNote(row.result.note.id))} oncontextmenu={(event) => openContextMenu(event, fileMenu(row.result))} ontouchstart={(event) => handleRowTouchStart(event, fileMenu(row.result))} ontouchmove={handleRowTouchMove} ontouchend={clearLongPress} ontouchcancel={clearLongPress} ondragstart={(event) => startDrag(event, { kind: 'file', id: row.result.note.id, path: row.path })} ondragend={endDrag}>
+							<button class="file file-tree-row relative w-full flex items-center gap-2.25 py-2.25 px-2.5 border-0 rounded-md bg-transparent text-ink-soft cursor-pointer text-ui-13 text-left [&:hover]:bg-subtle [&.active]:bg-selected [&.active]:text-ink [&.active]:[font-weight:550] [&.active::before]:[content:''] [&.active::before]:absolute [&.active::before]:left-0 [&.active::before]:w-0.5 [&.active::before]:h-4.5 [&.active::before]:rounded-sm [&.active::before]:bg-accent [&_svg]:text-faint [&_span]:min-w-0 [&_span]:block [&_span]:flex-1 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:text-ui-12 [&_strong]:[font-weight:560] [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap [&_small]:mt-0.75 [&_small]:text-faint [&_small]:text-ui-10 [&_small]:[font-weight:400] [--tree-depth:0] [-webkit-touch-callout:none] [-webkit-user-select:none] select-none [touch-action:manipulation] [&[draggable='true']]:cursor-grab [&[draggable='true']:active]:cursor-grabbing [&.dragging]:opacity-45 [&.drop-target]:bg-selected [&.drop-target]:[box-shadow:inset_0_0_0_1px_var(--focus-border)] [.file&]:[padding-left:calc(10px_+_(var(--tree-depth)_*_14px))]" class:active={row.result.note.id === page.activeNoteId} class:dragging={draggedEntry?.kind === 'file' && draggedEntry.id === row.result.note.id} data-file-path={row.path} data-file-pinned={row.result.note.pinned ? 'true' : undefined} style={`--tree-depth: ${row.depth}`} aria-current={row.result.note.id === page.activeNoteId ? 'true' : undefined} title="Drag to move file — right-click or long-press for options" draggable="true" disabled={transferring} onkeydown={page.moveNoteFocus} onclick={() => handleRowClick(() => page.selectNote(row.result.note.id))} oncontextmenu={(event) => openContextMenu(event, fileMenu(row.result))} ontouchstart={(event) => handleRowTouchStart(event, fileMenu(row.result))} ontouchmove={handleRowTouchMove} ontouchend={clearLongPress} ontouchcancel={clearLongPress} ondragstart={(event) => startDrag(event, { kind: 'file', id: row.result.note.id, path: row.path })} ondragend={endDrag}>
 								<FileText size={16} /><span>{#if naming?.action === 'rename-file' && naming.id === row.result.note.id}<input class="file-inline-input min-w-0 w-full h-6 py-0.5 px-1.5 border border-focus-border rounded-sm outline-none bg-surface text-ink text-ui-12" bind:this={namingInput} bind:value={draftName} aria-label="File name" spellcheck="false" disabled={namingBusy} aria-invalid={Boolean(namingError)} title={namingError || undefined} onblur={commitNaming} onkeydown={handleNamingKeydown} />{:else}<strong>{row.label}</strong>{/if}</span>{#if row.result.note.pinned}<Pin class="file-pin-indicator [.file_>_&]:flex-none [.file_>_&]:text-accent" size={13} aria-label="Pinned" />{/if}
 							</button>
 					{/if}
@@ -841,19 +735,19 @@
                 {/key}
               {/await}
             {/if}
-			{#if notePageCount > 1}
+			{#if page.notePageCount > 1}
 				<div class="note-pagination flex items-center justify-between gap-1.5 pt-2.25 px-1 pb-0 [border-top:1px_solid_var(--line-soft)] text-faint text-ui-10 [&_button]:py-1.25 [&_button]:px-1.75 [&_button]:border [&_button]:border-line [&_button]:rounded-md [&_button]:bg-surface [&_button]:text-muted [&_button]:cursor-pointer [&_button]:text-ui-10 [&_button:hover:not(:disabled)]:border-line-hover [&_button:hover:not(:disabled)]:text-ink [&_button:disabled]:opacity-45 [&_button:disabled]:cursor-not-allowed" aria-label="Note list pages">
-					<button disabled={notePage === 0} onclick={() => onChangePage(notePage - 1)}>Previous</button>
-					<span>Page {notePage + 1} of {notePageCount}</span>
-					<button disabled={notePage === notePageCount - 1} onclick={() => onChangePage(notePage + 1)}>Next</button>
+					<button disabled={page.notePage === 0} onclick={() => page.changeNotePage(page.notePage - 1)}>Previous</button>
+					<span>Page {page.notePage + 1} of {page.notePageCount}</span>
+					<button disabled={page.notePage === page.notePageCount - 1} onclick={() => page.changeNotePage(page.notePage + 1)}>Next</button>
 				</div>
 			{/if}
 		</div>
 	{/if}
-	{#if vaults.length > 1 && !paletteOpen}
+	{#if page.vaults.length > 1 && !page.paletteOpen}
 		<div class="vault-dots flex justify-center gap-0.5 pt-2 px-1 pb-1 [&_button]:grid [&_button]:place-items-center [&_button]:w-4 [&_button]:h-4 [&_button]:p-0 [&_button]:border-0 [&_button]:[background:none] [&_button]:cursor-pointer [&_button::after]:[content:''] [&_button::after]:w-1.5 [&_button::after]:h-1.5 [&_button::after]:rounded-3xl [&_button::after]:bg-line-soft [&_button::after]:[transition:background_150ms,_transform_150ms] [&_button:hover::after]:bg-faint [&_button.active::after]:bg-faint [&_button.active::after]:[transform:scale(1.25)]" role="tablist" aria-label="Vaults (swipe the sidebar, or use the mouse back and forward buttons, to switch)">
-			{#each vaults as vault (vault.id)}
-				<button role="tab" aria-selected={vault.id === activeVaultId} aria-label={vault.name} title={vault.name} class:active={vault.id === activeVaultId} disabled={transferState === 'working'} onclick={() => { if (vault.id !== activeVaultId) onSelectVault(vault.id); }}></button>
+			{#each page.vaults as vault (vault.id)}
+				<button role="tab" aria-selected={vault.id === page.activeVaultId} aria-label={vault.name} title={vault.name} class:active={vault.id === page.activeVaultId} disabled={transferring} onclick={() => { if (vault.id !== page.activeVaultId) page.selectVault(vault.id); }}></button>
 			{/each}
 		</div>
 	{/if}
@@ -861,11 +755,11 @@
 		<button
 			class="doc-status h-7 flex items-center gap-1.75 border-0 rounded-md bg-transparent text-faint text-ui-11 whitespace-nowrap pt-0 pr-2 pb-0 pl-1 cursor-pointer no-underline [&:hover]:bg-subtle [&:hover]:text-muted [&[data-tone='error']]:text-danger [&.offline]:text-muted [.sidebar-footer_&]:overflow-hidden"
 			data-tone={docStatusTone}
-			class:offline={!isOnline}
-			title={githubState === 'connected' && githubUser ? `Synced as @${githubUser.login}` : githubMessage || 'Notes are saved on this device'}
-			aria-label={`${wordLabel}${readingMinutes ? `, ${readingMinutes} minute reading time` : ''}, ${docStatusLabel}. Open local storage settings.`}
-			onclick={onOpenStorageSettings}
-		><span class="doc-status-text flex min-w-0"><span class="min-w-0 shrink-[1000] overflow-hidden text-ellipsis">{wordLabel}{readingMinutes ? ` · ${readingMinutes} min` : ''}</span><span class="doc-status-state min-w-0 overflow-hidden text-ellipsis [white-space:pre]">{` · ${docStatusLabel}`}</span></span><i class="doc-status-dot w-1.25 h-1.25 flex-none rounded-full bg-faint opacity-70 [.doc-status[data-tone='ok']_&]:[background:var(--ok,_#4caf7d)] [.doc-status[data-tone='ok']_&]:opacity-100 [.doc-status[data-tone='busy']_&]:[background:var(--warn,_#d9a13b)] [.doc-status[data-tone='busy']_&]:opacity-100 [.doc-status[data-tone='error']_&]:bg-danger [.doc-status[data-tone='error']_&]:opacity-100" aria-hidden="true"></i></button>
-		<button class="icon-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} aria-controls="settings-dialog" title="Settings" onclick={onOpenSettings}><Settings size={18} /></button>
+			class:offline={!page.isOnline}
+			title={page.github.githubState === 'connected' && page.github.githubUser ? `Synced as @${page.github.githubUser.login}` : page.github.githubMessage || 'Notes are saved on this device'}
+			aria-label={`${wordLabel}${page.readingMinutes ? `, ${page.readingMinutes} minute reading time` : ''}, ${docStatusLabel}. Open local storage settings.`}
+			onclick={() => page.openSettings('storage')}
+		><span class="doc-status-text flex min-w-0"><span class="min-w-0 shrink-[1000] overflow-hidden text-ellipsis">{wordLabel}{page.readingMinutes ? ` · ${page.readingMinutes} min` : ''}</span><span class="doc-status-state min-w-0 overflow-hidden text-ellipsis [white-space:pre]">{` · ${docStatusLabel}`}</span></span><i class="doc-status-dot w-1.25 h-1.25 flex-none rounded-full bg-faint opacity-70 [.doc-status[data-tone='ok']_&]:[background:var(--ok,_#4caf7d)] [.doc-status[data-tone='ok']_&]:opacity-100 [.doc-status[data-tone='busy']_&]:[background:var(--warn,_#d9a13b)] [.doc-status[data-tone='busy']_&]:opacity-100 [.doc-status[data-tone='error']_&]:bg-danger [.doc-status[data-tone='error']_&]:opacity-100" aria-hidden="true"></i></button>
+		<button class="icon-button border-0 bg-transparent cursor-pointer w-8.5 h-8.5 grid place-items-center rounded-md text-muted [transition:background_0.15s_ease,_color_0.15s_ease] [&:hover]:bg-subtle-strong [&:hover]:text-ink [.sidebar-footer_&]:w-7 [.sidebar-footer_&]:h-7" aria-label="Settings" aria-haspopup="dialog" aria-expanded={page.settingsOpen} aria-controls="settings-dialog" title="Settings" onclick={() => page.openSettings('editor')}><Settings size={18} /></button>
 	</div>
 </aside>
