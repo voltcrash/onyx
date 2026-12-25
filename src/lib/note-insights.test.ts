@@ -1,6 +1,6 @@
 import * as source from "./markdown-source.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { findUnlinkedMentions, noteOutline } from "./note-insights.ts";
+import { currentHeading, findUnlinkedMentions, noteOutline } from "./note-insights.ts";
 
 describe("note insights", () => {
   it("extracts ATX and setext headings with source ranges, ignoring fenced examples", () => {
@@ -65,4 +65,12 @@ it("does not suggest linking part of a word with combining marks", () => {
   expect(
     findUnlinkedMentions("cafe\u0301 cafe", ["cafe"]).map(({ start, end }) => [start, end]),
   ).toEqual([[6, 10]]);
+});
+
+it("follows an outline entry when headings were added or removed since it was shown", () => {
+  const older = noteOutline("# Plan\n\n## Notes\n\n## Notes\n");
+  const edited = noteOutline("# New\n\n# Plan\n\n## Notes\n\ntext\n\n## Notes\n");
+  expect(currentHeading(older, 0, edited)).toBe(edited[1]);
+  expect(currentHeading(older, 2, edited)).toBe(edited[3]);
+  expect(currentHeading(older, 2, noteOutline("# Plan\n\n## Notes\n"))).toBeUndefined();
 });

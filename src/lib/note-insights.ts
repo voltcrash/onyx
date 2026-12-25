@@ -39,6 +39,18 @@ export function headingsOf(tree: SourceNode): NoteHeading[] {
   return headings;
 }
 
+/** Finds the heading at `index` of an older outline in the current one, if it is still there. */
+export function currentHeading(
+  older: NoteHeading[],
+  index: number,
+  current: NoteHeading[],
+): NoteHeading | undefined {
+  const heading = older[index];
+  const matches = ({ text, depth }: NoteHeading) =>
+    text === heading?.text && depth === heading.depth;
+  return current.filter(matches)[older.slice(0, index).filter(matches).length];
+}
+
 export function findUnlinkedMentions(markdown: string, names: string[]): NoteMention[] {
   const unique = [...new Set(names.filter((name) => name.trim()))].sort(
     (a, b) => b.length - a.length,

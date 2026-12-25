@@ -4,7 +4,12 @@ import themeCatalog from "#lib/theme-catalog.json";
 import { createDraftController } from "./draft-controller.svelte.ts";
 import { compareSidebarNotes } from "#lib/sidebar-sort.ts";
 import { createNoteCreationController } from "./note-creation-controller.svelte.ts";
-import { noteOutline, type NoteMention, type NoteHeading } from "#lib/note-insights.ts";
+import {
+  currentHeading,
+  noteOutline,
+  type NoteMention,
+  type NoteHeading,
+} from "#lib/note-insights.ts";
 import { createHistoryController } from "./history-controller.svelte.ts";
 import { createFileTreeController } from "./file-tree-controller.svelte.ts";
 import { createPreferencesController } from "./preferences-controller.svelte.ts";
@@ -1594,7 +1599,10 @@ export function createPageController() {
   }
 
   async function navigateOutline(heading: NoteHeading, index: number): Promise<void> {
-    const current = preview.outlineSource === markdown ? heading : noteOutline(markdown)[index];
+    const current =
+      preview.outlineSource === markdown
+        ? heading
+        : currentHeading(preview.outline, index, noteOutline(markdown));
     if (!current) return;
     editor?.revealRange(current.start, current.end);
     await tick();
