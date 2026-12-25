@@ -86,7 +86,7 @@ import {
 import { createFindReplace } from "./find-replace.svelte.ts";
 import { createPreviewRenderer } from "./preview-renderer.svelte.ts";
 import { createConfirmation } from "./confirmation.svelte.ts";
-import { resolveWikiLink, splitWikiTarget } from "#lib/wikilinks.ts";
+import { createWikiLinkResolver, splitWikiTarget } from "#lib/wikilinks.ts";
 import { paletteCommands, type PaletteActions, type PaletteCommand } from "./palette-commands.ts";
 
 import { createNoteOutput } from "#lib/note-output.ts";
@@ -1546,7 +1546,7 @@ export function createPageController() {
       await navigateToNote(activeNoteId, fragment);
       return;
     }
-    const note = resolveWikiLink(await listNotesForLinks(), name, activeNoteSourcePath);
+    const note = createWikiLinkResolver(await listNotesForLinks())(name, activeNoteSourcePath);
     if (note) {
       await navigateToNote(note.id, fragment);
       return;

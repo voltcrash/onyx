@@ -15,10 +15,10 @@ import {
 } from "../markdown-utils.js";
 import { isPathWithin, movePath, noteFilePath, parentPath } from "../paths.js";
 import {
+  createWikiLinkMover,
   createWikiLinkResolver,
   linksReach,
   noteLinks,
-  rewriteMovedWikiLinks,
   type NoteLinks,
 } from "../wikilinks.js";
 import { extractTags, normalizeTag, parseSearchQuery } from "../tags.js";
@@ -806,23 +806,12 @@ export class Vault {
           )
           .map((attachment) => attachment.sourcePath!.toLocaleLowerCase()),
       );
-      const resolvePrevious = createWikiLinkResolver(previousNotes);
-      const resolveNext = createWikiLinkResolver(nextNotes);
-      const nextById = new Map(nextNotes.map((candidate) => [candidate.id, candidate]));
+      const moveWikiLinks = createWikiLinkMover(previousNotes, nextNotes);
       for (const linkingNote of nextNotes) {
         const oldPath = linkingNote.id === noteId ? previousPath : noteFilePath(linkingNote);
         const newPath = noteFilePath(linkingNote);
         linkingNote.markdown = rewriteLocalLinks(
-          rewriteMovedWikiLinks(
-            linkingNote.markdown,
-            previousNotes,
-            nextNotes,
-            oldPath,
-            newPath,
-            resolvePrevious,
-            resolveNext,
-            nextById,
-          ),
+          moveWikiLinks(linkingNote.markdown, oldPath, newPath),
           oldPath,
           newPath,
           (path) => {
@@ -897,9 +886,7 @@ export class Vault {
         }
       }
       assertMovedAttachmentPaths(tree.attachments, movedAttachmentIds);
-      const resolvePrevious = createWikiLinkResolver(previousNotes);
-      const resolveNext = createWikiLinkResolver(nextNotes);
-      const nextById = new Map(nextNotes.map((candidate) => [candidate.id, candidate]));
+      const moveWikiLinks = createWikiLinkMover(previousNotes, nextNotes);
       for (const note of tree.notes) {
         if (note.deletedAt) continue;
         const previousPath = noteFilePath(note);
@@ -907,16 +894,7 @@ export class Vault {
           ? movePath(previousPath, from, to)
           : previousPath;
         note.markdown = rewriteLocalLinks(
-          rewriteMovedWikiLinks(
-            note.markdown,
-            previousNotes,
-            nextNotes,
-            previousPath,
-            nextPath,
-            resolvePrevious,
-            resolveNext,
-            nextById,
-          ),
+          moveWikiLinks(note.markdown, previousPath, nextPath),
           previousPath,
           nextPath,
           (path) =>
