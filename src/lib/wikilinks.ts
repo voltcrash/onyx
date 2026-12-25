@@ -208,15 +208,16 @@ export function stripCode(markdown: string): string {
   return parts.join("");
 }
 
-/** Whether `markdown`, the text of the note at `sourcePath`, links to `target`. */
-export function linksToNote<T extends LinkableNote>(
-  markdown: string,
-  sourcePath: string,
-  target: T,
-  notes: T[],
-  resolve = (name: string, fromPath?: string) => resolveWikiLink(notes, name, fromPath),
-): boolean {
-  if (!markdown.includes("[[") && !/\]\s*[:(]/.test(markdown)) return false;
+/** What a note links to, before its links are resolved against the vault. */
+export interface NoteLinks {
+  wikiNames: string[];
+  relativePaths: string[];
+}
+
+/** The wiki links and relative Markdown links in a note's text. */
+export function noteLinks(markdown: string): NoteLinks {
+  const links: NoteLinks = { wikiNames: [], relativePaths: [] };
+  if (!markdown.includes("[[") && !/\]\s*[:(]/.test(markdown)) return links;
   const tree = parseMarkdownSource(markdown);
   const definitions = new Map<string, string>();
   visitProse(tree, (node) => {
@@ -229,10 +230,7 @@ export function linksToNote<T extends LinkableNote>(
       definitions.set(node.identifier, node.url);
     }
   });
-  const targetPath = noteFilePath(target).toLocaleLowerCase();
-  let found = false;
   visitProse(tree, (node: SourceNode) => {
-    if (found) return false;
     if (node.type === "text") {
       for (const match of (node.value ?? "").matchAll(WIKI_LINK)) {
         if (
@@ -242,7 +240,7 @@ export function linksToNote<T extends LinkableNote>(
         )
           continue;
         const { name } = splitWikiTarget(match[2]!);
-        if (name && resolve(name, sourcePath)?.id === target.id) found = true;
+        if (name) links.wikiNames.push(name);
       }
     }
     const destination =
@@ -254,13 +252,26 @@ export function linksToNote<T extends LinkableNote>(
     if (!destination) return;
     const path = destination.replace(/[?#].*$/, "");
     if (!isMarkdownPath(path) || /^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(path)) return;
-    if (
-      resolveRelativePath(parentPath(sourcePath), decodePath(path))?.toLocaleLowerCase() ===
-      targetPath
-    )
-      found = true;
+    links.relativePaths.push(decodePath(path));
   });
-  return found;
+  return links;
+}
+
+/** Whether `links`, found in the note at `sourcePath`, lead to `target`. */
+export function linksReach<T extends LinkableNote>(
+  links: NoteLinks,
+  sourcePath: string,
+  target: T,
+  resolve: WikiLinkResolver<T>,
+): boolean {
+  const targetPath = noteFilePath(target).toLocaleLowerCase();
+  const folder = parentPath(sourcePath);
+  return (
+    links.wikiNames.some((name) => resolve(name, sourcePath)?.id === target.id) ||
+    links.relativePaths.some(
+      (path) => resolveRelativePath(folder, path)?.toLocaleLowerCase() === targetPath,
+    )
+  );
 }
 
 /** Preserves resolved wiki targets when notes move, qualifying ambiguous names with folders. */

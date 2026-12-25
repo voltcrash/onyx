@@ -14,7 +14,13 @@ import {
   rewriteLocalLinks,
 } from "../markdown-utils.js";
 import { isPathWithin, movePath, noteFilePath, parentPath } from "../paths.js";
-import { createWikiLinkResolver, linksToNote, rewriteMovedWikiLinks } from "../wikilinks.js";
+import {
+  createWikiLinkResolver,
+  linksReach,
+  noteLinks,
+  rewriteMovedWikiLinks,
+  type NoteLinks,
+} from "../wikilinks.js";
 import { extractTags, normalizeTag, parseSearchQuery } from "../tags.js";
 import { VaultCoordination } from "./coordination.js";
 import { MirroredVaultFilesystem, VaultFilesystem } from "./filesystem.js";
@@ -62,6 +68,7 @@ export class Vault {
   #nativeDirectoryPermission: VaultFileStorageStatus["nativeDirectoryPermission"];
   #activeOperation?: VaultOperationContext;
   readonly #pendingNoteFiles = new Set<string>();
+  #linksByNote = new Map<string, { markdown: string; links: NoteLinks }>();
   readonly #backupCoordination: VaultCoordination;
 
   private constructor(
@@ -476,12 +483,23 @@ export class Vault {
             title: note.title,
           })),
         );
+      const known = this.#linksByNote;
+      this.#linksByNote = new Map(
+        notes.map(({ id }) => {
+          const markdown = byId.get(id) ?? "";
+          const entry = known.get(id);
+          return [
+            id,
+            entry?.markdown === markdown ? entry : { markdown, links: noteLinks(markdown) },
+          ];
+        }),
+      );
       const resolve = createWikiLinkResolver(notes);
       const backlinks = notes
         .filter(
           (note) =>
             note.id !== noteId &&
-            linksToNote(byId.get(note.id) ?? "", noteFilePath(note), target, notes, resolve),
+            linksReach(this.#linksByNote.get(note.id)!.links, noteFilePath(note), target, resolve),
         )
         .sort((left, right) => left.title.localeCompare(right.title));
       return { backlinks, mentions };
