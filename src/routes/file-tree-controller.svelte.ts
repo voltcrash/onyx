@@ -19,30 +19,29 @@ import type { ConfirmationOptions } from "./confirmation.svelte.ts";
 
 interface ControllerHost {
   readonly vault: Vault | undefined;
-  readonly transferController: {
+  readonly transfer: {
     readonly transferState: TransferState;
     copyToClipboard: (write: () => Promise<void>) => Promise<void>;
   };
   settleDraft: () => Promise<boolean>;
-  saveState: SaveState;
+  readonly draft: { status: SaveState; lastSavedMarkdown: string };
   searchQuery: string;
   loadNote: (id: string) => Promise<void>;
   refreshFileTree: () => Promise<NoteMetadata[]>;
   readonly editor: MarkdownEditor | undefined;
   storageError: string;
   readonly markdown: string;
-  readonly lastSavedMarkdown: string;
   folders: FolderMetadata[];
   pendingBackupCount: number;
   readonly attachmentFolder: string;
   readonly activeNoteId: string;
-  renameAttachmentFolder: (requested: string) => Promise<boolean>;
+  moveAttachmentFolder: (requested: string) => Promise<boolean>;
   resetActiveNote: () => void;
   readonly imagePreview: ImagePreviewState | undefined;
   closeImagePreview: () => void;
   localAttachmentUrls: LocalAttachmentUrl[];
   readonly preview: { invalidate(): void };
-  selectNote: (id: string) => Promise<void>;
+  openNote: (id: string) => Promise<void>;
   readonly confirmation: { ask: (options: ConfirmationOptions) => Promise<boolean> };
   readonly trashedNotes: NoteMetadata[];
   readonly paletteOpen: boolean;
@@ -53,8 +52,7 @@ export function createFileTreeController(host: ControllerHost) {
   let trashOpen = $state(false);
 
   /** The vault, unless a transfer is using it. */
-  const idleVault = () =>
-    host.transferController.transferState === "working" ? undefined : host.vault;
+  const idleVault = () => (host.transfer.transferState === "working" ? undefined : host.vault);
 
   /** The vault once the draft is saved. A draft that cannot be saved stops the action. */
   async function settledVault(required = false): Promise<Vault | undefined> {
@@ -89,7 +87,7 @@ export function createFileTreeController(host: ControllerHost) {
   async function createNote(parent = "", requestedName = ""): Promise<void> {
     const vault = await settledVault(true);
     if (!vault) return;
-    host.saveState = "loading";
+    host.draft.status = "loading";
     try {
       const path = joinPath(parent, normalizeFileName(requestedName || "Untitled"));
       await assertUnusedPath(vault, path);
@@ -99,7 +97,7 @@ export function createFileTreeController(host: ControllerHost) {
       await refresh();
       requestAnimationFrame(() => host.editor?.focus());
     } catch (error) {
-      host.saveState = host.markdown === host.lastSavedMarkdown ? "saved" : "error";
+      host.draft.status = host.markdown === host.draft.lastSavedMarkdown ? "saved" : "error";
       throw error;
     }
   }
@@ -137,7 +135,7 @@ export function createFileTreeController(host: ControllerHost) {
     const vault = await settledVault(true);
     if (!vault) return;
     if (path === host.attachmentFolder) {
-      if (!(await host.renameAttachmentFolder(requestedName)))
+      if (!(await host.moveAttachmentFolder(requestedName)))
         throw new Error("The folder could not be renamed.");
       return;
     }
@@ -262,7 +260,7 @@ export function createFileTreeController(host: ControllerHost) {
     if (!(await vault?.restoreNote(noteId))) return;
     await refresh();
     trashOpen = false;
-    await host.selectNote(noteId);
+    await host.openNote(noteId);
   }
 
   async function purgeFile(noteId: string): Promise<void> {
@@ -307,7 +305,7 @@ export function createFileTreeController(host: ControllerHost) {
   }
 
   async function copyFilePath(path: string): Promise<void> {
-    await host.transferController.copyToClipboard(() => navigator.clipboard.writeText(path));
+    await host.transfer.copyToClipboard(() => navigator.clipboard.writeText(path));
   }
   return {
     createNote,

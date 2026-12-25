@@ -1,3 +1,4 @@
+import { extend } from "#lib/extend.ts";
 import { errorMessage } from "#lib/errors.ts";
 import { track } from "#lib/track.ts";
 import { createDraftController } from "./draft-controller.svelte.ts";
@@ -114,7 +115,78 @@ function storedNumber(key: string, fallback: number): number {
 
 type SidebarState = { collapsed: boolean; open: boolean };
 
+class PageState {
+  vault = $state<Vault>();
+  vaults = $state<VaultDescriptor[]>([]);
+  activeVaultId = $state("");
+  activeNoteId = $state("");
+  markdown = $state("");
+  results = $state.raw<VaultSearchResult[]>([]);
+  folders = $state.raw<FolderMetadata[]>([]);
+  notePage = $state(0);
+  searchQuery = $state("");
+  sourcePaneVisible = $state(true);
+  renderedPaneVisible = $state(true);
+  scrollSync = $state(true);
+  paneOrder = $state<PaneOrder>("source-first");
+  splitRatio = $state(50);
+  contentWidth = $state(DEFAULT_CONTENT_WIDTH);
+  notesLoaded = $state(false);
+  editor: MarkdownEditor | undefined = $state();
+  searchInput: HTMLInputElement | undefined = $state();
+  sidebarOpen = $state(false);
+  storageError = $state("");
+  storageNotice = $state("");
+  isOnline = $state(true);
+  pendingBackupCount = $state(0);
+  attachmentInput: HTMLInputElement | undefined = $state();
+  attachmentFolder = $state(DEFAULT_ATTACHMENT_FOLDER);
+  attachmentsHidden = $state(false);
+  vaultAttachments = $state.raw<AttachmentMetadata[]>([]);
+  trashedNotes = $state.raw<NoteMetadata[]>([]);
+  backlinks = $state.raw<NoteMetadata[]>([]);
+  unlinkedMentions = $state.raw<Array<NoteMention & { noteId: string; title: string }>>([]);
+  paletteOpen = $state(false);
+  sidebarCollapsed = $state(false);
+  sidebarSide = $state<SidebarSide>("left");
+  sidebarWidth = $state(DEFAULT_SIDEBAR_WIDTH);
+  sidebarDropSide = $state<SidebarSide | undefined>();
+  noteList: HTMLElement | undefined = $state();
+  activeNoteSourcePath: string | undefined = $state();
+  // Replaced rather than mutated, so a render can be matched to the list it resolved against.
+  localAttachmentUrls = $state.raw<LocalAttachmentUrl[]>([]);
+  imagePreview = $state<ImagePreviewState>();
+  workspaceOperation = $state<string>();
+  settingsOpen = $state(false);
+  settingsSection = $state<SettingsSection>("editor");
+  singlePaneMode = $state(false);
+  storedPaneLayout = $state<PaneLayout>("columns");
+  searchState = $state<
+    | { status: "idle" }
+    | { status: "pending" | "ready"; query: string }
+    | { status: "failed"; query: string; message: string }
+  >({ status: "idle" });
+  disposed = false;
+
+  searchPending = $derived(
+    this.searchState.status === "pending" && Boolean(this.searchState.query.trim()),
+  );
+  searchError = $derived(this.searchState.status === "failed" ? this.searchState.message : "");
+  activeVault = $derived(this.vaults.find(({ id }) => id === this.activeVaultId) ?? this.vaults[0]);
+  vaultName = $derived(this.activeVault?.name ?? "Notes");
+  notePageCount = $derived(Math.max(1, Math.ceil(this.results.length / NOTE_PAGE_SIZE)));
+  hasContent = $derived(this.markdown.trim().length > 0);
+  wordCount = $derived(countWords(this.markdown));
+  readingMinutes = $derived(Math.ceil(this.wordCount / 220));
+  noteTitle = $derived(titleFromMarkdown(this.markdown));
+  markdownLineCount = $derived(countLines(this.markdown));
+  // Narrow viewports show one pane at a time, where neither arrangement is visible.
+  paneLayout = $derived<PaneLayout>(this.singlePaneMode ? "columns" : this.storedPaneLayout);
+}
+
 export function createPageController() {
+  const self = new PageState();
+
   function resetSearch(): void {
     window.clearTimeout(searchTimer);
     searchTimer = undefined;
@@ -122,20 +194,21 @@ export function createPageController() {
   }
 
   const initialMarkdown = createInitialMarkdown("meta");
+  self.markdown = initialMarkdown;
   const draft = createDraftController(initialMarkdown, {
-    vault: () => (disposed ? undefined : vault),
-    noteId: () => activeNoteId,
-    markdown: () => markdown,
+    vault: () => (self.disposed ? undefined : self.vault),
+    noteId: () => self.activeNoteId,
+    markdown: () => self.markdown,
     clearing: () => clearingVault,
     reportError: (message) => {
-      storageError = message;
+      self.storageError = message;
     },
     async saved(opened, note) {
       appendNativeDirectoryNotice();
       try {
         await refreshResultsAfterSave(note);
         const pending = await opened.countPendingBackupOperations();
-        if (opened === vault && !disposed) pendingBackupCount = pending;
+        if (opened === self.vault && !self.disposed) self.pendingBackupCount = pending;
       } catch {
         appendStorageNotice(
           "Your edit was saved, but the note list could not be refreshed. Reload to refresh it.",
@@ -153,189 +226,47 @@ export function createPageController() {
   const confirmation = createConfirmation(loadDialogStyles);
 
   // Shared by the controllers below, which read it only once everything here exists.
-  const host = {
-    get vault() {
-      return vault;
-    },
-    get activeVault() {
-      return activeVault;
-    },
-    get activeVaultId() {
-      return activeVaultId;
-    },
-    get disposed() {
-      return disposed;
-    },
-    get isOnline() {
-      return isOnline;
-    },
-    get workspaceOperation() {
-      return workspaceOperation;
-    },
-    get markdown() {
-      return markdown;
-    },
-    get editor() {
-      return editor;
-    },
-    get activeNoteId() {
-      return activeNoteId;
-    },
-    get activeNoteSourcePath() {
-      return activeNoteSourcePath;
-    },
-    get noteTitle() {
-      return noteTitle;
-    },
-    get attachmentFolder() {
-      return attachmentFolder;
-    },
-    get imagePreview() {
-      return imagePreview;
-    },
-    get trashedNotes() {
-      return trashedNotes;
-    },
-    get paletteOpen() {
-      return paletteOpen;
-    },
-    get lastSavedMarkdown() {
-      return draft.lastSavedMarkdown;
-    },
+  const host = extend(self, {
+    draft,
     get preview(): ReturnType<typeof createPreviewRenderer> {
       return preview;
     },
     get find(): ReturnType<typeof createFindReplace> {
       return find;
     },
-    get transferController(): ReturnType<typeof createTransferController> {
+    get transfer(): ReturnType<typeof createTransferController> {
       return transferController;
     },
-    get saveState() {
-      return draft.status;
-    },
-    set saveState(value) {
-      draft.status = value;
-    },
-    get searchQuery() {
-      return searchQuery;
-    },
-    set searchQuery(value) {
-      searchQuery = value;
-    },
-    get storageError() {
-      return storageError;
-    },
-    set storageError(value) {
-      storageError = value;
-    },
-    get folders() {
-      return folders;
-    },
-    set folders(value) {
-      folders = value;
-    },
-    get pendingBackupCount() {
-      return pendingBackupCount;
-    },
-    set pendingBackupCount(value) {
-      pendingBackupCount = value;
-    },
-    get localAttachmentUrls() {
-      return localAttachmentUrls;
-    },
-    set localAttachmentUrls(value) {
-      localAttachmentUrls = value;
-    },
-    get settingsSection() {
-      return settingsSection;
-    },
-    set settingsSection(value) {
-      setSettingsSection(value);
-    },
     confirmation,
+    setSettingsSection,
     settleDraft,
     saveDraft,
     loadNote,
-    selectNote,
+    openNote: selectNote,
     resetActiveNote,
     refreshFileTree,
-    renameAttachmentFolder,
+    moveAttachmentFolder: renameAttachmentFolder,
     closeImagePreview,
     closePalette,
     resetSearch,
     openSettings,
     loadDialogStyles,
     loadGithubModule,
-  };
+  });
   const fileTreeController = createFileTreeController(host);
   const transferController = createTransferController(host);
   const githubController = createGithubController(host);
-
-  let vault = $state<Vault>();
-  let vaults = $state<VaultDescriptor[]>([]);
-  let activeVaultId = $state("");
-  let activeNoteId = $state("");
-  let markdown = $state(initialMarkdown);
   let previewMarkdown = $state(initialMarkdown);
-  let results = $state.raw<VaultSearchResult[]>([]);
-  let folders = $state.raw<FolderMetadata[]>([]);
-  let notePage = $state(0);
-  let searchQuery = $state("");
-  let singlePaneMode = $state(false);
-  let sourcePaneVisible = $state(true);
-  let renderedPaneVisible = $state(true);
-  let scrollSync = $state(true);
-  let paneLayout = $state<PaneLayout>("columns");
-  let paneOrder = $state<PaneOrder>("source-first");
-  let splitRatio = $state(50);
-  let contentWidth = $state(DEFAULT_CONTENT_WIDTH);
   let observedVaultVersion = 0;
-  let notesLoaded = $state(false);
   let searchTimer: number | undefined = $state();
-  let searchState = $state<
-    | { status: "idle" }
-    | { status: "pending" | "ready"; query: string }
-    | { status: "failed"; query: string; message: string }
-  >({ status: "idle" });
-  const searchPending = $derived(
-    searchState.status === "pending" && Boolean(searchState.query.trim()),
-  );
-  const searchError = $derived(searchState.status === "failed" ? searchState.message : "");
   let previewFrame: number | undefined = $state();
   let previewSettleTimer: number | undefined = $state();
   let pendingPreviewMarkdown = initialMarkdown;
   let searchSequence = 0;
   let settledSearchSequence = 0;
-  let editor: MarkdownEditor | undefined = $state();
-  let searchInput: HTMLInputElement | undefined = $state();
-  let sidebarOpen = $state(false);
-  let storageError = $state("");
-  let storageNotice = $state("");
-  let isOnline = $state(true);
-  let settingsOpen = $state(false);
-  let settingsSection = $state<SettingsSection>("editor");
-  let pendingBackupCount = $state(0);
-  let attachmentInput: HTMLInputElement | undefined = $state();
-  let attachmentFolder = $state(DEFAULT_ATTACHMENT_FOLDER);
-  let attachmentsHidden = $state(false);
-  let vaultAttachments = $state.raw<AttachmentMetadata[]>([]);
-  let trashedNotes = $state.raw<NoteMetadata[]>([]);
-  let backlinks = $state.raw<NoteMetadata[]>([]);
-  let unlinkedMentions = $state.raw<Array<NoteMention & { noteId: string; title: string }>>([]);
   let backlinksSequence = 0;
-  let paletteOpen = $state(false);
   let paletteNotes = $state.raw<NoteMetadata[]>([]);
   let recentNoteIds = $state<string[]>([]);
-  let sidebarCollapsed = $state(false);
-  let sidebarSide = $state<SidebarSide>("left");
-  let sidebarWidth = $state(DEFAULT_SIDEBAR_WIDTH);
-  let sidebarDropSide = $state<SidebarSide | undefined>();
-  let noteList: HTMLElement | undefined = $state();
-  let activeNoteSourcePath: string | undefined = $state();
-  // Replaced rather than mutated, so a render can be matched to the list it resolved against.
-  let localAttachmentUrls = $state.raw<LocalAttachmentUrl[]>([]);
-  let imagePreview = $state<ImagePreviewState>();
   let imagePreviewRequest = 0;
   const dialogStyles = createLazyResource(() =>
     loadLazyStylesModule().then((module) => module.loadDialogStyles()),
@@ -353,12 +284,10 @@ export function createPageController() {
   const remoteChanges: VaultChangeEvent[] = [];
   let noteLoadSequence = 0;
   let clearingVault = $state(false);
-  let disposed = false;
   // Escape, then Tab or Shift+Tab, moves focus out of the editor instead of indenting.
   let editorTabLeaves = false;
   let vaultGeneration = 0;
   let draftVersion = 0;
-  let workspaceOperation = $state<string>();
   let pendingNavigation: (() => Promise<void>) | undefined;
   let vaultPhase = $state<"closed" | "opening" | "ready" | "failed" | "closing">("closed");
   let startupFrame: number | undefined;
@@ -369,51 +298,51 @@ export function createPageController() {
     propagate = false,
   ): (...args: Args) => Promise<void> {
     return async (...args) => {
-      if (disposed) return;
-      if (workspaceOperation) {
+      if (self.disposed) return;
+      if (self.workspaceOperation) {
         if (kind === "navigation")
           pendingNavigation = () => workspaceCommand(action, kind)(...args);
         if (propagate) throw new Error("Another workspace operation is still running. Try again.");
         return;
       }
-      workspaceOperation = kind;
+      self.workspaceOperation = kind;
       try {
         if (remoteSyncRun) await remoteSyncRun;
         await action(...args);
-        if (vault && vaultPhase === "ready")
-          observedVaultVersion = await vault.getVersion().catch(() => observedVaultVersion);
+        if (self.vault && vaultPhase === "ready")
+          observedVaultVersion = await self.vault.getVersion().catch(() => observedVaultVersion);
       } catch (error) {
-        storageError = errorMessage(error, "The operation could not be completed.");
+        self.storageError = errorMessage(error, "The operation could not be completed.");
         if (propagate) throw error;
       } finally {
-        workspaceOperation = undefined;
+        self.workspaceOperation = undefined;
         const next = pendingNavigation;
         pendingNavigation = undefined;
-        if (next && !disposed) void next();
+        if (next && !self.disposed) void next();
         else startRemoteSync();
       }
     };
   }
 
   const editorBlocked = $derived(
-    workspaceOperation !== undefined ||
+    self.workspaceOperation !== undefined ||
       (vaultPhase !== "ready" && vaultPhase !== "failed") ||
-      (vaultPhase === "ready" && !activeNoteId) ||
+      (vaultPhase === "ready" && !self.activeNoteId) ||
       draft.status === "loading" ||
       clearingVault,
   );
 
   let verificationStartedFor: Vault | undefined;
   $effect(() => {
-    if (editorBlocked || !vault || vault === verificationStartedFor) return;
-    const opened = vault;
+    if (editorBlocked || !self.vault || self.vault === verificationStartedFor) return;
+    const opened = self.vault;
     verificationStartedFor = opened;
     void opened.verifyNoteFiles().then(
       () => {
-        if (!disposed && vault === opened) appendNativeDirectoryNotice();
+        if (!self.disposed && self.vault === opened) appendNativeDirectoryNotice();
       },
       () => {
-        if (!disposed && vault === opened)
+        if (!self.disposed && self.vault === opened)
           appendStorageNotice(
             "Some note files could not be verified. The latest saved text is in the browser database. Reload to retry.",
           );
@@ -421,61 +350,43 @@ export function createPageController() {
     );
   });
 
-  const activeVault = $derived(
-    vaults.find((candidate) => candidate.id === activeVaultId) ?? vaults[0],
-  );
-  const wordCount = $derived(countWords(markdown));
-  const readingMinutes = $derived(Math.ceil(wordCount / 220));
   const preview = createPreviewRenderer({
     source: () => previewMarkdown,
-    attachments: () => localAttachmentUrls,
-    noteSourcePath: () => activeNoteSourcePath,
+    attachments: () => self.localAttachmentUrls,
+    noteSourcePath: () => self.activeNoteSourcePath,
     resolveAttachmentUrl,
   });
-  const renderedBlocks = $derived(preview.blocks);
-  const renderedBlockHtml = $derived(
-    renderedBlocks.filter((block) => block.element).map((block) => block.html),
-  );
-  const renderedBlockLines = $derived(
-    renderedBlocks.filter((block) => block.element).map((block) => block.lines),
-  );
-  const noteTitle = $derived(titleFromMarkdown(markdown));
-  const markdownLineCount = $derived(countLines(markdown));
   const findCanEdit = $derived(!editorBlocked && transferController.transferState !== "working");
   const find = createFindReplace({
-    markdown: () => markdown,
+    markdown: () => self.markdown,
     canEdit: () => findCanEdit,
-    editor: () => editor,
+    editor: () => self.editor,
     editorSelection: () => getEditorSelection(),
     revealSource: () => {
-      if (!sourcePaneVisible) {
-        if (singlePaneMode) showOnlyPane("source");
+      if (!self.sourcePaneVisible) {
+        if (self.singlePaneMode) showOnlyPane("source");
         else toggleSourcePane();
       }
     },
     openSidebar: () => {
-      const previous = { collapsed: sidebarCollapsed, open: sidebarOpen };
-      sidebarCollapsed = false;
-      if (singlePaneMode) sidebarOpen = true;
+      const previous = { collapsed: self.sidebarCollapsed, open: self.sidebarOpen };
+      self.sidebarCollapsed = false;
+      if (self.singlePaneMode) self.sidebarOpen = true;
       return () => {
-        sidebarCollapsed = previous.collapsed;
-        sidebarOpen = previous.open;
+        self.sidebarCollapsed = previous.collapsed;
+        self.sidebarOpen = previous.open;
       };
     },
     restoreFocus: restoreModalFocus,
   });
-  const notePageCount = $derived(Math.max(1, Math.ceil(results.length / NOTE_PAGE_SIZE)));
   const orderedResults = $derived(
-    results.toSorted((left, right) =>
+    self.results.toSorted((left, right) =>
       compareSidebarNotes(left.note, right.note, preferencesController.sidebarSort),
     ),
   );
   const visibleResults = $derived(
-    orderedResults.slice(notePage * NOTE_PAGE_SIZE, (notePage + 1) * NOTE_PAGE_SIZE),
+    orderedResults.slice(self.notePage * NOTE_PAGE_SIZE, (self.notePage + 1) * NOTE_PAGE_SIZE),
   );
-  const hasContent = $derived(markdown.trim().length > 0);
-  // Narrow viewports show one pane at a time, where neither arrangement is visible.
-  const effectivePaneLayout = $derived<PaneLayout>(singlePaneMode ? "columns" : paneLayout);
 
   const recentNotes = $derived(
     recentNoteIds
@@ -511,15 +422,15 @@ export function createPageController() {
   }
 
   const paletteNoteItems = $derived.by(() => {
-    if (searchQuery.trim()) {
-      if (searchPending) return [];
-      return results.map((result) =>
+    if (self.searchQuery.trim()) {
+      if (self.searchPending) return [];
+      return self.results.map((result) =>
         paletteNoteItem(
           result.note,
           `search-note-${result.note.id}`,
           "Notes",
           result.excerpt || "Title match",
-          `${searchQuery} note open jump ${result.note.sourcePath ?? ""} ${result.excerpt}`,
+          `${self.searchQuery} note open jump ${result.note.sourcePath ?? ""} ${result.excerpt}`,
         ),
       );
     }
@@ -530,7 +441,7 @@ export function createPageController() {
           note,
           `recent-note-${note.id}`,
           "Recent",
-          note.id === activeNoteId ? "Open note" : formatNoteDate(note.updatedAt),
+          note.id === self.activeNoteId ? "Open note" : formatNoteDate(note.updatedAt),
           "recent note open jump",
         ),
       ),
@@ -539,7 +450,7 @@ export function createPageController() {
           note,
           `note-${note.id}`,
           "Notes",
-          note.id === activeNoteId ? "Open note" : formatNoteDate(note.updatedAt),
+          note.id === self.activeNoteId ? "Open note" : formatNoteDate(note.updatedAt),
           "note open jump",
         ),
       ),
@@ -555,7 +466,7 @@ export function createPageController() {
     saveDraft,
     toggleTrash: fileTreeController.toggleTrash,
     emptyTrash: workspaceCommand(fileTreeController.emptyTrash),
-    attachFile: () => attachmentInput?.click(),
+    attachFile: () => self.attachmentInput?.click(),
     setAttachmentsHidden,
     openSettings,
     openFind,
@@ -587,50 +498,50 @@ export function createPageController() {
     ...paletteNoteItems,
     ...paletteCommands(
       {
-        activeNoteId,
-        attachmentFolder,
-        attachmentsHidden,
-        effectivePaneLayout,
+        activeNoteId: self.activeNoteId,
+        attachmentFolder: self.attachmentFolder,
+        attachmentsHidden: self.attachmentsHidden,
+        effectivePaneLayout: self.paneLayout,
         fontsAreDefault,
         githubState: githubController.githubState,
-        hasContent,
-        isOnline,
-        renderedPaneVisible,
+        hasContent: self.hasContent,
+        isOnline: self.isOnline,
+        renderedPaneVisible: self.renderedPaneVisible,
         saveState: draft.status,
-        scrollSync,
+        scrollSync: self.scrollSync,
         shortcutsAreDefault,
-        sidebarCollapsed,
-        sidebarSide,
-        singlePaneMode,
-        sourcePaneVisible,
+        sidebarCollapsed: self.sidebarCollapsed,
+        sidebarSide: self.sidebarSide,
+        singlePaneMode: self.singlePaneMode,
+        sourcePaneVisible: self.sourcePaneVisible,
         theme: preferencesController.theme,
         transferState: transferController.transferState,
         trashOpen: fileTreeController.trashOpen,
-        trashedCount: trashedNotes.length,
+        trashedCount: self.trashedNotes.length,
       },
       paletteActions,
     ),
   ]);
 
   const creation = createNoteCreationController({
-    vault: () => vault,
-    vaultId: () => activeVaultId || "default",
+    vault: () => self.vault,
+    vaultId: () => self.activeVaultId || "default",
     settle: settleDraft,
     prepare: loadDialogStyles,
     open: (id) => navigateToNote(id),
     refresh: async () => void (await refreshFileTree()),
     showError: (message) => {
-      storageError = message;
+      self.storageError = message;
     },
   });
 
   const history = createHistoryController({
-    vault: () => vault,
-    noteId: () => activeNoteId,
+    vault: () => self.vault,
+    noteId: () => self.activeNoteId,
     settle: settleDraft,
     prepare: loadDialogStyles,
     reload: async () => {
-      await loadNote(activeNoteId);
+      await loadNote(self.activeNoteId);
       await refreshFileTree();
     },
   });
@@ -653,7 +564,7 @@ export function createPageController() {
 
     if ((!appReady || !sidebarReady || !editorReady) && Date.now() < startupDeadline) {
       startupFrame = window.requestAnimationFrame(() => {
-        if (!disposed) revealStartupShell();
+        if (!self.disposed) revealStartupShell();
       });
       return;
     }
@@ -668,11 +579,11 @@ export function createPageController() {
       if (
         typeof noteId !== "string" ||
         !noteId ||
-        (noteId === activeNoteId && (!vaultId || vaultId === activeVaultId))
+        (noteId === self.activeNoteId && (!vaultId || vaultId === self.activeVaultId))
       )
         return;
       void workspaceCommand(async () => {
-        if (vaultId && vaultId !== activeVaultId) await selectVault(vaultId);
+        if (vaultId && vaultId !== self.activeVaultId) await selectVault(vaultId);
         await selectNote(noteId);
       }, "navigation")();
     });
@@ -681,28 +592,28 @@ export function createPageController() {
   onMount(() => {
     revealStartupShell();
     preferencesController.load();
-    if (preferencesController.primaryModifier === "control" && markdown === initialMarkdown) {
-      markdown = createInitialMarkdown(preferencesController.primaryModifier);
-      updatePreviewImmediately(markdown);
-      draft.reset(markdown, 0);
+    if (preferencesController.primaryModifier === "control" && self.markdown === initialMarkdown) {
+      self.markdown = createInitialMarkdown(preferencesController.primaryModifier);
+      updatePreviewImmediately(self.markdown);
+      draft.reset(self.markdown, 0);
       draft.status = "loading";
     }
-    isOnline = navigator.onLine;
+    self.isOnline = navigator.onLine;
     const storageSupport = detectBrowserStorageSupport();
-    storageNotice = browserStorageWarnings(storageSupport).join(" ");
+    self.storageNotice = browserStorageWarnings(storageSupport).join(" ");
     const listeners = new AbortController();
     const { signal } = listeners;
     const narrowQuery = matchMedia(NARROW_VIEWPORT);
     const onViewportChange = () => {
-      singlePaneMode = narrowQuery.matches;
+      self.singlePaneMode = narrowQuery.matches;
       applyPanePreferences();
     };
     onViewportChange();
     narrowQuery.addEventListener("change", onViewportChange, { signal });
-    sidebarSide = readLocalStorage("onyx:sidebar-side") === "right" ? "right" : "left";
-    sidebarWidth = clampSidebarWidth(storedNumber("onyx:sidebar-width", sidebarWidth));
-    splitRatio = clampSplitRatio(storedNumber("onyx:split-ratio", splitRatio));
-    contentWidth = clampContentWidth(storedNumber("onyx:content-width", contentWidth));
+    self.sidebarSide = readLocalStorage("onyx:sidebar-side") === "right" ? "right" : "left";
+    self.sidebarWidth = clampSidebarWidth(storedNumber("onyx:sidebar-width", self.sidebarWidth));
+    self.splitRatio = clampSplitRatio(storedNumber("onyx:split-ratio", self.splitRatio));
+    self.contentWidth = clampContentWidth(storedNumber("onyx:content-width", self.contentWidth));
     const stopPreferenceWarnings = subscribePreferenceWriteFailures(() => {
       appendStorageNotice(
         "Browser preferences could not be saved. Changes apply to this tab until it closes.",
@@ -711,45 +622,45 @@ export function createPageController() {
     const stopPreferenceWatch = preferencesController.watch();
     void loadVaultRegistry()
       .then(async (registry) => {
-        if (disposed) return;
-        vaults = registry.vaults;
-        activeVaultId = registry.activeId;
+        if (self.disposed) return;
+        self.vaults = registry.vaults;
+        self.activeVaultId = registry.activeId;
         await workspaceCommand(openVault)();
       })
       .catch((error) => {
-        storageError = errorMessage(error, "The vault registry could not be opened.");
+        self.storageError = errorMessage(error, "The vault registry could not be opened.");
         draft.status = "error";
         vaultPhase = "failed";
       })
-      .then(() => syncHistoryState(activeNoteId, true))
+      .then(() => syncHistoryState(self.activeNoteId, true))
       .finally(scheduleServiceWorkerRegistration);
-    if (isOnline) githubController.scheduleRestore(DEFERRED_STARTUP_DELAY_MS);
+    if (self.isOnline) githubController.scheduleRestore(DEFERRED_STARTUP_DELAY_MS);
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (markdown === draft.lastSavedMarkdown) return;
+      if (self.markdown === draft.lastSavedMarkdown) return;
       event.preventDefault();
     };
     const onFocusIn = () => {
       editorTabLeaves = false;
     };
     const onOnline = () => {
-      isOnline = true;
+      self.isOnline = true;
       void githubController.restoreGitHub();
     };
     const onOffline = () => {
-      isOnline = false;
+      self.isOnline = false;
       if (githubController.restoreState !== "restoring") githubController.restoreModalOpen = false;
       githubController.cancelScheduledRestore();
     };
     const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden" && markdown !== draft.lastSavedMarkdown)
+      if (document.visibilityState === "hidden" && self.markdown !== draft.lastSavedMarkdown)
         void saveDraft();
       if (document.visibilityState === "visible") {
-        const opened = vault;
+        const opened = self.vault;
         if (opened)
           void opened
             .getVersion()
             .then((version) => {
-              if (!disposed && opened === vault && version !== observedVaultVersion)
+              if (!self.disposed && opened === self.vault && version !== observedVaultVersion)
                 queueRemoteVaultSync({
                   kind: "vault",
                   occurredAt: new Date().toISOString(),
@@ -763,7 +674,7 @@ export function createPageController() {
             );
         void loadVaultRegistry()
           .then((registry) => {
-            if (!disposed) vaults = registry.vaults;
+            if (!self.disposed) self.vaults = registry.vaults;
           })
           .catch(() => undefined);
       }
@@ -775,7 +686,7 @@ export function createPageController() {
     window.addEventListener("offline", onOffline, { signal });
     document.addEventListener("visibilitychange", onVisibilityChange, { signal });
     return () => {
-      disposed = true;
+      self.disposed = true;
       vaultGeneration += 1;
       noteLoadSequence += 1;
       searchSequence += 1;
@@ -795,21 +706,21 @@ export function createPageController() {
       preview.dispose();
       releaseLocalAttachmentUrls();
       closeImagePreview();
-      void vault?.close();
+      void self.vault?.close();
     };
   });
 
   function registerServiceWorker(): void {
     if ("serviceWorker" in navigator) {
       void navigator.serviceWorker.register("/service-worker.js", { type: "module" }).catch(() => {
-        if (!disposed)
+        if (!self.disposed)
           appendStorageNotice("Offline support could not be initialized. Reload to try again.");
       });
     }
   }
 
   function scheduleServiceWorkerRegistration(): void {
-    if (disposed || serviceWorkerTimer !== undefined) return;
+    if (self.disposed || serviceWorkerTimer !== undefined) return;
     serviceWorkerTimer = window.setTimeout(() => {
       serviceWorkerTimer = undefined;
       registerServiceWorker();
@@ -817,25 +728,25 @@ export function createPageController() {
   }
 
   function setSettingsSection(value: SettingsSection): void {
-    settingsSection = value;
-    if (value === "github" && isOnline && githubController.cancelScheduledRestore()) {
+    self.settingsSection = value;
+    if (value === "github" && self.isOnline && githubController.cancelScheduledRestore()) {
       void githubController.restoreGitHub();
     }
   }
 
   async function openSettings(target: SettingsSection = "editor"): Promise<void> {
-    if (!settingsOpen && document.activeElement instanceof HTMLElement) {
+    if (!self.settingsOpen && document.activeElement instanceof HTMLElement) {
       settingsOpener = document.activeElement;
     }
     const request = ++settingsRequest;
     setSettingsSection(target);
     await loadDialogStyles();
-    if (!disposed && request === settingsRequest) settingsOpen = true;
+    if (!self.disposed && request === settingsRequest) self.settingsOpen = true;
   }
 
   function closeSettings(): void {
     settingsRequest += 1;
-    settingsOpen = false;
+    self.settingsOpen = false;
     const opener = settingsOpener;
     settingsOpener = undefined;
     restoreModalFocus(opener);
@@ -845,12 +756,12 @@ export function createPageController() {
     if (!opener) return;
     requestAnimationFrame(() => {
       if (
-        disposed ||
-        paletteOpen ||
+        self.disposed ||
+        self.paletteOpen ||
         find.isOpen ||
-        settingsOpen ||
+        self.settingsOpen ||
         githubController.restoreModalOpen ||
-        imagePreview ||
+        self.imagePreview ||
         confirmation.request
       )
         return;
@@ -859,15 +770,15 @@ export function createPageController() {
   }
 
   async function clearVault(expectedVersion?: number): Promise<void> {
-    if (!vault || clearingVault) return;
+    if (!self.vault || clearingVault) return;
     clearingVault = true;
     const pendingSave = draft.cancelPending();
     try {
       if (pendingSave) await pendingSave;
-      await vault.clear(expectedVersion);
+      await self.vault.clear(expectedVersion);
       resetEditorAfterVaultClear();
       await runSearch("");
-      pendingBackupCount = await vault.countPendingBackupOperations();
+      self.pendingBackupCount = await self.vault.countPendingBackupOperations();
     } finally {
       clearingVault = false;
     }
@@ -879,7 +790,7 @@ export function createPageController() {
         shallow: true,
         ...(replace ? { replace: true } : {}),
         reset: false,
-        state: { onyxVaultId: activeVaultId, onyxNoteId: noteId },
+        state: { onyxVaultId: self.activeVaultId, onyxNoteId: noteId },
       });
     } catch {
       // History is best-effort; navigation still works without it.
@@ -889,41 +800,41 @@ export function createPageController() {
   function resetEditorAfterVaultClear(): void {
     resetSearch();
     noteLoadSequence += 1;
-    searchQuery = "";
-    searchState = { status: "idle" };
-    notePage = 0;
-    results = [];
-    folders = [];
-    vaultAttachments = [];
-    trashedNotes = [];
+    self.searchQuery = "";
+    self.searchState = { status: "idle" };
+    self.notePage = 0;
+    self.results = [];
+    self.folders = [];
+    self.vaultAttachments = [];
+    self.trashedNotes = [];
     fileTreeController.trashOpen = false;
     paletteNotes = [];
-    activeNoteId = "";
-    activeNoteSourcePath = undefined;
+    self.activeNoteId = "";
+    self.activeNoteSourcePath = undefined;
     releaseLocalAttachmentUrls();
     closeImagePreview();
-    markdown = "";
+    self.markdown = "";
     draft.reset("", 0);
     updatePreviewImmediately("");
-    storageError = "";
-    editor?.resetHistory();
+    self.storageError = "";
+    self.editor?.resetHistory();
   }
 
   $effect(() => {
     const due =
       githubController.githubBackup?.autoBackup === true &&
-      pendingBackupCount > 0 &&
-      isOnline &&
+      self.pendingBackupCount > 0 &&
+      self.isOnline &&
       githubController.githubState === "connected" &&
       !githubController.autoBackupPaused &&
       githubController.backupState !== "backing-up" &&
-      workspaceOperation === undefined &&
+      self.workspaceOperation === undefined &&
       vaultPhase === "ready" &&
       draft.status === "saved" &&
       !githubController.restoreModalOpen &&
       !confirmation.request;
     // Each new pending change restarts the wait, so backups run once editing settles.
-    track(pendingBackupCount);
+    track(self.pendingBackupCount);
     untrack(() => githubController.scheduleAutoBackup(due));
   });
 
@@ -946,27 +857,27 @@ export function createPageController() {
   async function openVault(): Promise<void> {
     const generation = ++vaultGeneration;
     vaultPhase = "opening";
-    storageError = "";
+    self.storageError = "";
     draft.status = "loading";
-    notesLoaded = false;
+    self.notesLoaded = false;
     try {
-      if (vaults.length === 0) {
+      if (self.vaults.length === 0) {
         const registry = await loadVaultRegistry();
-        vaults = registry.vaults;
-        activeVaultId = registry.activeId;
+        self.vaults = registry.vaults;
+        self.activeVaultId = registry.activeId;
       }
       readAttachmentPreferences();
-      const opened = await Vault.open(activeVault ? vaultOptions(activeVault) : {});
-      if (disposed || generation !== vaultGeneration) {
+      const opened = await Vault.open(self.activeVault ? vaultOptions(self.activeVault) : {});
+      if (self.disposed || generation !== vaultGeneration) {
         await opened.close();
         return;
       }
-      vault = opened;
+      self.vault = opened;
       unsubscribeVault?.();
-      unsubscribeVault = vault.subscribe(queueRemoteVaultSync);
-      const tree = await vault.ensureInitialNote(async () => {
+      unsubscribeVault = self.vault.subscribe(queueRemoteVaultSync);
+      const tree = await self.vault.ensureInitialNote(async () => {
         const legacyDraft =
-          activeVault && isDefaultVault(activeVault) ? await readLegacyDraft() : "";
+          self.activeVault && isDefaultVault(self.activeVault) ? await readLegacyDraft() : "";
         const contents =
           legacyDraft || createInitialMarkdown(preferencesController.primaryModifier);
         return {
@@ -974,65 +885,67 @@ export function createPageController() {
           markdown: contents,
         };
       });
-      folders = tree.folders;
+      self.folders = tree.folders;
       await loadNote(tree.notes[0]!.id);
-      vaultAttachments = tree.attachments;
-      trashedNotes = tree.trashedNotes;
+      self.vaultAttachments = tree.attachments;
+      self.trashedNotes = tree.trashedNotes;
       paletteNotes = tree.notes;
       await runSearch("");
-      if (searchQuery.trim()) await runSearch(searchQuery);
-      const backup = await vault.getBackupStatus();
+      if (self.searchQuery.trim()) await runSearch(self.searchQuery);
+      const backup = await self.vault.getBackupStatus();
       githubController.githubBackup = backup.githubBackup;
-      pendingBackupCount = backup.pendingCount;
+      self.pendingBackupCount = backup.pendingCount;
       observedVaultVersion = backup.version;
       vaultPhase = "ready";
-      void vault
+      void self.vault
         .purgeExpiredTrash()
         .then(async (purged) => {
-          if (purged.length > 0 && opened === vault && !disposed) await refreshFileTree();
+          if (purged.length > 0 && opened === self.vault && !self.disposed) await refreshFileTree();
         })
         .catch(() => undefined);
       appendNativeDirectoryNotice();
       if (detectBrowserStorageSupport().persistentStorage) void ensurePersistentStorage();
     } catch (error) {
-      if (generation !== vaultGeneration || disposed) return;
-      const failed = vault;
-      vault = undefined;
+      if (generation !== vaultGeneration || self.disposed) return;
+      const failed = self.vault;
+      self.vault = undefined;
       await failed?.close();
       vaultPhase = "failed";
-      storageError = errorMessage(error, "Your notes could not be opened.");
+      self.storageError = errorMessage(error, "Your notes could not be opened.");
       draft.status = "error";
     }
   }
 
   async function selectVault(id: string): Promise<void> {
-    if (id === activeVaultId || transferController.transferState === "working") return;
-    if (!vaults.some((candidate) => candidate.id === id) || !(await settleDraft())) return;
-    await activateVault(id, vaults);
+    if (id === self.activeVaultId || transferController.transferState === "working") return;
+    if (!self.vaults.some((candidate) => candidate.id === id) || !(await settleDraft())) return;
+    await activateVault(id, self.vaults);
   }
 
   async function activateVault(id: string, next: VaultDescriptor[]): Promise<void> {
-    vaults = (await writeVaultRegistry({ activeId: id, vaults: next })).vaults;
-    activeVaultId = id;
+    self.vaults = (await writeVaultRegistry({ activeId: id, vaults: next })).vaults;
+    self.activeVaultId = id;
     await reopenVault();
   }
 
   async function createVault(name = "Notes"): Promise<void> {
     if (transferController.transferState === "working" || !(await settleDraft())) return;
-    const descriptor = createVaultDescriptor(name, vaults);
-    await activateVault(descriptor.id, [...vaults, descriptor]);
+    const descriptor = createVaultDescriptor(name, self.vaults);
+    await activateVault(descriptor.id, [...self.vaults, descriptor]);
   }
 
   async function renameVault(id: string, name: string): Promise<void> {
-    const target = vaults.find((candidate) => candidate.id === id);
+    const target = self.vaults.find((candidate) => candidate.id === id);
     const trimmed = normalizeVaultName(name);
     if (!target || !trimmed || trimmed === target.name) return;
     const unique = uniqueVaultName(
       trimmed,
-      vaults.filter((candidate) => candidate.id !== id),
+      self.vaults.filter((candidate) => candidate.id !== id),
     );
-    const next = vaults.map((vault) => (vault.id === id ? { ...vault, name: unique } : vault));
-    vaults = (await writeVaultRegistry({ activeId: activeVaultId, vaults: next }, id)).vaults;
+    const next = self.vaults.map((vault) => (vault.id === id ? { ...vault, name: unique } : vault));
+    self.vaults = (
+      await writeVaultRegistry({ activeId: self.activeVaultId, vaults: next }, id)
+    ).vaults;
   }
 
   async function reopenVault(): Promise<void> {
@@ -1043,37 +956,37 @@ export function createPageController() {
     remoteSyncRequested = false;
     vaultPhase = "closing";
     vaultGeneration += 1;
-    const previousVault = vault;
-    vault = undefined;
+    const previousVault = self.vault;
+    self.vault = undefined;
     await previousVault?.close();
     resetEditorAfterVaultClear();
     githubController.resetForVaultSwitch();
     recentNoteIds = [];
-    paletteOpen = false;
+    self.paletteOpen = false;
     find.close();
-    pendingBackupCount = 0;
-    sidebarOpen = false;
+    self.pendingBackupCount = 0;
+    self.sidebarOpen = false;
     await openVault();
   }
 
   async function ensurePersistentStorage(): Promise<void> {
-    if (!vault || (await vault.isStoragePersistent())) return;
-    if (await vault.requestPersistentStorage()) return;
+    if (!self.vault || (await self.vault.isStoragePersistent())) return;
+    if (await self.vault.requestPersistentStorage()) return;
     appendStorageNotice(persistenceDeniedMessage());
   }
 
   // Not persisted, so the warning returns on the next load if storage is still not durable.
   function dismissStorageNotice(): void {
-    storageNotice = "";
+    self.storageNotice = "";
   }
 
   function appendStorageNotice(message: string): void {
-    if (storageNotice.includes(message)) return;
-    storageNotice = storageNotice ? `${storageNotice} ${message}` : message;
+    if (self.storageNotice.includes(message)) return;
+    self.storageNotice = self.storageNotice ? `${self.storageNotice} ${message}` : message;
   }
 
   function appendNativeDirectoryNotice(): void {
-    const status = vault?.getFileStorageStatus();
+    const status = self.vault?.getFileStorageStatus();
     if (status?.pendingNoteFiles)
       appendStorageNotice(
         "Some note files need repair because storage is full. The latest text is saved in the browser database; export a ZIP or back up to GitHub.",
@@ -1098,13 +1011,13 @@ export function createPageController() {
   }
 
   async function loadNote(id: string): Promise<void> {
-    if (!vault) return;
-    const currentVault = vault;
+    if (!self.vault) return;
+    const currentVault = self.vault;
     const sequence = ++noteLoadSequence;
     const version = draftVersion;
     const note = await currentVault.getNote(id);
     if (!note || note.deletedAt) return;
-    const folder = attachmentFolder;
+    const folder = self.attachmentFolder;
     const attachments = await currentVault.readAttachments(
       (attachment) =>
         attachment.noteId === note.id ||
@@ -1116,15 +1029,15 @@ export function createPageController() {
       url: URL.createObjectURL(safeAttachmentBlob(file, metadata.type)),
     }));
     // Prepare previews when switching notes; with no active note, show the editor immediately.
-    if (activeNoteId && sequence === noteLoadSequence) {
+    if (self.activeNoteId && sequence === noteLoadSequence) {
       await preview.render(note.markdown, {
         attachments: nextUrls,
         noteSourcePath: note.sourcePath,
       });
     }
     if (
-      disposed ||
-      currentVault !== vault ||
+      self.disposed ||
+      currentVault !== self.vault ||
       sequence !== noteLoadSequence ||
       version !== draftVersion
     ) {
@@ -1132,16 +1045,16 @@ export function createPageController() {
       return;
     }
     releaseLocalAttachmentUrls();
-    localAttachmentUrls = nextUrls;
-    activeNoteSourcePath = note.sourcePath;
-    activeNoteId = note.id;
+    self.localAttachmentUrls = nextUrls;
+    self.activeNoteSourcePath = note.sourcePath;
+    self.activeNoteId = note.id;
     draftVersion += 1;
-    markdown = note.markdown;
+    self.markdown = note.markdown;
     updatePreviewImmediately(note.markdown);
     draft.reset(note.markdown, note.revision);
-    editor?.resetHistory();
-    storageError = "";
-    sidebarOpen = false;
+    self.editor?.resetHistory();
+    self.storageError = "";
+    self.sidebarOpen = false;
   }
 
   function queueRemoteVaultSync(change: VaultChangeEvent): void {
@@ -1151,7 +1064,7 @@ export function createPageController() {
   }
 
   function startRemoteSync(): void {
-    if (disposed || workspaceOperation || remoteSyncRun || !remoteSyncRequested) return;
+    if (self.disposed || self.workspaceOperation || remoteSyncRun || !remoteSyncRequested) return;
     const run = syncRemoteVault();
     remoteSyncRun = run;
     void run
@@ -1159,7 +1072,8 @@ export function createPageController() {
         if (remoteSyncRun === run) remoteSyncRun = undefined;
       })
       .catch(() => {
-        storageError = "Changes made in another tab could not be loaded. Reload Onyx to see them.";
+        self.storageError =
+          "Changes made in another tab could not be loaded. Reload Onyx to see them.";
       });
   }
 
@@ -1167,36 +1081,36 @@ export function createPageController() {
     while (remoteSyncRequested) {
       remoteSyncRequested = false;
       const changes = remoteChanges.splice(0);
-      const opened = vault;
-      if (!opened || disposed) continue;
+      const opened = self.vault;
+      if (!opened || self.disposed) continue;
       const tree = await opened.listFileTree();
-      if (opened !== vault || disposed) return;
+      if (opened !== self.vault || self.disposed) return;
       const notes = tree.notes;
       const activeChanged = changes.some(
-        (change) => change.kind === "vault" || change.noteId === activeNoteId,
+        (change) => change.kind === "vault" || change.noteId === self.activeNoteId,
       );
-      const hasUnsavedDraft = markdown !== draft.lastSavedMarkdown;
+      const hasUnsavedDraft = self.markdown !== draft.lastSavedMarkdown;
       const changedRevision =
-        tree.notes.find((note) => note.id === activeNoteId)?.revision !== draft.revision;
+        tree.notes.find((note) => note.id === self.activeNoteId)?.revision !== draft.revision;
       if (activeChanged && hasUnsavedDraft && changedRevision) {
         draft.markConflict();
-      } else if (activeChanged && activeNoteId && !hasUnsavedDraft) {
-        const activeNote = notes.find((note) => note.id === activeNoteId);
+      } else if (activeChanged && self.activeNoteId && !hasUnsavedDraft) {
+        const activeNote = notes.find((note) => note.id === self.activeNoteId);
         if (activeNote) await loadNote(activeNote.id);
         else resetActiveNote();
-      } else if (!activeNoteId && notes[0]) {
+      } else if (!self.activeNoteId && notes[0]) {
         await loadNote(notes[0].id);
       } else if (!notes.length && !hasUnsavedDraft) {
         resetActiveNote();
       }
-      await runSearch(searchQuery);
+      await runSearch(self.searchQuery);
       paletteNotes = notes;
-      vaultAttachments = tree.attachments;
-      trashedNotes = tree.trashedNotes;
+      self.vaultAttachments = tree.attachments;
+      self.trashedNotes = tree.trashedNotes;
       const backup = await opened.getBackupStatus();
-      if (opened === vault && !disposed) {
+      if (opened === self.vault && !self.disposed) {
         githubController.githubBackup = backup.githubBackup;
-        pendingBackupCount = backup.pendingCount;
+        self.pendingBackupCount = backup.pendingCount;
         observedVaultVersion = backup.version;
       }
     }
@@ -1205,35 +1119,39 @@ export function createPageController() {
   function resetActiveNote(): void {
     noteLoadSequence += 1;
     releaseLocalAttachmentUrls();
-    activeNoteSourcePath = undefined;
-    activeNoteId = "";
-    markdown = "";
+    self.activeNoteSourcePath = undefined;
+    self.activeNoteId = "";
+    self.markdown = "";
     updatePreviewImmediately("");
     draft.reset("", 0);
-    editor?.resetHistory();
+    self.editor?.resetHistory();
   }
 
   function resolveAttachmentUrl(destination: string): string | undefined {
-    return resolveLocalAttachmentUrl(destination, activeNoteSourcePath, localAttachmentUrls);
+    return resolveLocalAttachmentUrl(
+      destination,
+      self.activeNoteSourcePath,
+      self.localAttachmentUrls,
+    );
   }
 
   function releaseLocalAttachmentUrls(): void {
-    for (const attachment of localAttachmentUrls) URL.revokeObjectURL(attachment.url);
-    localAttachmentUrls = [];
+    for (const attachment of self.localAttachmentUrls) URL.revokeObjectURL(attachment.url);
+    self.localAttachmentUrls = [];
   }
 
   function closeImagePreview(): void {
     imagePreviewRequest += 1;
-    const preview = imagePreview;
-    imagePreview = undefined;
+    const preview = self.imagePreview;
+    self.imagePreview = undefined;
     if (preview) URL.revokeObjectURL(preview.url);
   }
 
   async function selectNote(id: string): Promise<void> {
-    if (id === activeNoteId || transferController.transferState === "working") return;
+    if (id === self.activeNoteId || transferController.transferState === "working") return;
     if (!(await settleDraft())) return;
     await loadNote(id);
-    if (activeNoteId !== id) return;
+    if (self.activeNoteId !== id) return;
     recentNoteIds = [id, ...recentNoteIds.filter((recentId) => recentId !== id)].slice(0, 8);
   }
 
@@ -1274,7 +1192,7 @@ export function createPageController() {
    * nothing instead of hitting a SvelteKit 404.
    */
   async function openNoteLink(href: string): Promise<void> {
-    const parsed = parseRelativeNoteLink(href, activeNoteSourcePath);
+    const parsed = parseRelativeNoteLink(href, self.activeNoteSourcePath);
     if (!parsed) return;
     const notes = await listNotesForLinks();
     const id = findNoteIdForPath(notes, parsed.path);
@@ -1283,7 +1201,7 @@ export function createPageController() {
 
   async function listNotesForLinks(): Promise<NoteMetadata[]> {
     try {
-      return vault ? await vault.listNotes() : paletteNotes;
+      return self.vault ? await self.vault.listNotes() : paletteNotes;
     } catch {
       return paletteNotes;
     }
@@ -1293,10 +1211,10 @@ export function createPageController() {
   async function openWikiLink(target: string): Promise<void> {
     const { name, fragment } = splitWikiTarget(target);
     if (!name) {
-      await navigateToNote(activeNoteId, fragment);
+      await navigateToNote(self.activeNoteId, fragment);
       return;
     }
-    const note = createWikiLinkResolver(await listNotesForLinks())(name, activeNoteSourcePath);
+    const note = createWikiLinkResolver(await listNotesForLinks())(name, self.activeNoteSourcePath);
     if (note) {
       await navigateToNote(note.id, fragment);
       return;
@@ -1313,11 +1231,11 @@ export function createPageController() {
 
   // Backlinks only supplement the note, so a failed lookup shows none rather than an error.
   async function refreshBacklinks(): Promise<void> {
-    const currentVault = vault;
-    const noteId = activeNoteId;
+    const currentVault = self.vault;
+    const noteId = self.activeNoteId;
     const sequence = ++backlinksSequence;
     let next: NoteMetadata[] = [];
-    let mentions: typeof unlinkedMentions = [];
+    let mentions: typeof self.unlinkedMentions = [];
     if (currentVault && noteId) {
       try {
         ({ backlinks: next, mentions } = await currentVault.listNoteConnections(noteId));
@@ -1326,30 +1244,32 @@ export function createPageController() {
       }
     }
     if (sequence === backlinksSequence) {
-      backlinks = next;
-      unlinkedMentions = mentions;
+      self.backlinks = next;
+      self.unlinkedMentions = mentions;
     }
   }
 
   $effect(() => {
-    track(activeNoteId, paletteNotes);
+    track(self.activeNoteId, paletteNotes);
     untrack(() => void refreshBacklinks());
   });
 
-  async function linkUnlinkedMention(mention: (typeof unlinkedMentions)[number]): Promise<void> {
-    if (!vault || !(await settleDraft())) return;
-    await vault.linkMention(mention.noteId, activeNoteId, mention.start, mention.end);
+  async function linkUnlinkedMention(
+    mention: (typeof self.unlinkedMentions)[number],
+  ): Promise<void> {
+    if (!self.vault || !(await settleDraft())) return;
+    await self.vault.linkMention(mention.noteId, self.activeNoteId, mention.start, mention.end);
     await refreshFileTree();
     await refreshBacklinks();
   }
 
   async function navigateOutline(heading: NoteHeading, index: number): Promise<void> {
     const current =
-      preview.outlineSource === markdown
+      preview.outlineSource === self.markdown
         ? heading
-        : currentHeading(preview.outline, index, noteOutline(markdown));
+        : currentHeading(preview.outline, index, noteOutline(self.markdown));
     if (!current) return;
-    editor?.revealRange(current.start, current.end);
+    self.editor?.revealRange(current.start, current.end);
     await tick();
     const element = document.querySelectorAll<HTMLElement>(
       ".rendered-pane article :is(h1,h2,h3,h4,h5,h6)",
@@ -1365,42 +1285,42 @@ export function createPageController() {
 
   // Records the jump in browser history so Back returns to the note the link was in.
   async function navigateToNote(id: string, fragment = ""): Promise<void> {
-    if (id === activeNoteId) {
+    if (id === self.activeNoteId) {
       if (fragment) {
         await preview.render(previewMarkdown);
         await scrollToNoteFragment(fragment);
       }
       return;
     }
-    const sourceId = activeNoteId;
+    const sourceId = self.activeNoteId;
     await syncHistoryState(sourceId, true);
     await selectNote(id);
-    if (activeNoteId !== id) return;
+    if (self.activeNoteId !== id) return;
     await syncHistoryState(id);
     if (fragment) await scrollToNoteFragment(fragment);
   }
 
   async function refreshFileTree(): Promise<NoteMetadata[]> {
-    const opened = vault;
+    const opened = self.vault;
     if (!opened) return [];
     const [tree, pending] = await Promise.all([
       opened.listFileTree(),
       opened.countPendingBackupOperations(),
     ]);
-    if (opened === vault) pendingBackupCount = pending;
-    folders = tree.folders;
-    vaultAttachments = tree.attachments;
-    trashedNotes = tree.trashedNotes;
+    if (opened === self.vault) self.pendingBackupCount = pending;
+    self.folders = tree.folders;
+    self.vaultAttachments = tree.attachments;
+    self.trashedNotes = tree.trashedNotes;
     paletteNotes = tree.notes;
-    if (searchQuery.trim()) await runSearch(searchQuery);
+    if (self.searchQuery.trim()) await runSearch(self.searchQuery);
     else showAllNotes(tree.notes);
     return tree.notes;
   }
 
   function updateMarkdown(value: string): void {
-    if (value === markdown) return;
+    if (value === self.markdown) return;
     draftVersion += 1;
-    markdown = value;
+    self.markdown = value;
     preview.ensureFullParser();
     queuePreview(value);
     queueSave();
@@ -1435,138 +1355,143 @@ export function createPageController() {
   }
 
   function setSplitRatio(value: number): void {
-    splitRatio = clampSplitRatio(value);
+    self.splitRatio = clampSplitRatio(value);
   }
 
   function saveSplitRatio(): void {
-    writeLocalStorage("onyx:split-ratio", splitRatio.toFixed(1));
+    writeLocalStorage("onyx:split-ratio", self.splitRatio.toFixed(1));
   }
 
   function setContentWidth(value: number): void {
-    contentWidth = clampContentWidth(value);
-    writeLocalStorage("onyx:content-width", String(contentWidth));
+    self.contentWidth = clampContentWidth(value);
+    writeLocalStorage("onyx:content-width", String(self.contentWidth));
   }
 
   // A single-pane viewport switches views instead of splitting, and leaves the stored split alone.
   function showOnlyPane(pane: "source" | "rendered"): void {
-    sourcePaneVisible = pane === "source";
-    renderedPaneVisible = pane === "rendered";
+    self.sourcePaneVisible = pane === "source";
+    self.renderedPaneVisible = pane === "rendered";
   }
 
   function swapPanes(): void {
-    if (singlePaneMode) return;
-    paneOrder = paneOrder === "source-first" ? "rendered-first" : "source-first";
+    if (self.singlePaneMode) return;
+    self.paneOrder = self.paneOrder === "source-first" ? "rendered-first" : "source-first";
     // The panes trade places, so the stored split has to follow them to keep their sizes.
-    splitRatio = clampSplitRatio(100 - splitRatio);
-    writeLocalStorage("onyx:pane-order", paneOrder);
+    self.splitRatio = clampSplitRatio(100 - self.splitRatio);
+    writeLocalStorage("onyx:pane-order", self.paneOrder);
     saveSplitRatio();
   }
 
   function togglePaneLayout(): void {
-    if (singlePaneMode) return;
-    paneLayout = paneLayout === "columns" ? "rows" : "columns";
-    writeLocalStorage("onyx:pane-layout", paneLayout);
+    if (self.singlePaneMode) return;
+    self.storedPaneLayout = self.storedPaneLayout === "columns" ? "rows" : "columns";
+    writeLocalStorage("onyx:pane-layout", self.storedPaneLayout);
   }
 
   function placePane(pane: "source" | "rendered", edge: PaneEdge): void {
-    if (singlePaneMode) return;
+    if (self.singlePaneMode) return;
     const layout: PaneLayout = edge === "left" || edge === "right" ? "columns" : "rows";
     const leads = edge === "left" || edge === "top";
     const order: PaneOrder = (pane === "rendered") === leads ? "rendered-first" : "source-first";
-    if (order !== paneOrder) swapPanes();
-    if (layout !== paneLayout) togglePaneLayout();
+    if (order !== self.paneOrder) swapPanes();
+    if (layout !== self.storedPaneLayout) togglePaneLayout();
   }
 
   function applyPanePreferences(): void {
-    paneLayout = readLocalStorage("onyx:pane-layout") === "rows" ? "rows" : "columns";
-    paneOrder =
+    self.storedPaneLayout = readLocalStorage("onyx:pane-layout") === "rows" ? "rows" : "columns";
+    self.paneOrder =
       readLocalStorage("onyx:pane-order") === "rendered-first" ? "rendered-first" : "source-first";
     const storedSourcePane = readLocalStorage("onyx:output-pane-visible");
     const storedRenderedPane = readLocalStorage("onyx:rendered-pane-visible");
-    scrollSync = readLocalStorage("onyx:scroll-sync") !== "false";
-    if (singlePaneMode) {
+    self.scrollSync = readLocalStorage("onyx:scroll-sync") !== "false";
+    if (self.singlePaneMode) {
       showOnlyPane(
         storedRenderedPane === undefined || storedRenderedPane === "false" ? "source" : "rendered",
       );
       return;
     }
-    sourcePaneVisible = storedSourcePane !== "false";
-    renderedPaneVisible = storedRenderedPane !== "false";
-    if (!sourcePaneVisible && !renderedPaneVisible) sourcePaneVisible = true;
+    self.sourcePaneVisible = storedSourcePane !== "false";
+    self.renderedPaneVisible = storedRenderedPane !== "false";
+    if (!self.sourcePaneVisible && !self.renderedPaneVisible) self.sourcePaneVisible = true;
   }
 
   function toggleSourcePane(): void {
-    if (singlePaneMode) showOnlyPane(sourcePaneVisible ? "rendered" : "source");
-    else if (!sourcePaneVisible || renderedPaneVisible) {
-      sourcePaneVisible = !sourcePaneVisible;
-      writeLocalStorage("onyx:output-pane-visible", String(sourcePaneVisible));
+    if (self.singlePaneMode) showOnlyPane(self.sourcePaneVisible ? "rendered" : "source");
+    else if (!self.sourcePaneVisible || self.renderedPaneVisible) {
+      self.sourcePaneVisible = !self.sourcePaneVisible;
+      writeLocalStorage("onyx:output-pane-visible", String(self.sourcePaneVisible));
     }
   }
 
   function toggleRenderedPane(): void {
-    if (singlePaneMode) showOnlyPane(renderedPaneVisible ? "source" : "rendered");
-    else if (!renderedPaneVisible || sourcePaneVisible) {
-      renderedPaneVisible = !renderedPaneVisible;
-      writeLocalStorage("onyx:rendered-pane-visible", String(renderedPaneVisible));
+    if (self.singlePaneMode) showOnlyPane(self.renderedPaneVisible ? "source" : "rendered");
+    else if (!self.renderedPaneVisible || self.sourcePaneVisible) {
+      self.renderedPaneVisible = !self.renderedPaneVisible;
+      writeLocalStorage("onyx:rendered-pane-visible", String(self.renderedPaneVisible));
     }
   }
 
   function toggleScrollSync(): void {
-    scrollSync = !scrollSync;
-    writeLocalStorage("onyx:scroll-sync", String(scrollSync));
+    self.scrollSync = !self.scrollSync;
+    writeLocalStorage("onyx:scroll-sync", String(self.scrollSync));
   }
 
   function isEditorTarget(target: EventTarget | null): boolean {
-    if (!editor) return false;
-    if (target === null) return editor.hasFocus;
-    return target instanceof Node && editor.contains(target);
+    if (!self.editor) return false;
+    if (target === null) return self.editor.hasFocus;
+    return target instanceof Node && self.editor.contains(target);
   }
 
   function getEditorSelection(
     target: EventTarget | null = document.activeElement,
   ): EditorSelection | undefined {
-    if (!editor || !isEditorTarget(target)) return;
-    return { start: editor.selectionStart, end: editor.selectionEnd };
+    if (!self.editor || !isEditorTarget(target)) return;
+    return { start: self.editor.selectionStart, end: self.editor.selectionEnd };
   }
 
   function replaceEditorSelection({ start, end }: EditorSelection, replacement: string): boolean {
-    if (!editor || (start === end && !replacement)) return false;
-    const current = editor.value;
+    if (!self.editor || (start === end && !replacement)) return false;
+    const current = self.editor.value;
     const caret = start + replacement.length;
-    editor.setSelectionRange(start, end);
-    editor.edit(`${current.slice(0, start)}${replacement}${current.slice(end)}`, {
+    self.editor.setSelectionRange(start, end);
+    self.editor.edit(`${current.slice(0, start)}${replacement}${current.slice(end)}`, {
       start: caret,
       end: caret,
     });
-    editor.focus();
+    self.editor.focus();
     return true;
   }
 
   function runEditorIndent(target: EventTarget | null, outdent: boolean): boolean {
-    if (editorBlocked || !editor || !isEditorTarget(target)) return false;
+    if (editorBlocked || !self.editor || !isEditorTarget(target)) return false;
     const edit = indentEditorLines(
-      editor.value,
-      editor.selectionStart,
-      editor.selectionEnd,
+      self.editor.value,
+      self.editor.selectionStart,
+      self.editor.selectionEnd,
       outdent ? -1 : 1,
     );
-    editor.edit(edit.value, edit);
+    self.editor.edit(edit.value, edit);
     return true;
   }
 
   function toggleCheckboxAtCaret(): boolean {
-    if (editorBlocked || !editor) return false;
-    const edit = toggleCheckboxes(editor.value, editor.selectionStart, editor.selectionEnd);
+    if (editorBlocked || !self.editor) return false;
+    const edit = toggleCheckboxes(
+      self.editor.value,
+      self.editor.selectionStart,
+      self.editor.selectionEnd,
+    );
     if (!edit) return false;
-    editor.edit(edit.value, edit);
+    self.editor.edit(edit.value, edit);
     return true;
   }
 
   /** Copies the selected text, returning the selection, or undefined when nothing was copied. */
   function copyEditorSelection(target: EventTarget | null): EditorSelection | undefined {
     const selection = getEditorSelection(target);
-    if (!editor || !selection || selection.start === selection.end || !navigator.clipboard) return;
-    const text = editor.value.slice(selection.start, selection.end);
+    if (!self.editor || !selection || selection.start === selection.end || !navigator.clipboard)
+      return;
+    const text = self.editor.value.slice(selection.start, selection.end);
     void navigator.clipboard.writeText(text).catch((error: unknown) => {
       transferController.showTransferError(error, "The clipboard could not be written.");
     });
@@ -1579,28 +1504,28 @@ export function createPageController() {
   }
 
   function selectAllEditorContent(target: EventTarget | null): boolean {
-    if (!editor || !isEditorTarget(target)) return false;
-    editor.focus();
-    editor.select();
+    if (!self.editor || !isEditorTarget(target)) return false;
+    self.editor.focus();
+    self.editor.select();
     return true;
   }
 
   function handleEditorPaste(event: ClipboardEvent): void {
     const selection = getEditorSelection(event.currentTarget);
-    if (!editor || !selection) return;
+    if (!self.editor || !selection) return;
     const files = transferFiles(event.clipboardData);
     const text = event.clipboardData?.getData("text/plain");
     if (!files.length && text === undefined) return;
     event.preventDefault();
     if (files.length) void workspaceCommand(attachFiles)(files, selection);
     else if (text !== undefined) {
-      const selected = editor.value.slice(selection.start, selection.end);
+      const selected = self.editor.value.slice(selection.start, selection.end);
       replaceEditorSelection(selection, pasteUrlOverSelection(selected, text) ?? text);
     }
   }
 
   function handleEditorDragOver(event: DragEvent): void {
-    if (!event.dataTransfer?.types.includes("Files") || !activeNoteId) return;
+    if (!event.dataTransfer?.types.includes("Files") || !self.activeNoteId) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   }
@@ -1623,25 +1548,25 @@ export function createPageController() {
   }
 
   function dropSelection(event: DragEvent): EditorSelection | undefined {
-    const position = editor?.positionAt(event.clientX, event.clientY);
+    const position = self.editor?.positionAt(event.clientX, event.clientY);
     return position === undefined ? undefined : { start: position, end: position };
   }
 
   async function attachFiles(files: File[], selection?: EditorSelection): Promise<void> {
     if (
-      !vault ||
-      !activeNoteId ||
+      !self.vault ||
+      !self.activeNoteId ||
       files.length === 0 ||
       transferController.transferState === "working"
     )
       return;
-    const currentVault = vault;
-    const noteId = activeNoteId;
-    const end = markdown.length;
+    const currentVault = self.vault;
+    const noteId = self.activeNoteId;
+    const end = self.markdown.length;
     const target = selection ?? getEditorSelection() ?? { start: end, end };
     const urls: LocalAttachmentUrl[] = [];
-    const sourcePath = activeNoteSourcePath;
-    const folder = attachmentFolder;
+    const sourcePath = self.activeNoteSourcePath;
+    const folder = self.attachmentFolder;
     const version = draftVersion;
     let adopted = false;
     try {
@@ -1668,9 +1593,9 @@ export function createPageController() {
         );
       }
       if (
-        disposed ||
-        currentVault !== vault ||
-        activeNoteId !== noteId ||
+        self.disposed ||
+        currentVault !== self.vault ||
+        self.activeNoteId !== noteId ||
         version !== draftVersion
       ) {
         appendStorageNotice(
@@ -1678,17 +1603,18 @@ export function createPageController() {
         );
         return;
       }
-      localAttachmentUrls = [...localAttachmentUrls, ...urls];
+      self.localAttachmentUrls = [...self.localAttachmentUrls, ...urls];
       adopted = true;
-      const before = markdown.slice(0, target.start);
+      const before = self.markdown.slice(0, target.start);
       const separator = before && !before.endsWith("\n") && snippets.length > 1 ? "\n" : "";
       replaceEditorSelection(target, `${separator}${snippets.join("\n")}`);
-      vaultAttachments = await currentVault.listAttachments();
-      pendingBackupCount = await currentVault.countPendingBackupOperations();
-      storageError = "";
+      self.vaultAttachments = await currentVault.listAttachments();
+      self.pendingBackupCount = await currentVault.countPendingBackupOperations();
+      self.storageError = "";
     } catch (error) {
-      storageError = errorMessage(error, "The file could not be attached.");
-      if (currentVault === vault && !disposed) await refreshFileTree().catch(() => undefined);
+      self.storageError = errorMessage(error, "The file could not be attached.");
+      if (currentVault === self.vault && !self.disposed)
+        await refreshFileTree().catch(() => undefined);
     } finally {
       if (!adopted) for (const url of urls) URL.revokeObjectURL(url.url);
     }
@@ -1703,25 +1629,26 @@ export function createPageController() {
 
   async function attachSelectedFiles(list: FileList | null): Promise<void> {
     const files = [...(list ?? [])];
-    if (attachmentInput) attachmentInput.value = "";
+    if (self.attachmentInput) self.attachmentInput.value = "";
     await attachFiles(files);
   }
 
   function attachmentPreferenceKey(name: string): string {
-    return `onyx:${name}:${activeVaultId || "default"}`;
+    return `onyx:${name}:${self.activeVaultId || "default"}`;
   }
 
   function readAttachmentPreferences(): void {
     creation.loadPreferences();
-    attachmentFolder =
+    self.attachmentFolder =
       normalizeAttachmentFolder(
         readLocalStorage(attachmentPreferenceKey("attachment-folder")) ?? "",
       ) ?? DEFAULT_ATTACHMENT_FOLDER;
-    attachmentsHidden = readLocalStorage(attachmentPreferenceKey("attachments-hidden")) === "true";
+    self.attachmentsHidden =
+      readLocalStorage(attachmentPreferenceKey("attachments-hidden")) === "true";
   }
 
   function setAttachmentsHidden(hidden: boolean): void {
-    attachmentsHidden = hidden;
+    self.attachmentsHidden = hidden;
     writeLocalStorage(attachmentPreferenceKey("attachments-hidden"), String(hidden));
   }
 
@@ -1731,34 +1658,34 @@ export function createPageController() {
       throw new Error(
         'Choose a folder name without . or .. segments or the characters < > : " | ? * # %.',
       );
-    const previous = attachmentFolder;
+    const previous = self.attachmentFolder;
     if (next === previous) return true;
-    if (!vault || transferController.transferState === "working" || !(await settleDraft()))
+    if (!self.vault || transferController.transferState === "working" || !(await settleDraft()))
       return false;
-    if (folders.some((folder) => isPathWithin(folder.path, next)))
+    if (self.folders.some((folder) => isPathWithin(folder.path, next)))
       throw new Error("Choose an unused attachment folder");
-    await vault.moveFolder(previous, next, previous, true);
-    attachmentFolder = next;
+    await self.vault.moveFolder(previous, next, previous, true);
+    self.attachmentFolder = next;
     writeLocalStorage(attachmentPreferenceKey("attachment-folder"), next);
-    if (activeNoteId) await loadNote(activeNoteId);
+    if (self.activeNoteId) await loadNote(self.activeNoteId);
     await refreshFileTree();
-    storageError = "";
+    self.storageError = "";
     return true;
   }
 
   async function previewAttachment(id: string): Promise<void> {
-    const currentVault = vault;
+    const currentVault = self.vault;
     if (!currentVault) return;
     const request = ++imagePreviewRequest;
     const attachment = await currentVault.getAttachment(id);
     if (!attachment) return;
-    if (disposed || currentVault !== vault || request !== imagePreviewRequest) return;
+    if (self.disposed || currentVault !== self.vault || request !== imagePreviewRequest) return;
     if (!attachment.metadata.type.startsWith("image/")) {
       openAttachmentInNewTabData(attachment);
       return;
     }
-    const previous = imagePreview;
-    imagePreview = {
+    const previous = self.imagePreview;
+    self.imagePreview = {
       id: attachment.metadata.id,
       name: attachment.metadata.name,
       url: URL.createObjectURL(safeAttachmentBlob(attachment.file, attachment.metadata.type)),
@@ -1767,7 +1694,7 @@ export function createPageController() {
   }
 
   async function openAttachmentInNewTab(id: string): Promise<void> {
-    const attachment = await vault?.getAttachment(id);
+    const attachment = await self.vault?.getAttachment(id);
     if (!attachment) return;
     openAttachmentInNewTabData(attachment);
   }
@@ -1799,10 +1726,10 @@ export function createPageController() {
   }
 
   function queueSearch(value: string): void {
-    searchQuery = value;
+    self.searchQuery = value;
     searchSequence += 1;
-    searchState = { status: "pending", query: value };
-    notePage = 0;
+    self.searchState = { status: "pending", query: value };
+    self.notePage = 0;
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
       searchTimer = undefined;
@@ -1814,13 +1741,18 @@ export function createPageController() {
   // re-reading every indexed note.
   async function refreshResultsAfterSave(saved: Note): Promise<void> {
     const searchInFlight = settledSearchSequence !== searchSequence;
-    if (searchQuery.trim() || !notesLoaded || searchTimer !== undefined || searchInFlight) {
-      await runSearch(searchQuery);
+    if (
+      self.searchQuery.trim() ||
+      !self.notesLoaded ||
+      searchTimer !== undefined ||
+      searchInFlight
+    ) {
+      await runSearch(self.searchQuery);
       return;
     }
     const { markdown: _contents, ...note } = saved;
-    const others = results.filter((result) => result.note.id !== note.id);
-    results = note.deletedAt
+    const others = self.results.filter((result) => result.note.id !== note.id);
+    self.results = note.deletedAt
       ? others
       : [listedSearchResult(note), ...others].sort((left, right) =>
           left.note.updatedAt < right.note.updatedAt
@@ -1829,38 +1761,48 @@ export function createPageController() {
               ? -1
               : 0,
         );
-    notePage = 0;
-    searchState = { status: "idle" };
+    self.notePage = 0;
+    self.searchState = { status: "idle" };
   }
 
   // A blank search lists every note, so notes that were just read need no second read.
   function showAllNotes(notes: NoteMetadata[]): void {
     settledSearchSequence = ++searchSequence;
-    results = notes.map(listedSearchResult);
-    notePage = 0;
-    notesLoaded = true;
-    searchState = { status: "ready", query: searchQuery };
+    self.results = notes.map(listedSearchResult);
+    self.notePage = 0;
+    self.notesLoaded = true;
+    self.searchState = { status: "ready", query: self.searchQuery };
   }
 
   async function runSearch(query: string): Promise<void> {
-    const opened = vault;
-    if (!opened || disposed) return;
+    const opened = self.vault;
+    if (!opened || self.disposed) return;
     const sequence = ++searchSequence;
-    searchState = { status: "pending", query };
+    self.searchState = { status: "pending", query };
     try {
       const nextResults = await opened.search(query);
-      if (disposed || opened !== vault || sequence !== searchSequence || query !== searchQuery)
+      if (
+        self.disposed ||
+        opened !== self.vault ||
+        sequence !== searchSequence ||
+        query !== self.searchQuery
+      )
         return;
-      results = nextResults;
-      notePage = 0;
-      notesLoaded = true;
-      searchState = { status: "ready", query };
+      self.results = nextResults;
+      self.notePage = 0;
+      self.notesLoaded = true;
+      self.searchState = { status: "ready", query };
       settledSearchSequence = sequence;
     } catch (error) {
-      if (disposed || opened !== vault || sequence !== searchSequence || query !== searchQuery)
+      if (
+        self.disposed ||
+        opened !== self.vault ||
+        sequence !== searchSequence ||
+        query !== self.searchQuery
+      )
         return;
-      results = [];
-      searchState = {
+      self.results = [];
+      self.searchState = {
         status: "failed",
         query,
         message: errorMessage(error, "Search is unavailable. Try another query."),
@@ -1870,12 +1812,12 @@ export function createPageController() {
   }
 
   function changeNotePage(page: number): void {
-    notePage = Math.min(Math.max(page, 0), notePageCount - 1);
-    noteList?.scrollTo({ top: 0 });
+    self.notePage = Math.min(Math.max(page, 0), self.notePageCount - 1);
+    self.noteList?.scrollTo({ top: 0 });
   }
 
   function insertSyntax(before: string, after = before, placeholder = "text"): void {
-    const target = editor;
+    const target = self.editor;
     if (!target || editorBlocked) return;
     const edit = toggleInlineSyntax(
       target.value,
@@ -1890,7 +1832,7 @@ export function createPageController() {
   }
 
   function prefixLine(prefix: string): void {
-    const target = editor;
+    const target = self.editor;
     if (!target || editorBlocked) return;
     const current = target.value;
     const relativeCursor = target.selectionStart;
@@ -1913,13 +1855,13 @@ export function createPageController() {
       history.open ||
       creation.open ||
       confirmation.request ||
-      settingsOpen ||
+      self.settingsOpen ||
       githubController.restoreModalOpen ||
-      imagePreview
+      self.imagePreview
     )
       return;
     if (
-      workspaceOperation &&
+      self.workspaceOperation &&
       shortcutMatchesEvent(
         preferencesController.shortcuts.newNote,
         event,
@@ -1990,7 +1932,7 @@ export function createPageController() {
       !shortcut?.alt
     )
       return;
-    if (paletteOpen && action !== "commandPalette" && action !== "closePanel") {
+    if (self.paletteOpen && action !== "commandPalette" && action !== "closePanel") {
       event.preventDefault();
       return;
     }
@@ -2003,7 +1945,7 @@ export function createPageController() {
     } else if (
       action === "saveNote" &&
       transferController.transferState !== "working" &&
-      !workspaceOperation
+      !self.workspaceOperation
     )
       void saveDraft();
     else if (action === "dailyNote") void workspaceCommand(creation.openDailyNote)();
@@ -2020,14 +1962,14 @@ export function createPageController() {
     else if (action === "togglePreview") toggleRenderedPane();
     else if (action === "openShortcuts") void openSettings("shortcuts").catch(() => undefined);
     else if (action === "closePanel") {
-      if (imagePreview) closeImagePreview();
+      if (self.imagePreview) closeImagePreview();
       else if (githubController.restoreModalOpen && githubController.restoreState !== "restoring")
         githubController.restoreModalOpen = false;
-      else if (settingsOpen) closeSettings();
-      else if (paletteOpen) closePalette();
+      else if (self.settingsOpen) closeSettings();
+      else if (self.paletteOpen) closePalette();
       else if (find.isOpen) find.close();
-      else if (sidebarOpen) sidebarOpen = false;
-      else if (searchQuery) resetPaletteSearch();
+      else if (self.sidebarOpen) self.sidebarOpen = false;
+      else if (self.searchQuery) resetPaletteSearch();
     }
   }
 
@@ -2050,8 +1992,8 @@ export function createPageController() {
   function runEditorShortcut(action: ShortcutAction, target: EventTarget | null): boolean {
     if (action === "cutSelection") return cutEditorSelection(target);
     if (action === "copySelection") return copyEditorSelection(target) !== undefined;
-    if (action === "undo") return editor?.undo() || isEditorTarget(target);
-    if (action === "redo") return editor?.redo() || isEditorTarget(target);
+    if (action === "undo") return self.editor?.undo() || isEditorTarget(target);
+    if (action === "redo") return self.editor?.redo() || isEditorTarget(target);
     if (action === "selectAll") return selectAllEditorContent(target);
     return false;
   }
@@ -2065,10 +2007,10 @@ export function createPageController() {
   }
 
   function focusSearch(): void {
-    if (paletteOpen) {
+    if (self.paletteOpen) {
       requestAnimationFrame(() => {
-        searchInput?.focus();
-        searchInput?.select();
+        self.searchInput?.focus();
+        self.searchInput?.select();
       });
       return;
     }
@@ -2076,30 +2018,30 @@ export function createPageController() {
   }
 
   function toggleSidebar(): void {
-    if (singlePaneMode) sidebarOpen = !sidebarOpen;
-    else sidebarCollapsed = !sidebarCollapsed;
+    if (self.singlePaneMode) self.sidebarOpen = !self.sidebarOpen;
+    else self.sidebarCollapsed = !self.sidebarCollapsed;
   }
 
   function setSidebarSide(side: SidebarSide): void {
-    sidebarSide = side;
+    self.sidebarSide = side;
     writeLocalStorage("onyx:sidebar-side", side);
   }
 
   function setSidebarWidth(value: number): void {
-    sidebarWidth = clampSidebarWidth(value);
+    self.sidebarWidth = clampSidebarWidth(value);
   }
 
   function saveSidebarWidth(): void {
-    writeLocalStorage("onyx:sidebar-width", String(sidebarWidth));
+    writeLocalStorage("onyx:sidebar-width", String(self.sidebarWidth));
   }
 
   function togglePalette(): void {
-    if (paletteOpen) closePalette();
+    if (self.paletteOpen) closePalette();
     else openPalette();
   }
 
   function openFind(): void {
-    if (paletteOpen) closePalette();
+    if (self.paletteOpen) closePalette();
     fileTreeController.trashOpen = false;
     find.open();
   }
@@ -2107,23 +2049,23 @@ export function createPageController() {
   function openPalette(): void {
     if (find.isOpen) find.close();
     fileTreeController.trashOpen = false;
-    if (paletteOpen) {
+    if (self.paletteOpen) {
       focusSearch();
       return;
     }
-    if (!paletteOpen && document.activeElement instanceof HTMLElement) {
+    if (!self.paletteOpen && document.activeElement instanceof HTMLElement) {
       paletteOpener = document.activeElement;
       paletteOpener.blur();
     }
-    paletteSidebarState = { collapsed: sidebarCollapsed, open: sidebarOpen };
-    sidebarCollapsed = false;
-    if (singlePaneMode) sidebarOpen = true;
-    paletteOpen = true;
+    paletteSidebarState = { collapsed: self.sidebarCollapsed, open: self.sidebarOpen };
+    self.sidebarCollapsed = false;
+    if (self.singlePaneMode) self.sidebarOpen = true;
+    self.paletteOpen = true;
     void refreshPaletteNotes();
   }
 
   async function refreshPaletteNotes(): Promise<void> {
-    const openedVault = vault;
+    const openedVault = self.vault;
     const notes = openedVault ? await openedVault.listNotes() : [];
     // Replacing the list looks up backlinks again, so an unchanged one is kept.
     const unchanged =
@@ -2134,16 +2076,16 @@ export function createPageController() {
           id === current.id && revision === current.revision && updatedAt === current.updatedAt
         );
       });
-    if (openedVault === vault && !unchanged) paletteNotes = notes;
+    if (openedVault === self.vault && !unchanged) paletteNotes = notes;
   }
 
   function closePalette(): void {
-    paletteOpen = false;
+    self.paletteOpen = false;
     const previous = paletteSidebarState;
     paletteSidebarState = undefined;
     if (previous) {
-      sidebarCollapsed = previous.collapsed;
-      sidebarOpen = previous.open;
+      self.sidebarCollapsed = previous.collapsed;
+      self.sidebarOpen = previous.open;
     }
     resetPaletteSearch();
     const opener = paletteOpener;
@@ -2159,15 +2101,15 @@ export function createPageController() {
 
   function resetPaletteSearch(): void {
     resetSearch();
-    searchQuery = "";
-    searchState = { status: "idle" };
-    notePage = 0;
+    self.searchQuery = "";
+    self.searchState = { status: "idle" };
+    self.notePage = 0;
     void runSearch("");
   }
 
   function moveNoteFocus(event: KeyboardEvent): void {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const files = [...(noteList?.querySelectorAll<HTMLButtonElement>(".file") ?? [])];
+    const files = [...(self.noteList?.querySelectorAll<HTMLButtonElement>(".file") ?? [])];
     const current = files.indexOf(document.activeElement as HTMLButtonElement);
     if (files.length === 0) return;
     event.preventDefault();
@@ -2175,207 +2117,26 @@ export function createPageController() {
     files[(next + files.length) % files.length]?.focus();
   }
 
-  return {
+  return extend(host, {
     creation,
     history,
-    find,
     github: githubController,
     preferences: preferencesController,
-    transfer: transferController,
     fileTree: fileTreeController,
-    confirmation,
-    get outline() {
-      return preview.outline;
-    },
-    get unlinkedMentions() {
-      return unlinkedMentions;
-    },
     navigateOutline,
     linkUnlinkedMention: workspaceCommand(linkUnlinkedMention),
-    get saveConflict() {
-      return draft.conflict;
-    },
     saveConflictCopy: workspaceCommand(saveConflictCopy),
     get editorBlocked() {
       return editorBlocked;
     },
-    get vaults() {
-      return vaults;
-    },
-    get activeVaultId() {
-      return activeVaultId;
-    },
-    get vaultName() {
-      return activeVault?.name ?? "Notes";
-    },
-    get activeNoteId() {
-      return activeNoteId;
-    },
-    get results() {
-      return results;
-    },
     get visibleResults() {
       return visibleResults;
-    },
-    get folders() {
-      return folders;
-    },
-    get searchQuery() {
-      return searchQuery;
-    },
-    get searchError() {
-      return searchError;
-    },
-    get searchPending() {
-      return searchPending;
     },
     get findCanEdit() {
       return findCanEdit;
     },
-    get notePage() {
-      return notePage;
-    },
-    get notePageCount() {
-      return notePageCount;
-    },
-    get notesLoaded() {
-      return notesLoaded;
-    },
-    get saveState() {
-      return draft.status;
-    },
-    get storageError() {
-      return storageError;
-    },
-    get storageNotice() {
-      return storageNotice;
-    },
-    get isOnline() {
-      return isOnline;
-    },
-    get settingsOpen() {
-      return settingsOpen;
-    },
-    set settingsOpen(value: boolean) {
-      if (value) void openSettings(settingsSection);
-      else closeSettings();
-    },
-    get settingsSection() {
-      return settingsSection;
-    },
-    set settingsSection(value: SettingsSection) {
-      setSettingsSection(value);
-    },
-    get pendingBackupCount() {
-      return pendingBackupCount;
-    },
-    get sourcePaneVisible() {
-      return sourcePaneVisible;
-    },
-    get renderedPaneVisible() {
-      return renderedPaneVisible;
-    },
-    get scrollSync() {
-      return scrollSync;
-    },
-    get paneLayout() {
-      return effectivePaneLayout;
-    },
-    get paneOrder() {
-      return paneOrder;
-    },
-    get splitRatio() {
-      return splitRatio;
-    },
-    get contentWidth() {
-      return contentWidth;
-    },
-    get markdown() {
-      return markdown;
-    },
-    get markdownLineCount() {
-      return markdownLineCount;
-    },
-    get wordCount() {
-      return wordCount;
-    },
-    get readingMinutes() {
-      return readingMinutes;
-    },
-    get hasContent() {
-      return hasContent;
-    },
-    get renderedBlocks() {
-      return renderedBlockHtml;
-    },
-    get renderedBlockLines() {
-      return renderedBlockLines;
-    },
     get paletteItems() {
       return paletteItems;
-    },
-    get paletteOpen() {
-      return paletteOpen;
-    },
-    get sidebarOpen() {
-      return sidebarOpen;
-    },
-    get sidebarCollapsed() {
-      return sidebarCollapsed;
-    },
-    get sidebarSide() {
-      return sidebarSide;
-    },
-    get sidebarWidth() {
-      return sidebarWidth;
-    },
-    get sidebarDropSide() {
-      return sidebarDropSide;
-    },
-    get vault() {
-      return vault;
-    },
-    get editor() {
-      return editor;
-    },
-    set editor(value: MarkdownEditor | undefined) {
-      editor = value;
-    },
-    get searchInput() {
-      return searchInput;
-    },
-    set searchInput(value: HTMLInputElement | undefined) {
-      searchInput = value;
-    },
-    get noteList() {
-      return noteList;
-    },
-    set noteList(value: HTMLElement | undefined) {
-      noteList = value;
-    },
-    get attachmentInput() {
-      return attachmentInput;
-    },
-    set attachmentInput(value: HTMLInputElement | undefined) {
-      attachmentInput = value;
-    },
-    get attachmentFolder() {
-      return attachmentFolder;
-    },
-    get attachmentsHidden() {
-      return attachmentsHidden;
-    },
-    get vaultAttachments() {
-      return vaultAttachments;
-    },
-    get imagePreview() {
-      return imagePreview;
-    },
-    get trashedNotes() {
-      return trashedNotes;
-    },
-    get backlinks() {
-      return backlinks;
     },
     selectVault: workspaceCommand(selectVault, "navigation"),
     createVault: workspaceCommand(createVault),
@@ -2383,8 +2144,6 @@ export function createPageController() {
     createNote: workspaceCommand(fileTreeController.createNote),
     queueSearch,
     openPalette,
-    closePalette,
-    openSettings,
     closeSettings,
     moveNoteFocus,
     selectNote: workspaceCommand(selectNote, "navigation"),
@@ -2408,8 +2167,6 @@ export function createPageController() {
     purgeFile: workspaceCommand(fileTreeController.purgeFile),
     emptyTrash: workspaceCommand(fileTreeController.emptyTrash),
     changeNotePage,
-    saveDraft,
-    settleDraft,
     openVault: workspaceCommand(openVault),
     dismissStorageNotice,
     toggleSidebar,
@@ -2419,8 +2176,8 @@ export function createPageController() {
     startSidebarDrag: (event: PointerEvent) => {
       sidebarDragCleanup?.();
       sidebarDragCleanup = startSidebarDrag(event, {
-        side: () => sidebarSide,
-        setDropSide: (side) => (sidebarDropSide = side),
+        side: () => self.sidebarSide,
+        setDropSide: (side) => (self.sidebarDropSide = side),
         dock: setSidebarSide,
       });
     },
@@ -2447,7 +2204,6 @@ export function createPageController() {
     },
     previewAttachment,
     openAttachmentInNewTab,
-    closeImagePreview,
     selectBackupRepository: workspaceCommand(githubController.selectBackupRepository),
     forgetBackupRepository: workspaceCommand(githubController.forgetBackupRepository),
     beginBackup: workspaceCommand(githubController.beginBackup),
@@ -2459,7 +2215,7 @@ export function createPageController() {
     clearVault: workspaceCommand(clearVault, "mutation", true),
     restoreSelectedCommit: workspaceCommand(githubController.restoreSelectedCommit),
     formatCommitDate,
-  };
+  });
 }
 
 export type PageController = ReturnType<typeof createPageController>;

@@ -27,7 +27,7 @@ interface ControllerHost {
   };
   readonly activeNoteId: string;
   readonly noteTitle: string;
-  selectNote: (id: string) => Promise<void>;
+  openNote: (id: string) => Promise<void>;
 }
 
 class TransferProgress {
@@ -143,7 +143,7 @@ export function createTransferController(host: ControllerHost) {
   async function exportNoteAs(id: string, format: NoteFormat): Promise<void> {
     try {
       if (format === "pdf") {
-        if (id !== host.activeNoteId) await host.selectNote(id);
+        if (id !== host.activeNoteId) await host.openNote(id);
         if (id === host.activeNoteId) await savePdf();
         return;
       }

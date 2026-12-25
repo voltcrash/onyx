@@ -23,7 +23,6 @@
 		shownVaultId = current;
 		untrack(() => { menuOpen = false; renaming = false; renameError = ''; });
 	});
-	let activeName = $derived(page.vaults.find((vault) => vault.id === page.activeVaultId)?.name ?? 'Notes');
 
 	async function startRename(): Promise<void> {
 		if (transferring) return;
@@ -31,7 +30,7 @@
 		renaming = true;
 		renameId = page.activeVaultId;
 		renameError = '';
-		draftName = activeName;
+		draftName = page.vaultName;
 		await tick();
 		renameInput?.focus();
 		renameInput?.select();
@@ -40,7 +39,7 @@
 	async function commitRename(): Promise<void> {
 		const id = renameId;
 		if (!renaming || renameBusy || !id) return;
-		if (!draftName.trim() || draftName.trim() === activeName) { renaming = false; return; }
+		if (!draftName.trim() || draftName.trim() === page.vaultName) { renaming = false; return; }
 		renameBusy = true;
 		try {
 			await page.renameVault(id, draftName);
@@ -80,7 +79,7 @@
 		<input class="vault-rename w-full py-0.5 px-1.5 border border-focus-border rounded-lg bg-surface text-ink [font-family:'Newsreader_Variable',_Georgia,_'Times_New_Roman',_serif] text-ui-24 font-medium [letter-spacing:-0.035em] outline-none" bind:this={renameInput} bind:value={draftName} aria-label="Vault name" maxlength="60" spellcheck="false" disabled={renameBusy} aria-invalid={Boolean(renameError)} title={renameError || undefined} onblur={commitRename} onkeydown={handleRenameKeydown} />
 	{:else}
 		<button bind:this={trigger} class:pointer-events-auto={menuOpen} onkeydown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); menuOpen = true; } }} class="vault-trigger relative z-22 flex items-center gap-0.75 max-w-full py-0.5 px-1.5 border-0 rounded-lg bg-transparent text-muted cursor-pointer [transition:background_0.15s_ease] [&:hover:not(:disabled)]:bg-subtle-strong [&:disabled]:cursor-not-allowed [&_h1]:overflow-hidden [&_h1]:text-ellipsis [&_h1]:whitespace-nowrap" aria-haspopup="menu" aria-expanded={menuOpen} title="Switch vault, double-click to rename" disabled={transferring} onclick={() => (menuOpen = !menuOpen)} ondblclick={() => void startRename()}>
-			<h1>{activeName}</h1><ChevronDown size={16} />
+			<h1>{page.vaultName}</h1><ChevronDown size={16} />
 		</button>
 	{/if}
   {#if menuOpen && trigger}

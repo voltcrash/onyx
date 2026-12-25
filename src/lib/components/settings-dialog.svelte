@@ -303,7 +303,7 @@
 		<div class="settings-body grid [grid-template-columns:186px_minmax(0,_1fr)] [height:min(70vh,_560px)] [@media((max-width:_700px))]:[grid-template-columns:minmax(0,_1fr)]! [@media((max-width:_700px))]:[grid-template-rows:auto_minmax(0,_1fr)]! [@media((max-width:_700px))]:[height:min(76vh,_600px)]!">
 			<nav class="settings-nav flex flex-col items-stretch gap-0.5 py-3.5 px-3 [border-right:1px_solid_var(--line-soft)] bg-sidebar overflow-y-auto [&_button]:flex-none [&_button]:py-2.25 [&_button]:px-2.75 [&_button]:border-0 [&_button]:rounded-md [&_button]:bg-transparent [&_button]:text-ink-soft [&_button]:cursor-pointer [&_button]:text-ui-13 [&_button]:text-left [&_button:hover]:bg-chip [&_button.active]:bg-surface [&_button.active]:text-ink [&_button.active]:font-semibold [&_button.active]:[box-shadow:var(--shadow-xs)] [@media((max-width:_700px))]:[flex-direction:row]! [@media((max-width:_700px))]:items-center! [@media((max-width:_700px))]:[overflow-x:auto]! [@media((max-width:_700px))]:p-2.5! [@media((max-width:_700px))]:[border-right:0]! [@media((max-width:_700px))]:[border-bottom:1px_solid_var(--line-soft)]! [@media((max-width:_700px))]:[&_button]:whitespace-nowrap!" aria-label="Settings sections">
 				{#each sections as item (item.id)}
-					<button class:active={page.settingsSection === item.id} aria-current={page.settingsSection === item.id ? 'page' : undefined} onclick={() => (page.settingsSection = item.id)}>{item.label}</button>
+					<button class:active={page.settingsSection === item.id} aria-current={page.settingsSection === item.id ? 'page' : undefined} onclick={() => (page.setSettingsSection(item.id))}>{item.label}</button>
 				{/each}
 			</nav>
 
@@ -456,7 +456,7 @@
 							<button class={primaryButtonClass} disabled={!page.isOnline || !page.vault || github.backupState === 'backing-up'} onclick={page.beginBackup}>
 								{#if github.backupState === 'backing-up'}<LoaderCircle class="spin [animation:spin_0.9s_linear_infinite]" size={14} />{:else}<CloudUpload size={14} />{/if} Back up now
 							</button>
-							<button disabled={!page.isOnline || !page.vault} onclick={() => { page.settingsOpen = false; void page.openRestore(); }}><CloudDownload size={14} /> Restore a commit</button>
+							<button disabled={!page.isOnline || !page.vault} onclick={() => { page.closeSettings(); void page.openRestore(); }}><CloudDownload size={14} /> Restore a commit</button>
 						</div>
 						{#if github.backupMessage}
 							<p class="settings-hint flex items-center gap-1.5 flex-wrap mt-0 mx-0 mb-3.5 text-muted text-ui-12 [line-height:1.55] [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1 [&_a]:text-accent [&_kbd]:py-0.5 [&_kbd]:px-1.25 [&_kbd]:border [&_kbd]:border-line [&_kbd]:rounded-sm [&_kbd]:bg-surface [&_kbd]:text-muted [&_kbd]:text-ui-11 [.settings-hint&.error]:[color:var(--danger)]" class:error={github.backupState === 'error'}>
@@ -538,7 +538,7 @@
 						<section class={storageOptionClass}>
 							<div><CloudUpload size={18} /><span><strong>GitHub backup and sync</strong><small>Optional off-device history for restoring this vault on another device.</small></span></div>
 							<p class={hintClass}>{connected ? github.githubBackup ? `Backing up to ${github.githubBackup.owner}/${github.githubBackup.repository}.` : 'Signed in. Choose a private repository to finish setup.' : 'Not enabled. Your local vault continues to work normally.'}</p>
-							<div class={actionsClass}><button onclick={() => (page.settingsSection = 'github')}>{connected ? 'View backup & sync' : 'Learn about GitHub sync'}</button></div>
+							<div class={actionsClass}><button onclick={() => (page.setSettingsSection('github'))}>{connected ? 'View backup & sync' : 'Learn about GitHub sync'}</button></div>
 						</section>
 						<div class={actionsClass}>
 							<button disabled={usageState === 'loading'} onclick={() => void loadUsage()}><RefreshCw size={14} /> Refresh</button>

@@ -187,19 +187,19 @@
 
 	const wordLabel = $derived(`${page.wordCount} ${page.wordCount === 1 ? 'word' : 'words'}`);
 	const docStatusLabel = $derived(
-		page.saveState === 'loading'
+		page.draft.status === 'loading'
 			? 'Opening…'
-			: page.saveState === 'error'
+			: page.draft.status === 'error'
 				? 'Save failed'
-                : page.saveState === 'unsaved' ? 'Unsaved changes'
-                : page.saveState === 'saving' ? 'Saving…'
+                : page.draft.status === 'unsaved' ? 'Unsaved changes'
+                : page.draft.status === 'saving' ? 'Saving…'
 				: page.github.githubState === 'connected' && page.github.githubUser
 					? `@${page.github.githubUser.login}`
 					: page.github.githubState === 'connected'
 						? 'Synced'
 						: 'Saved locally',
 	);
-	const docStatusTone = $derived(page.saveState === 'error' || page.github.githubState === 'error' ? 'error' : page.saveState === 'loading' ? 'busy' : 'ok');
+	const docStatusTone = $derived(page.draft.status === 'error' || page.github.githubState === 'error' ? 'error' : page.draft.status === 'loading' ? 'busy' : 'ok');
 
 	function openContextMenu(event: MouseEvent, menu: ContextMenu): void {
 		event.preventDefault();

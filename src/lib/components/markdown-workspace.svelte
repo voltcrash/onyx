@@ -60,7 +60,7 @@
 	// Keyed by their markup, so adding or removing a block moves the others instead of re-rendering them.
 	let keyedRenderedBlocks = $derived.by(() => {
 		const seen = new Map<string, number>();
-		return page.renderedBlocks.map((html) => {
+		return page.preview.html.map((html) => {
 			const repeat = seen.get(html) ?? 0;
 			seen.set(html, repeat + 1);
 			return { key: repeat ? `${repeat}:${html}` : html, html };
@@ -276,7 +276,7 @@
 		const blocks = pane === 'rendered' ? scroller.querySelector('article.prose')?.children : undefined;
 		const points = pane === 'source'
 			? page.editor!.lineAnchors()
-			: elementAnchors(scroller, [...(blocks ?? [])].map((element, index) => [element, page.renderedBlockLines[index]]));
+			: elementAnchors(scroller, [...(blocks ?? [])].map((element, index) => [element, page.preview.lines[index]]));
 		return scrollAnchors(points, page.markdownLineCount, scroller.scrollHeight);
 	}
 
@@ -367,7 +367,7 @@
 	});
 
 	$effect(() => {
-		void [page.renderedBlocks, bothPanesVisible, stacked, page.contentWidth];
+		void [page.preview.html, bothPanesVisible, stacked, page.contentWidth];
 		tick().then(() => queueScrollSync(scrollDriver));
 	});
 
@@ -422,7 +422,7 @@
 		<div class="storage-error flex items-center gap-2.25 py-2.5 px-4.5 [border-bottom:1px_solid_var(--danger-border)] bg-danger-bg text-danger-strong text-ui-12 [&_svg]:flex-none [&_span]:flex-1 [&_button]:border-0 [&_button]:bg-transparent [&_button]:text-danger-deep [&_button]:[font-weight:650] [&_button]:cursor-pointer [&_button]:[text-decoration:underline] [&_button]:whitespace-nowrap [@media((max-width:_900px))]:[.workspace_>_&]:pl-13.5! [@media((max-width:_900px))]:[.sidebar-right_.workspace_>_&]:pr-13.5! [@media((max-width:_900px))]:[.sidebar-right_.workspace_>_&]:pl-4.5!" role="alert">
 			<CloudOff size={16} />
 			<span>{page.storageError} Your current text stays open, but it may be lost when this tab closes. Copy it somewhere safe if the retry keeps failing.</span>
-			{#if page.saveConflict}<button onclick={page.saveConflictCopy}>Save a copy</button>{/if}
+			{#if page.draft.conflict}<button onclick={page.saveConflictCopy}>Save a copy</button>{/if}
             <button onclick={() => void (page.vault ? page.saveDraft() : page.openVault())}>Try again</button>
 			<button onclick={() => location.reload()}>Reload</button>
 		</div>
@@ -459,8 +459,8 @@
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 		<div bind:this={renderedPaneElement} class="rendered-pane [@media((max-width:_900px)_and_(pointer:_coarse))]:[overflow-y:visible]!" class:dragged={drag?.moving && drag.pane === 'rendered'} style={drag?.moving && drag.pane === 'rendered' ? `translate: ${drag.dx}px ${drag.dy}px; transform-origin: ${drag.originX}px ${drag.originY}px; --lift-scale: ${drag.scale}` : undefined} data-sveltekit-preload-data="false" data-sveltekit-preload-code="false" onmousedown={handleRenderedMouseDown} onclick={handleRenderedClick} onscrollcapture={(event) => handlePaneScroll(event, 'rendered')} onwheelcapture={() => handlePaneInteraction('rendered')} onpointerdowncapture={() => handlePaneInteraction('rendered')} ontouchstartcapture={() => handlePaneInteraction('rendered')} onkeydowncapture={() => handlePaneInteraction('rendered')} onloadcapture={() => queueScrollSync(scrollDriver)}>
 			{#if page.hasContent}
-				{#if page.outline.length}
-          <details class="note-outline"><summary>Outline</summary><nav aria-label="Outline"><ol>{#each page.outline as heading, index}<li style:margin-left={`${(heading.depth - 1) * 0.5}rem`}><button onclick={() => page.navigateOutline(heading, index)}>{heading.text}</button></li>{/each}</ol></nav></details>
+				{#if page.preview.outline.length}
+          <details class="note-outline"><summary>Outline</summary><nav aria-label="Outline"><ol>{#each page.preview.outline as heading, index}<li style:margin-left={`${(heading.depth - 1) * 0.5}rem`}><button onclick={() => page.navigateOutline(heading, index)}>{heading.text}</button></li>{/each}</ol></nav></details>
         {/if}
         <article class="prose" {@attach mountPreview}>
 					{#each keyedRenderedBlocks as block (block.key)}

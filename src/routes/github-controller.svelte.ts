@@ -27,7 +27,7 @@ interface ControllerHost {
   readonly vault: Vault | undefined;
   settleDraft: () => Promise<boolean>;
   openSettings: (target?: SettingsSection) => Promise<void>;
-  settingsSection: SettingsSection;
+  setSettingsSection: (section: SettingsSection) => void;
   pendingBackupCount: number;
   readonly workspaceOperation: string | undefined;
   confirmation: {
@@ -36,11 +36,10 @@ interface ControllerHost {
     cancel: () => void;
   };
   readonly markdown: string;
-  readonly lastSavedMarkdown: string;
   saveDraft: () => Promise<boolean>;
   readonly activeVault: VaultDescriptor;
   loadDialogStyles: () => Promise<void>;
-  saveState: SaveState;
+  readonly draft: { status: SaveState; lastSavedMarkdown: string };
   resetSearch: () => void;
   searchQuery: string;
   loadNote: (id: string) => Promise<void>;
@@ -267,7 +266,7 @@ export function createGithubController(host: ControllerHost) {
       self.backupState = "idle";
       self.backupCommitUrl = "";
       self.backupMessage = `Backups now target ${state.owner}/${state.repository}.`;
-      host.settingsSection = "github";
+      host.setSettingsSection("github");
     } catch (error) {
       showBackupError(error);
     }
@@ -396,7 +395,7 @@ export function createGithubController(host: ControllerHost) {
       self.backupState === "backing-up"
     )
       return;
-    if (host.markdown !== host.lastSavedMarkdown && !(await host.saveDraft())) return;
+    if (host.markdown !== host.draft.lastSavedMarkdown && !(await host.saveDraft())) return;
     await runBackup(configuration, { automatic: true });
   }
 
@@ -567,9 +566,9 @@ export function createGithubController(host: ControllerHost) {
     const source = restoreSource;
     const sha = self.selectedRestoreSha;
     if (!(await host.settleDraft())) return;
-    const previousSaveState = host.saveState;
+    const previousSaveState = host.draft.status;
     host.resetSearch();
-    host.saveState = "loading";
+    host.draft.status = "loading";
     self.restoreState = "restoring";
     self.restoreMessage = "Downloading and rebuilding your local vault…";
     try {
@@ -593,7 +592,7 @@ export function createGithubController(host: ControllerHost) {
       self.backupMessage = `Restored ${result.noteCount} ${result.noteCount === 1 ? "note" : "notes"} and ${result.attachmentCount} ${result.attachmentCount === 1 ? "attachment" : "attachments"} from GitHub.`;
       self.backupCommitUrl = self.restoreCommits.find((commit) => commit.sha === sha)?.url ?? "";
     } catch (error) {
-      host.saveState = previousSaveState;
+      host.draft.status = previousSaveState;
       self.restoreState = "error";
       self.restoreMessage = errorMessage(error, "The GitHub backup could not be restored.");
     }
