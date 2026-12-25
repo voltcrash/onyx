@@ -616,14 +616,8 @@ async function requestGithub<T>(
       response = completed.response;
       body = completed.data;
     } catch (error) {
-      if (
-        attempt === MAX_REQUEST_ATTEMPTS - 1 ||
-        !isRetryableRequest(init.method) ||
-        isAbortError(error)
-      ) {
-        throw error;
-      }
-      await retryDelay(exponentialDelay(attempt), init.signal);
+      if (attempt === MAX_REQUEST_ATTEMPTS - 1 || !isRetryableRequest(init.method)) throw error;
+      await retryDelay(exponentialDelay(attempt));
       continue;
     }
     if (generation !== authenticationGeneration)
@@ -645,7 +639,7 @@ async function requestGithub<T>(
       (rateLimited || RETRYABLE_STATUSES.has(response.status)) &&
       delay <= MAX_RETRY_DELAY_MS
     ) {
-      await retryDelay(delay, init.signal);
+      await retryDelay(delay);
       continue;
     }
     const message = rateLimited
@@ -728,54 +722,29 @@ function clearGithubAuthentication(): void {
 }
 
 async function fetchWithTimeout(
-  input: RequestInfo | URL,
+  url: string,
   init: RequestInit,
 ): Promise<GithubRequestResult<unknown>> {
   const controller = new AbortController();
-  const externalSignal = init.signal;
-  let timedOut = false;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  let removeExternalListener: (() => void) | undefined;
-  const timeoutRequest = new Promise<GithubRequestResult<unknown>>((_, reject) => {
+  const timedOut = new Promise<never>((_, reject) => {
     timeout = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
       reject(new GithubRequestTimeoutError());
+      controller.abort();
     }, GITHUB_REQUEST_TIMEOUT_MS);
   });
-  const requests = [timeoutRequest];
-  if (externalSignal) {
-    const externalAbort = new Promise<GithubRequestResult<unknown>>((_, reject) => {
-      const abort = () => {
-        controller.abort(externalSignal.reason);
-        reject(externalSignal.reason ?? new DOMException("The request was aborted", "AbortError"));
-      };
-      if (externalSignal.aborted) abort();
-      else {
-        externalSignal.addEventListener("abort", abort, { once: true });
-        removeExternalListener = () => externalSignal.removeEventListener("abort", abort);
-      }
+  const request = async () => {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    const data = await response.json().catch((error) => {
+      if (response.ok) throw error;
+      return undefined;
     });
-    requests.push(externalAbort);
-  }
-  requests.push(
-    Promise.resolve().then(async () => {
-      const response = await fetch(input, { ...init, signal: controller.signal });
-      const data = await response.json().catch((error) => {
-        if (response.ok) throw error;
-        return undefined;
-      });
-      return { response, data };
-    }),
-  );
+    return { response, data };
+  };
   try {
-    return await Promise.race(requests);
-  } catch (error) {
-    if (timedOut) throw new GithubRequestTimeoutError();
-    throw error;
+    return await Promise.race([timedOut, request()]);
   } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
-    removeExternalListener?.();
+    clearTimeout(timeout);
   }
 }
 
@@ -784,10 +753,6 @@ class GithubRequestTimeoutError extends Error {
     super("GitHub request timed out. Try again shortly.");
     this.name = "GithubRequestTimeoutError";
   }
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }
 
 const MAX_GITHUB_PAGES = 100;
@@ -876,20 +841,8 @@ function exponentialDelay(attempt: number): number {
   return base + Math.floor(Math.random() * Math.max(1, base / 4));
 }
 
-function retryDelay(milliseconds: number, signal?: AbortSignal | null): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      reject(signal?.reason ?? new DOMException("The request was aborted", "AbortError"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }, milliseconds);
-    if (signal?.aborted) abort();
-    else signal?.addEventListener("abort", abort, { once: true });
-  });
+function retryDelay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 async function mapWithConcurrency<T, R>(
