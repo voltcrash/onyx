@@ -254,17 +254,18 @@ them.
 and pushes to `main`, and can also be started manually. Validation runs across four Ubuntu job
 definitions (six job instances once the three Chromium shards expand):
 
-| Job                               | Validation                                                                                                                               |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Lint, types and unit tests        | `vp check`, `vp run check`, and `vp test`                                                                                                |
-| Production build and deploy check | `vp run build` and `vp run deploy:check`, uploading the production Worker bundle as an artifact                                          |
-| Browser tests (Chromium 1/3–3/3)  | Downloads the production build, runs `playwright test --project=chromium --shard=<n>/3` with `ONYX_E2E_SKIP_BUILD=1` across three shards |
-| Browser tests (Firefox & WebKit)  | Downloads the production build and runs the offline ZIP smoke test on Firefox and WebKit with `ONYX_E2E_SKIP_BUILD=1`                    |
+| Job                               | Validation                                                                                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Lint, types and unit tests        | `vp check`, `vp run check`, and `vp test`                                                      |
+| Production build and deploy check | `vp run build` and `vp run deploy:check`                                                       |
+| Browser tests (Chromium 1/3–3/3)  | Builds the app and runs `playwright test --project=chromium --shard=<n>/3` across three shards |
+| Browser tests (Firefox & WebKit)  | Builds the app and runs the offline ZIP smoke test on Firefox and WebKit                       |
 
 All jobs use `setup-vp` to select Node.js from `package.json`, Vite+ from the workspace catalog,
 and pnpm from `packageManager`. Dependencies are installed through `vp` with a frozen lockfile;
 the pnpm download store is cached by platform and lockfile. Browser jobs download only the browser
 they test, which is quicker than restoring it from a cache. Chromium needs no extra system packages.
+Each browser job builds the app itself while its browser installs, so no job waits for another.
 
 Check and build jobs have a ten-minute timeout; browser test jobs have fifteen minutes. New commits
 cancel older runs on the same pull request. Pushes to `main` do not cancel an in-progress run.
@@ -272,8 +273,7 @@ The workflow has read-only repository permissions and does not persist checkout 
 Actions are pinned to release commits, with grouped weekly Dependabot updates for GitHub Actions
 and npm dependencies.
 
-Each browser shard keeps Playwright's single worker to avoid starving the preview server, while
-reusing the prebuilt production Worker bundle via `ONYX_E2E_SKIP_BUILD=1`. Focused tests
+Each browser shard keeps Playwright's single worker to avoid starving the preview server. Focused tests
 (`test.only`) fail CI. Failures produce GitHub annotations, an HTML report, screenshots, and traces;
 reports and `test-results/` are uploaded for seven days. Download the
 `playwright-failures-chromium-<n>` or `playwright-failures-cross-browser` artifact from the failed
