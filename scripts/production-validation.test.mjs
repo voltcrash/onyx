@@ -11,6 +11,7 @@ function run(fields = {}) {
     head_sha: context.sha,
     head_branch: "main",
     event: "push",
+    path: ".github/workflows/ci.yml",
     status: "completed",
     conclusion: "success",
     html_url: "https://github.com/voltcrash/onyx/actions/runs/42",
@@ -19,8 +20,9 @@ function run(fields = {}) {
 }
 function validation(runs) {
   const listWorkflowRuns = vi.fn().mockResolvedValue({ data: { workflow_runs: runs } });
+  const getWorkflowRun = vi.fn().mockResolvedValue({ data: runs[0] });
   return {
-    github: { rest: { actions: { listWorkflowRuns } } },
+    github: { rest: { actions: { listWorkflowRuns, getWorkflowRun } } },
     context,
     sha: context.sha,
   };
@@ -41,6 +43,7 @@ it.each([
   { name: "missing", runs: [] },
   { name: "other commit", runs: [run({ head_sha: "other-sha" })] },
   { name: "pull request", runs: [run({ event: "pull_request" })] },
+  { name: "other workflow", runs: [run({ path: ".github/workflows/other.yml" })] },
   { name: "other branch", runs: [run({ head_branch: "feature" })] },
 ])("rejects $name CI", async ({ runs }) => {
   await expect(requireSuccessfulProductionCI(validation(runs))).rejects.toThrow("No main-push");
@@ -69,22 +72,27 @@ it("allows a successful rerun of the latest snapshot", async () => {
     await requireSuccessfulProductionCI(validation([run({ conclusion: "failure" }), latest])),
   ).toEqual(latest);
 });
-it("validates the completed CI commit even when main has advanced", async () => {
+it("reads the triggering CI run by its ID, even when main has advanced", async () => {
   const options = validation([run()]);
   options.context = {
     ...context,
     eventName: "workflow_run",
     sha: "newer-main-sha",
-    payload: { workflow_run: { head_sha: context.sha } },
+    payload: { workflow_run: { id: 42, head_sha: context.sha } },
   };
+  const { getWorkflowRun, listWorkflowRuns } = options.github.rest.actions;
   expect(await requireSuccessfulProductionCI(options)).toEqual(run());
-  expect(options.github.rest.actions.listWorkflowRuns).toHaveBeenCalledWith(
-    expect.objectContaining({ head_sha: context.sha }),
-  );
+  expect(getWorkflowRun).toHaveBeenCalledWith({ ...context.repo, run_id: 42 });
+  expect(listWorkflowRuns).not.toHaveBeenCalled();
   await expect(
     requireSuccessfulProductionCI({ ...options, sha: "newer-main-sha" }),
   ).rejects.toThrow("must match");
-  expect(options.github.rest.actions.listWorkflowRuns).toHaveBeenCalledTimes(1);
+  expect(getWorkflowRun).toHaveBeenCalledTimes(1);
+
+  getWorkflowRun.mockResolvedValue({ data: run({ conclusion: "failure" }) });
+  await expect(requireSuccessfulProductionCI(options)).rejects.toThrow("retry after CI succeeds");
+  getWorkflowRun.mockResolvedValue({ data: run({ event: "pull_request" }) });
+  await expect(requireSuccessfulProductionCI(options)).rejects.toThrow("No main-push");
 });
 it.each([{}, { workflow_run: {} }])(
   "rejects workflow-run events missing the CI snapshot (%j)",
