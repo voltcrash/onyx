@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { expectMarkdown, installServiceWorker } from "./helpers";
 
 // WebKit needs a persistent profile for OPFS. An empty path creates a fresh temporary profile.
@@ -13,6 +13,14 @@ const test = base.extend<{ vaultPage: Page }>({
   },
 });
 
+/** WebKit's `fill` occasionally leaves an empty line above the new text, so this checks and retries. */
+async function fillExactly(editor: Locator, contents: string): Promise<void> {
+  await expect(async () => {
+    await editor.fill(contents);
+    await expectMarkdown(editor, contents, { timeout: 1_000 });
+  }).toPass();
+}
+
 test.slow();
 
 test("saves a note, edits it offline and restores the exported ZIP in a new vault", async ({
@@ -25,7 +33,7 @@ test("saves a note, edits it offline and restores the exported ZIP in a new vaul
 
   await page.goto("/");
   await expect(editor).toBeEnabled();
-  await editor.fill(initial);
+  await fillExactly(editor, initial);
   await editor.press("ControlOrMeta+s");
   await expect(saved).toBeVisible();
   await installServiceWorker(page);
@@ -33,7 +41,7 @@ test("saves a note, edits it offline and restores the exported ZIP in a new vaul
   await page.context().setOffline(true);
   await page.reload();
   await expectMarkdown(editor, initial);
-  await editor.fill(edited);
+  await fillExactly(editor, edited);
   await editor.press("ControlOrMeta+s");
   await expect(saved).toBeVisible();
 

@@ -171,7 +171,15 @@ test("preserves the whole note while rendering only nearby source lines", async 
   const contents = Array.from({ length: 1000 }, (_, index) => "Paragraph " + index + ".").join(
     "\n\n",
   );
-  await editor.fill(contents);
+  // Pasting is instant, while `fill` spends seconds typing this many lines.
+  await editor.press("ControlOrMeta+a");
+  await editor.evaluate((element, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    element.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
+  }, contents);
   await expectMarkdown(editor, contents);
   await expect.poll(() => editor.locator(".cm-line").count()).toBeLessThan(200);
   await editor.press("ControlOrMeta+End");
